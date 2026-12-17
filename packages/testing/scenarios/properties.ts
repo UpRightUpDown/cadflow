@@ -32,8 +32,6 @@ let folder: string | null = null;
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.finish: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   assert.ok((await features()).length > 0, 'The scratch Part Studio shows its features.');
 
   // A block of its own, so its part can be changed and then deleted with it.
@@ -89,10 +87,7 @@ try {
   await client.call(settingsSet, { id: 'globex.limits.keepNames', value: false });
 
   // Two instances in a folder in the Assembly, then out again.
-  const inAssembly = await logMark(client);
   await client.call(tabsOpen, { url: assemblyUrl });
-  await logLine(client, 'acme.finish: Started in a tab', inAssembly);
-  await logLine(client, 'toolkit: The self-test found everything', inAssembly);
   await run('acme.pairs.add');
   pair = true;
   const grouped = (await run('acme.finish.group')) as { folder: string; holds: string[] };
@@ -115,9 +110,7 @@ try {
   if (folder) await run('acme.finish.unfold', { folder }).catch((error: unknown) => console.log(`  could not unpack ${folder}: ${String(error)}`));
   if (pair) await run('acme.pairs.remove').catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
   if (block) {
-    const back = await logMark(client);
     await client.call(tabsOpen, { url: document });
-    await logLine(client, 'toolkit: The self-test found everything', back);
     if (second) await run('acme.blocks.remove', second).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(second)}: ${String(error)}`));
     await run('acme.blocks.remove', block).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(block)}: ${String(error)}`));
   }

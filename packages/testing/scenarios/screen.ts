@@ -53,10 +53,7 @@ const appears = (selector: string, id = 'acme.measure') =>
 let block: { block: string; sketch: string } | null = null;
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.measure: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   block = (await run('acme.blocks.add')) as { block: string; sketch: string };
   await app.untilModelDrawn('acme.measure');
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');

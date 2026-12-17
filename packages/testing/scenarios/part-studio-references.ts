@@ -11,7 +11,6 @@ import { onOnshape } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -65,16 +64,11 @@ let studio3 = '';
 try {
   // Part Studio 2 of the version the branch starts from, with an input of each kind and a block,
   // and Part Studio 3, whose Derived 1 takes its parts at Short and the defaults.
-  const mark = await logMark(client);
   tab = (await client.call(tabsOpen, { url: document })).tab.id;
-  await logLine(client, 'acme.views: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   const tabs = (await evaluate('return await cadflow.document.tabs();')) as { elementId: string; name: string }[];
   const tabNamed = (name: string) => tabs.find((each) => each.name === name)?.elementId ?? assert.fail(`The branch has no ${name}: ${JSON.stringify(tabs)}`);
-  const sourceMark = await logMark(client);
   await client.call(tabsClose, { id: tab });
   tab = (await client.call(tabsOpen, { url: at(tabNamed('Part Studio 2')) })).tab.id;
-  await logLine(client, 'toolkit: The self-test found everything', sourceMark);
   // Onshape may answer no configuration until the Part Studio has loaded it.
   const lengthInput = async () => ((await evaluate('return await cadflow.partStudio.configuration();')) as { inputs?: Input[] }).inputs?.find((i) => i.name === 'Length');
   const { id: length, options } = (await poll('Part Studio 2 to show Length', lengthInput, 30_000)) as Required<Input>;
@@ -83,10 +77,8 @@ try {
   saw(`Part Studio 2 has Length ${JSON.stringify(options)}, Width, Hollow and Mark`);
 
   studio3 = at(tabNamed('Part Studio 3'));
-  const studio3Mark = await logMark(client);
   await client.call(tabsClose, { id: tab });
   tab = (await client.call(tabsOpen, { url: studio3 })).tab.id;
-  await logLine(client, 'toolkit: The self-test found everything', studio3Mark);
   const features = () => evaluate('return await cadflow.partStudio.features();') as Promise<{ id: string; name: string; state: string }[]>;
   const derived = (await poll('Part Studio 3 to show Derived 1', async () => (await features()).find((f) => f.name === 'Derived 1' && f.state === 'ok'), 30_000)).id;
   const start: Entry[] = [['value', length, short, null], ['value', 'Width', '20 mm', null], ['value', 'Hollow', false, null], ['value', 'Mark', 'A', null]];

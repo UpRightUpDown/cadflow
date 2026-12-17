@@ -10,7 +10,6 @@ import { deflateSync, crc32 } from 'node:zlib';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 // One chunk of a PNG: its length, type, data and check.
 function chunk(type: string, data: Buffer): Buffer {
@@ -63,11 +62,7 @@ const { client, document } = app;
 const show = (url: string) => app.runCommand('acme.catalog.show', { url, name: 'Hex bolt M6' });
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.catalog: Started in a tab', mark);
-  await logLine(client, 'acme.account: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
 
   // The host fetched the picture whole, and the page drew it at its own size.
   assert.deepEqual(await show(`http://localhost:${port}/bolt.png`), { shown: true, width: 32 });

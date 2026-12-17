@@ -59,10 +59,7 @@ const center = (box: Box) => ({ x: box.left + box.width / 2, y: box.top + box.he
 const near = (a: number, b: number) => Math.abs(a - b) <= 2;
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.notes: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   const page = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
   // A block clear of Part 1, so the two are parts of their own.
   await evaluate(`await cadflow.partStudio.change([
@@ -186,10 +183,7 @@ try {
   page.close();
 
   // The same marks on two instances in the Assembly.
-  const inAssembly = await logMark(client);
   await client.call(tabsOpen, { url: assembly });
-  await logLine(client, 'acme.notes: Started in a tab', inAssembly);
-  await logLine(client, 'toolkit: The self-test found everything', inAssembly);
   const pair = (await run('acme.pairs.add')) as { base: string; top: string };
   await app.untilModelDrawn('acme.notes');
   await evaluate('await cadflow.view.fit(); return null;');

@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -26,10 +25,7 @@ const done = <T>(answer: unknown) => {
 };
 
 try {
-  const mark = await logMark(client);
   const studio = (await client.call(tabsOpen, { url: document })).tab.id;
-  await logLine(client, 'acme.views: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   const read = async () => done<Configuration>(await evaluate(studio, 'return await cadflow.partStudio.configuration();'));
   const change = async (changes: unknown[]) => evaluate(studio, `return await cadflow.partStudio.change(${JSON.stringify(changes)});`);
 
@@ -69,9 +65,7 @@ try {
   saw(`refused: ${tooLong.message} ${notBoolean.message}`);
 
   // Part 1 into Assembly 1 in values of each kind, by the inputs' names.
-  const assemblyMark = await logMark(client);
   const tab = (await client.call(tabsOpen, { url: assembly })).tab.id;
-  await logLine(client, 'toolkit: The self-test found everything', assemblyMark);
   const configurationOf = async (instance: string) => done<Configuration>(await evaluate(tab, `return await cadflow.assembly.configuration(${JSON.stringify(instance)});`)).values;
   const insertion = done<{ refs: Record<string, string> }>(
     await evaluate(tab, `return await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'shaft', configuration: { 'Shaft length': '150 mm', Count: 3, Chamfered: true, Label: 'C', Size: 'Large' } } }]);`),

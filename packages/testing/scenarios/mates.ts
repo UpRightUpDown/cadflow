@@ -147,14 +147,14 @@ try {
 
   // The block grows 10 mm taller in its Part Studio; the hole goes through it all, and the bolt follows its rim up.
   await client.call(tabsOpen, { url: app.document });
-  // The feature list answers before the Part Studio's edits are ready, which say not-available until then.
+  // tabs.open can answer before the tab's place is known, and a change says wrong-place until it is.
   let said = '';
   await poll('the Part Studio to take the edit', async () => {
     const answer = await call('cadflow.partStudio.change', { changes: [{ edit: block.id, parameters: { depth: '35 mm' } }] }).then(
       () => ({ error: undefined }),
       (error: { code?: string; message: string }) => ({ error: { code: error.code ?? 'failed', message: error.message } }),
     );
-    if (answer.error && answer.error.code !== 'not-available' && answer.error.code !== 'wrong-place') throw new Stop(`${answer.error.code} ${answer.error.message}`);
+    if (answer.error && answer.error.code !== 'wrong-place') throw new Stop(`${answer.error.code} ${answer.error.message}`);
     if (answer.error && answer.error.message !== said) console.log(`  waiting: ${(said = answer.error.message)}`);
     return answer.error ? undefined : true;
   }, 30_000);

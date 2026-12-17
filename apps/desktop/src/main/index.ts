@@ -429,6 +429,7 @@ function openWindow(): ShellWindow {
     },
     onChange: () => {
       push();
+      packages.pages.tabsChanged();
       if (shell === opened) saveSoon(opened);
       const now = opened.tabs.list();
       for (const event of tabEvents(listed, now)) outsideEvents.add(event.name, event.data, event.tab);

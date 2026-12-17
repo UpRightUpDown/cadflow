@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.gears'],
@@ -20,10 +19,7 @@ const tree = async () => (await run('acme.gears.tree')) as string[];
 const values = async (gears: unknown) => (await run('acme.gears.values', gears as Record<string, unknown>)) as { first: Values; second: Values };
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: app.assembly });
-  await logLine(client, 'acme.gears: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   assert.deepEqual(await tree(), [], 'The scratch Assembly must start empty.');
 
   // Two hinges and a gear between them, as one step.

@@ -23,7 +23,7 @@ const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: app.document });
-  await logLine(client, 'acme.views: Started in a tab', mark);
+  // documents.find does not wait for Onshape to open the document, as a change does.
   await logLine(client, 'toolkit: The self-test found everything', mark);
 
   const listed = (await evaluate('return await cadflow.documents.find({ limit: 5 });')) as { id: string; name: string; modifiedAt: string; latestVersion: unknown }[];

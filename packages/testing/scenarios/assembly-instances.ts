@@ -9,7 +9,6 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.pairs'],
@@ -25,10 +24,7 @@ type Tree = { instances: { id: string; name: string }[]; mates: { id: string; na
 const tree = async () => (await evaluate('return await cadflow.assembly.tree();')) as Tree;
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: app.assembly });
-  await logLine(client, 'acme.pairs: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
   assert.deepEqual((await tree()).instances, [], 'The scratch Assembly must start empty.');
   // Every read of standard content the tab makes, as Onshape's server sees it.
   const page = await findPage(join(app.run, 'profile'), 'the Assembly', (url) => url.startsWith(app.assembly));

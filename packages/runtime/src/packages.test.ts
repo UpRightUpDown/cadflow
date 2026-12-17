@@ -1254,6 +1254,102 @@ describe('Packages calling each other', () => {
     expect(other.sent).toEqual([]);
   });
 
+  it('keeps a named tab out of sight awake while a command waits for its package to start, and lets it go once the command ran', async () => {
+    const { packages, commands } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"], "outside": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    page(packages, 2);
+    packages.pages.receive(2, { type: 'hello' });
+    packages.pages.setActive(() => 2);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const turned = commands.run('acme.views.turn', { source: 'outside', tab: 101 });
+    // Out of sight, the page would start the package late: the wait keeps it awake.
+    await vi.waitFor(() => expect(tab.awake).toEqual([true]));
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    await vi.waitFor(() => expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' }));
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'turned' });
+    await expect(turned).resolves.toEqual({ value: 'turned' });
+    expect(tab.awake.at(-1)).toBe(false);
+  });
+
+  it("holds a package's function, command or code until the package has started in the tab, and a command until Onshape has opened the document, or answers why it never will", async () => {
+    const { packages, commands } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"], "outside": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    let active = 1;
+    packages.pages.setActive(() => active);
+    const counted = packages.callFunction('acme.views.count', {});
+    const turned = commands.run('acme.views.turn', { source: 'outside' });
+    const evaluated = packages.evaluate('acme.views', 'return 1;', 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const revision = tab.last('packages')!.packages[0]!.revision;
+    packages.pages.receive(1, { type: 'opening', waits: true });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(tab.last('call')).toBeUndefined();
+    expect(tab.last('eval')).toBeUndefined();
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision });
+    await vi.waitFor(() => expect(tab.last('call')).toMatchObject({ function: 'acme.views.count' }));
+    await vi.waitFor(() => expect(tab.last('eval')).toMatchObject({ package: 'acme.views' }));
+    packages.pages.receive(1, { type: 'result', call: tab.last('eval')!.call, value: { result: 1 } });
+    await expect(evaluated).resolves.toEqual({ result: 1 });
+    packages.pages.receive(1, { type: 'result', call: tab.last('call')!.call, value: 3 });
+    await expect(counted).resolves.toEqual({ result: 3 });
+    // The command runs in a place, which the page knows once Onshape has opened the document.
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(tab.last('run')).toBeUndefined();
+    packages.pages.receive(1, { type: 'opening', waits: false });
+    await vi.waitFor(() => expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' }));
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call });
+    await expect(turned).resolves.toEqual({ value: undefined });
+
+    page(packages, 2);
+    active = 2;
+    const failing = packages.callFunction('acme.views.count', {});
+    const failingCommand = commands.run('acme.views.turn', { source: 'outside' });
+    packages.pages.receive(2, { type: 'hello' });
+    packages.pages.receive(2, { type: 'failed', package: 'acme.views', revision, message: 'Boom.' });
+    await expect(failing).rejects.toMatchObject({ code: 'package-off', message: 'Acme views did not start in this tab: Boom.' });
+    await expect(failingCommand).rejects.toMatchObject({ code: 'not-available', message: 'Acme views did not start in this tab: Boom.' });
+
+    const reloading = page(packages, 3);
+    active = 3;
+    reloading.load(doc);
+    const reloaded = packages.callFunction('acme.views.count', {});
+    reloading.load(doc);
+    await expect(reloaded).rejects.toMatchObject({ code: 'failed', message: 'Nothing was called: the tab loaded again before the command finished.' });
+
+    // Another tab coming on screen ends what waits for the tab on screen, though that tab never opens the document.
+    const opening = page(packages, 4);
+    active = 4;
+    opening.load(doc);
+    packages.pages.receive(4, { type: 'opening', waits: true });
+    packages.pages.receive(4, { type: 'started', package: 'acme.views', revision });
+    const unopened = commands.run('acme.views.turn', { source: 'outside' });
+    const unstarted = page(packages, 5);
+    unstarted.load(doc);
+    active = 5;
+    packages.pages.tabsChanged();
+    await expect(unopened).rejects.toMatchObject({ code: 'not-available', message: 'Another tab came on screen before the call could run.' });
+    const counting = packages.callFunction('acme.views.count', {});
+    active = 3;
+    packages.pages.tabsChanged();
+    await expect(counting).rejects.toMatchObject({ code: 'not-on-screen' });
+    active = 5;
+    // The person stops letting programs call the package while a call waits: it is refused.
+    const refused = packages.callFunction('acme.views.count', {});
+    packages.allowOutside('acme.views', false);
+    packages.pages.receive(5, { type: 'started', package: 'acme.views', revision });
+    await expect(refused).rejects.toMatchObject({ code: 'not-allowed' });
+    expect(unstarted.last('call')).toBeUndefined();
+    active = 3;
+
+    // A package turned off while its command waits answers as one that does not run.
+    const off = commands.run('acme.views.turn', { source: 'outside' });
+    packages.turnOff('acme.views');
+    await expect(off).rejects.toMatchObject({ code: 'not-available' });
+    expect(reloading.last('run')).toBeUndefined();
+  });
+
   it("lets outside programs call a package's functions only once the person allows it, in packages.json", async () => {
     const { packages, folder } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
@@ -1468,6 +1564,7 @@ describe('Packages with hosts', () => {
     const labels = (tab: typeof first) => tab.sent.filter((m): m is Extract<MainToPage, { type: 'call' }> => m.type === 'call' && m.function === 'acme.parts.label');
     // A program calls page code in the first tab, which calls the host; the program then switches tabs.
     packages.allowOutside('acme.parts', true);
+    packages.pages.receive(1, { type: 'started', package: 'acme.parts', revision: first.last('packages')!.packages.find((p) => p.id === 'acme.parts')!.revision });
     void onBehalfOf(['p1'], () => packages.callFunction('acme.parts.label', {})).catch(() => {});
     expect(labels(first)[0]).toMatchObject({ outside: ['p1'] });
     active = 2;
@@ -2000,9 +2097,11 @@ describe('changes outside programs ask for', () => {
   // No caller waits for a command a package's screen runs, so its failure goes in the package's log.
   it('logs under the package a command its screen runs that cannot run now', async () => {
     const { packages, logged } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
-    ready(packages);
-    packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
-    expect(await vi.waitUntil(() => logged.find((line) => line.startsWith('acme.views: acme.views.turn')))).toBeDefined();
+    const tab = ready(packages);
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'assembly' });
+    packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.count' });
+    expect(await vi.waitUntil(() => logged.find((line) => line.startsWith('acme.views: acme.views.count')))).toBeDefined();
   });
 
   it('ends what waits for the person when its tab closes or loads again', () => {

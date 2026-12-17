@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
 const { client, document } = app;
@@ -15,10 +14,7 @@ const { client, document } = app;
 const evaluate = async (code: string) => (await app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }))) as Record<string, unknown>;
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.views: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
 
   const { refs } = (await evaluate(`return await cadflow.partStudio.change([
     { sketch: { on: { plane: 'top' }, ref: 'block', name: 'Block', entities: [{ rectangle: 'r', from: [0, 0], to: [10, 10] }, { circle: 'hole', center: [30, 5], radius: 4 }],

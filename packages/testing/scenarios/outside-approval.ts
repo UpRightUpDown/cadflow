@@ -17,7 +17,6 @@ import { saw } from '../src/evidence.ts';
 import { button, press } from '../src/input.ts';
 import { poll } from '../src/poll.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 type Units = { length: string; angle: string; mass: string };
 
@@ -45,9 +44,7 @@ for (const theme of ['light', 'dark'] as const) {
     opened.push(overlay);
     const shell = await findPage(profile, 'the shell page', isShellPage);
     opened.push(shell);
-    const mark = await logMark(client);
     await client.call(tabsOpen, { url: document });
-    await logLine(client, 'toolkit: The self-test found everything', mark);
     const { port } = readControlFile(userFolder)!;
     program = await ControlClient.connectTo({ port, token: await pair(userFolder, overlay, client) });
     await client.call(commandsRun, { id: 'screen.close' });

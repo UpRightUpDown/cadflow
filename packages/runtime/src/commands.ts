@@ -17,6 +17,12 @@ interface CommandSpec {
   /** Whether it can run now, as asked: in the tab named, or else the tab on screen. A command that cannot is hidden from the palette. */
   available?: (asked: Asked) => boolean;
   /**
+   * What an outside program's run waits for, however long that takes, as a package's command waits
+   * for its package to start in the tab it was asked for, which may have just opened. Null when
+   * nothing is under way. The person sees the tab, and a key they press there runs now or says it cannot.
+   */
+  ready?: (asked: Asked) => Promise<void> | null;
+  /**
    * What it acts on, taken when it is asked for, such as the tab on screen or the tab named. Its
    * chain may take a while, and the person may switch tabs meanwhile; the command still acts on what they meant.
    */
@@ -173,6 +179,15 @@ export class Commands {
     // A command that does not act in a tab is refused one, rather than run somewhere else.
     if (options.tab !== undefined && !spec.inTab) throw new OperationError('not-in-tab', `${spec.title} does not run in a tab, so it cannot be given one.`);
     const asked: Asked = { args: options.args ?? {}, ...(options.tab === undefined ? {} : { tab: options.tab }) };
+    const ready = options.source === 'outside' ? spec.ready?.(asked) : null;
+    if (ready) {
+      try {
+        await ready;
+      } catch (error) {
+        this.#tell({ ...done, error: failureOf(error, id) }, error);
+        throw error;
+      }
+    }
     if (!(spec.available?.(asked) ?? true)) {
       // Not offered to the chain, but a button that asked for it hears why.
       const error = new OperationError('not-available', `${spec.title} cannot run ${options.tab === undefined ? 'now' : 'in that tab now'}.`);
