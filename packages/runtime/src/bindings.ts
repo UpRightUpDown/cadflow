@@ -174,12 +174,12 @@ export class KeyDispatcher {
     this.#pending = [];
   }
 
-  /** `inText`: the focus is in a text box, where a key that types text types it. */
   /**
+   * `inText`: the focus is in a text box, where a key that types text types it.
+   *
    * `usable` leaves out bindings whose command cannot run now, such as a package's outside its
    * place, so their keys fall back to the next binding or reach the page.
-   */
-  /**
+   *
    * `held`: a package holds the keyboard, and only a command it admits runs. Every other key reaches
    * the page, the winner being picked as ever, so the person's own key still beats a suggestion,
    * but a package's suggested key does not count: it must not stand on a key `held` admits.
