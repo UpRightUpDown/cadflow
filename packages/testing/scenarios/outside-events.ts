@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { eventsRead, type OutsideEvent, type OutsideEventName } from '@cadflow/contracts/events';
 import { onOnshape } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
@@ -22,7 +24,7 @@ async function next(name: OutsideEventName, fits: (event: OutsideEvent) => boole
     if (index !== -1) {
       const found = unseen[index]!;
       unseen = unseen.slice(index + 1);
-      console.log(`  ${found.name}${found.tab === undefined ? '' : ` tab ${found.tab}`} ${JSON.stringify(found.data)}`);
+      saw(`${found.name}${found.tab === undefined ? '' : ` tab ${found.tab}`} ${JSON.stringify(found.data)}`);
       return found;
     }
     const answer = await client.call(eventsRead, { after, wait: true });
@@ -64,9 +66,7 @@ try {
         return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       })()`);
       assert.ok(at, "Onshape's feature list shows Sketch 1.");
-      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-        await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
-      }
+      await press(page, at);
       const selected = await next('selection.changed', (event) => event.tab === opened.tab);
       assert.ok((selected.data.ids as string[]).length > 0, 'The selection names what was clicked.');
     },

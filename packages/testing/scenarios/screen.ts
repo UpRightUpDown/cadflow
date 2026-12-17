@@ -13,7 +13,9 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
-import { findPage, pressHidden } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { whileRunning } from '../src/running.ts';
@@ -79,7 +81,7 @@ try {
   const pressing = await logMark(client);
   const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => url.startsWith(document.split('/w/')[0]!));
   try {
-    await pressHidden(tab, 'button[aria-label="Close Measure"]');
+    await press(tab, 'button[aria-label="Close Measure"]');
   } finally {
     tab.close();
   }
@@ -102,7 +104,7 @@ try {
   await app.screenshot('progress');
   const surveyed = (await surveying).result as { surveyed: number; canceled: boolean };
   assert.equal(surveyed.canceled, false);
-  console.log(`  the note ran to the end over ${surveyed.surveyed} features`);
+  saw(`the note ran to the end over ${surveyed.surveyed} features`);
 
   // Acme's section in Onshape's toolbar.
   assert.ok(await center('[data-cadflow-tool="acme.measure"] .tool'), "Acme's toolbar section was not found.");
@@ -113,7 +115,7 @@ try {
   await app.screenshot('globex');
   const broke = await logMark(client);
   await run('globex.panel.break');
-  console.log(`  ${await logLine(client, 'Its interface was turned off', broke)}`);
+  saw(`${await logLine(client, 'Its interface was turned off', broke)}`);
   assert.deepEqual(await run('globex.panel.ping'), { running: true });
   assert.equal(await panelIs('acme.measure.panel'), 'open');
   await drawn();

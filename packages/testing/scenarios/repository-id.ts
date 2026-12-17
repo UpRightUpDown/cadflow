@@ -9,6 +9,7 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList } from '@cadflow/contracts/package';
 import { packagesAgree, packagesCheckUpdates, packagesInstall } from '@cadflow/contracts/package-install';
 import { shellShow } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { serveReleases, snapshot } from '../src/releases.ts';
 
@@ -36,13 +37,13 @@ try {
     const waiting = (await client.call(packagesInstall, { from: repo })).package;
     await client.call(packagesAgree, { id: waiting.id, ...(waiting.review ? { review: waiting.review } : {}) });
   }
-  console.log(`  installed acme.notes from repository ${recordOf('acme.notes').repositoryId}, acme.tidy from ${recordOf('acme.tidy').repositoryId}`);
+  saw(`installed acme.notes from repository ${recordOf('acme.notes').repositoryId}, acme.tidy from ${recordOf('acme.tidy').repositoryId}`);
 
   // Same id: the update applies.
   releases.set('acme/notes', release('acme.notes', 'Acme notes', '1.1.0'));
   assert.deepEqual(await client.call(packagesCheckUpdates, {}), { updated: ['acme.notes'], waiting: [], failed: [] });
   assert.equal((await info('acme.notes'))?.version, '1.1.0');
-  console.log('  same id: acme.notes updated to 1.1.0');
+  saw('same id: acme.notes updated to 1.1.0');
 
   // Another repository at the same address: refused, said on the Packages screen and to outside
   // control, and the installed folder stays byte for byte as it was.
@@ -55,8 +56,8 @@ try {
   assert.equal(notes?.refused, refused.failed[0]?.message);
   assert.match(notes?.refused ?? '', /Acme notes was not updated: the repository at acme\/notes is no longer the one it was installed from\. The installed version keeps working\./);
   assert.deepEqual(snapshot(packagesFolder), before);
-  console.log(`  other id: ${notes?.refused}`);
-  console.log('  the packages folder is byte for byte as it was');
+  saw(`other id: ${notes?.refused}`);
+  saw('the packages folder is byte for byte as it was');
   await client.call(shellShow, { screen: 'packages' });
   await app.windowShot('refused');
 
@@ -66,7 +67,7 @@ try {
   const renamed = await client.call(packagesCheckUpdates, {});
   assert.ok(renamed.updated.includes('acme.tidy'), JSON.stringify(renamed));
   assert.equal((await info('acme.tidy'))?.version, '1.1.0');
-  console.log('  renamed: acme/tidy redirects to acme/neat, and acme.tidy updated to 1.1.0');
+  saw('renamed: acme/tidy redirects to acme/neat, and acme.tidy updated to 1.1.0');
 
   // Someone else then takes the old address: the update is refused, even though the repository it
   // was installed from still has a newer release under its new name.
@@ -78,7 +79,7 @@ try {
   assert.equal((await info('acme.tidy'))?.version, '1.1.0');
   assert.match((await info('acme.tidy'))?.refused ?? '', /repository at acme\/tidy is no longer the one/);
   assert.deepEqual(snapshot(packagesFolder), tidyBefore);
-  console.log('  address taken: acme.tidy 1.2.0 under acme/neat refused while acme/tidy holds another repository');
+  saw('address taken: acme.tidy 1.2.0 under acme/neat refused while acme/tidy holds another repository');
 } finally {
   await app.quit();
   await releases.close();

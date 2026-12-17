@@ -18,7 +18,9 @@ import { tabsClose, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/op
 import { acmeManifest } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
-import { findPage, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, type Page } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { poll } from '../src/poll.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -150,7 +152,7 @@ try {
       await client.call(commandsRun, { id: 'acme.examples.show' });
       await client.call(commandsRun, { id: 'tabs.toWindow' });
       const tab = await findPage(join(app.run, 'profile'), "acme's own tab", (url) => url.startsWith('cadflow-package://acme/'));
-      await waitFor("cadflow in acme's own tab", () => tab.read<boolean>("typeof cadflow === 'object'"));
+      await poll("cadflow in acme's own tab", () => tab.read<boolean>("typeof cadflow === 'object'"));
       ownTab = tab;
       console.log("  opened acme's own tab in a window of its own");
     }
@@ -160,7 +162,7 @@ try {
       continue;
     }
     const inPlace = (place: string) =>
-      waitFor(`the tab on screen back in a ${place} before ${example.where}`, async () => {
+      poll(`the tab on screen back in a ${place} before ${example.where}`, async () => {
         try {
           return (await client.call(commandsRun, { id: 'acme.place' })).result === place;
         } catch {
@@ -196,13 +198,13 @@ try {
       await client.call(tabsSwitch, { id: before.find((tab) => tab.active)!.id });
     }
     // What the Variable Studio's examples left in it, as its table shows it.
-    if (index === lastInStudio) console.log(`  the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
+    if (index === lastInStudio) saw(`the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
   }
   // The setting.changed examples only registered listeners: a change to a setting calls them.
   const changed = await logMark(client);
   await client.call(settingsSet, { id: 'acme.view', value: 'top' });
-  console.log(`  logged: ${await logLine(client, 'acme.view is now top', changed)}`);
-  console.log(`  ${examples.length - skipped} of ${examples.length} examples ran on the scratch document; ${skipped} wait on the person`);
+  saw(`logged: ${await logLine(client, 'acme.view is now top', changed)}`);
+  saw(`${examples.length - skipped} of ${examples.length} examples ran on the scratch document; ${skipped} wait on the person`);
   await app.screenshot('after-examples');
 } finally {
   ownTab?.close();

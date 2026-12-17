@@ -9,6 +9,8 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { commandsRun } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
 import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { key, move, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { whileRunning } from '../src/running.ts';
@@ -74,16 +76,15 @@ try {
     await whileRunning(shows(slot(7)), rounding, 'its prompt showed');
     // The label by the pointer draws only once the pick knows the face under it and its filter
     // took it; a click before then is not a pick.
-    await tab.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+    await move(tab, at);
     await whileRunning(shows(slot(2)), rounding, 'it labeled the face under the pointer');
     await drawn();
     await app.screenshot('picking');
-    await tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
-    await tab.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
+    await press(tab, at);
 
     // Step 2: the round, as one step, with a feature that builds.
     const answer = (await rounding).result as { fillet: string; radius: string };
-    console.log(`  ${JSON.stringify(answer)}`);
+    saw(`${JSON.stringify(answer)}`);
     const after = await features();
     const fillet = after.find((feature) => feature.id === answer.fillet);
     assert.equal(after.length, before.length + 1);
@@ -99,7 +100,7 @@ try {
     const canceling = client.call(commandsRun, { id: command });
     canceling.catch(() => {});
     await whileRunning(shows(slot(7)), canceling, 'its prompt showed');
-    for (const type of ['rawKeyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await key(tab, 'Escape');
     assert.deepEqual((await canceling).result, { canceled: true });
     assert.equal((await features()).length, before.length);
   } finally {

@@ -3,6 +3,7 @@
 // own Hide.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -38,9 +39,9 @@ try {
     return tried as { height: number };
   }, 30_000);
   assert.ok(Math.abs(set.height - 200) < 0.01, JSON.stringify(set));
-  console.log(`  camera set and read back: ${JSON.stringify(await evaluate('return await cadflow.view.camera();'))}`);
+  saw(`camera set and read back: ${JSON.stringify(await evaluate('return await cadflow.view.camera();'))}`);
   const named = (await evaluate('return await cadflow.view.namedViews();')) as string[];
-  console.log(`  named views: ${JSON.stringify(named)}`);
+  saw(`named views: ${JSON.stringify(named)}`);
   // The scratch document may have none; a view of its own would need saving, which cadflow does not do.
   if (named[0] !== undefined) {
     assert.equal(await evaluate(`return await cadflow.view.showNamedView(${JSON.stringify(named[0])});`), undefined);
@@ -57,7 +58,7 @@ try {
   const parts = (await evaluate('return await cadflow.partStudio.parts();')) as { id: string; name: string }[];
   assert.ok(parts.length > 0, 'The scratch document has a part.');
   const part = parts[0]!;
-  console.log(`  part ${part.name} (${part.id})`);
+  saw(`part ${part.name} (${part.id})`);
 
   assert.equal(((await evaluate("return await cadflow.view.setSection([{ point: [0, 0, 0], normal: [0, -1, 0] }]);")) as unknown[]).length, 1);
   assert.equal(((await evaluate('return await cadflow.view.section();')) as unknown[]).length, 1);

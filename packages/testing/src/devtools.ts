@@ -4,6 +4,7 @@ import { appQuit, tabsClose, tabsOpen } from '@cadflow/contracts/operations';
 import type { ControlClient } from '@cadflow/control/client';
 import { launch } from '@cadflow/control/launch';
 import type { TestRun } from '@cadflow/contracts/test-run';
+import { poll, Stop } from './poll.ts';
 
 // A test run's cadflow, started with DevTools on and read and driven through Chromium's DevTools
 // protocol, for what outside control does not offer, such as reading a page or giving it a person's input.
@@ -43,31 +44,9 @@ export async function startWithDevtools(options: { userFolder: string; profile: 
   return { client, exited, quit };
 }
 
-/** What a page answers once its DevTools connection has closed: nothing more will come from it. */
-class PageClosed extends Error {
-  constructor() {
-    super('The page closed.');
-  }
-}
-
-/** Tries `check` every half second until it answers something; a failed try counts as not yet, unless the page closed. */
-export async function waitFor<T>(what: string, check: () => Promise<T | undefined | null | false>, within = 60_000): Promise<T> {
-  const end = Date.now() + within;
-  for (;;) {
-    // A page between two addresses cannot be read for a moment; that counts as not yet.
-    const found = await check().catch((error: unknown) => {
-      if (error instanceof PageClosed) throw error;
-      return undefined;
-    });
-    if (found) return found;
-    if (Date.now() > end) throw new Error(`Gave up waiting for ${what}.`);
-    await new Promise((done) => setTimeout(done, 500));
-  }
-}
-
 /** The DevTools port of the cadflow started on `profile` by `startWithDevtools`. */
 function devtoolsPort(profile: string): Promise<number> {
-  return waitFor('DevTools to start', async () => {
+  return poll('DevTools to start', async () => {
     const file = join(profile, 'DevToolsActivePort');
     return existsSync(file) ? Number(readFileSync(file, 'utf8').split('\n')[0]) : undefined;
   }, 10_000);
@@ -103,7 +82,7 @@ export class Page {
       else waiter.resolve(message.result);
     });
     socket.addEventListener('close', () => {
-      for (const waiter of this.waiting.values()) waiter.reject(new PageClosed());
+      for (const waiter of this.waiting.values()) waiter.reject(new Stop('The page closed.'));
       this.waiting.clear();
     });
   }
@@ -117,7 +96,7 @@ export class Page {
   }
 
   send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-    if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new PageClosed());
+    if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new Stop('The page closed.'));
     const id = ++this.next;
     this.socket.send(JSON.stringify({ id, method, params }));
     return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
@@ -138,43 +117,8 @@ export class Page {
 /** The page of the cadflow started on `profile` whose address passes `match`, once there is one: a tab, or the shell's own pages. */
 export async function findPage(profile: string, what: string, match: (url: string) => boolean): Promise<Page> {
   const port = await devtoolsPort(profile);
-  const target = await waitFor(what, async () => (await pages(port)).find((each) => match(each.url)));
+  const target = await poll(what, async () => (await pages(port)).find((each) => match(each.url)));
   return Page.open(target.webSocketDebuggerUrl);
-}
-
-/** Presses the button with this text the way a person's mouse does, through real input. */
-export async function pressButton(page: Page, text: string): Promise<void> {
-  const at = await waitFor(`the ${text} button`, () =>
-    page.read<{ x: number; y: number } | null>(`(() => {
-      const button = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)});
-      if (!button) return null;
-      const box = button.getBoundingClientRect();
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    })()`),
-  );
-  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-    await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
-  }
-}
-
-/**
- * Presses the element `selector` finds the way a person's mouse does, through real input, even inside
- * the closed shadow roots a package's interface draws in, which only DevTools can see into.
- */
-export async function pressHidden(page: Page, selector: string): Promise<void> {
-  const at = await waitFor(`${selector} on the page`, async () => {
-    await page.send('DOM.getDocument', { depth: -1, pierce: true });
-    const { searchId, resultCount } = (await page.send('DOM.performSearch', { query: selector, includeUserAgentShadowDOM: false })) as { searchId: string; resultCount: number };
-    const { nodeIds } = resultCount === 0 ? { nodeIds: [] } : ((await page.send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: 1 })) as { nodeIds: number[] });
-    await page.send('DOM.discardSearchResults', { searchId });
-    if (nodeIds.length === 0) return null;
-    const { model } = (await page.send('DOM.getBoxModel', { nodeId: nodeIds[0] })) as { model: { content: number[] } };
-    const [x1, y1, , , x3, y3] = model.content as [number, number, number, number, number, number];
-    return { x: (x1 + x3) / 2, y: (y1 + y3) / 2 };
-  });
-  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-    await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
-  }
 }
 
 /** Opens an Onshape page in a tab of its own, hands the page to `act`, and closes the tab. */
@@ -183,7 +127,7 @@ export async function onOnshape<T>(client: ControlClient, profile: string, act: 
   const before = new Set((await pages(port)).map((target) => target.id));
   const { tab } = await client.call(tabsOpen, { url });
   try {
-    const target = await waitFor('the new tab', async () => (await pages(port)).find((t) => !before.has(t.id) && t.url.startsWith('https://cad.onshape.com/')));
+    const target = await poll('the new tab', async () => (await pages(port)).find((t) => !before.has(t.id) && t.url.startsWith('https://cad.onshape.com/')));
     const page = await Page.open(target.webSocketDebuggerUrl);
     try {
       return await act(page);

@@ -1,45 +1,19 @@
-// The agent context budget: AGENTS.md may not grow unless a maintainer accepts it.
-// CI sets CONTEXT_BUDGET_ACCEPTED when the PR has the "accepted-context-increase" label. Sizes are
-// compared with the same file where this branch left origin/main, so a change that lands on main
-// later is never counted against the branch.
+// The agent context budget: AGENTS.md may not grow unless a maintainer accepts it. CI sets
+// CONTEXT_BUDGET_ACCEPTED when the PR has the "accepted-context-increase" label. The size is
+// compared with AGENTS.md where this branch left origin/main, so a change that lands on main later
+// is never counted against the branch.
 import { execFileSync } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { root } from './run.ts';
 
-const budgeted = ['AGENTS.md'];
+const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 
-function git(args: string[]): string {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-}
+const before = Number(git('cat-file', '-s', `${git('merge-base', 'HEAD', 'origin/main')}:AGENTS.md`));
+const now = statSync(join(root, 'AGENTS.md')).size;
+console.log(`AGENTS.md: ${before} -> ${now} bytes${now > before ? ` (+${now - before})` : ''}`);
 
-const base = git(['merge-base', 'HEAD', 'origin/main']);
-
-function sizeAtBase(file: string): number | null {
-  try {
-    return Number(git(['cat-file', '-s', `${base}:${file}`]));
-  } catch {
-    return null;
-  }
-}
-
-let grew = false;
-for (const file of budgeted) {
-  const path = join(root, file);
-  if (!existsSync(path)) continue;
-  const now = statSync(path).size;
-  const before = sizeAtBase(file);
-  if (before === null) {
-    console.log(`${file}: ${now} bytes (new)`);
-  } else if (now > before) {
-    console.log(`${file}: ${before} -> ${now} bytes (+${now - before})`);
-    grew = true;
-  } else {
-    console.log(`${file}: ${before} -> ${now} bytes`);
-  }
-}
-
-if (grew && !process.env.CONTEXT_BUDGET_ACCEPTED) {
+if (now > before && !process.env.CONTEXT_BUDGET_ACCEPTED) {
   console.error('The agent context grew. Shrink it, or have a maintainer add the "accepted-context-increase" label.');
   process.exit(1);
 }

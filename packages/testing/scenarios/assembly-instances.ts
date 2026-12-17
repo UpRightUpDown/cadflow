@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -49,7 +50,7 @@ try {
   assert.ok(motor && bolt && held && turns, JSON.stringify(made));
   const before = await tree();
   assert.match(before.instances.find((i) => i.id === bolt)!.name, /M5x0\.80 x 12/);
-  console.log(`  inserted ${before.instances.map((i) => i.name).join(', ')}; one screw read standard content ${reads.length} times`);
+  saw(`inserted ${before.instances.map((i) => i.name).join(', ')}; one screw read standard content ${reads.length} times`);
   const oneScrew = reads.length;
   await evaluate('await cadflow.view.fit(); return null;');
   await app.screenshot('inserted');
@@ -64,7 +65,7 @@ try {
   assert.match(after.instances.find((i) => i.id === bolt)!.name, /M5x0\.80 x 20/);
   assert.deepEqual(((await evaluate(`return (await cadflow.assembly.configuration('${motor}')).values;`)) as Record<string, string>), { List_cadflowSize: 'Large' });
   assert.deepEqual(after.mates.map((m) => [m.id, m.state, m.instances]), before.mates.map((m) => [m.id, 'ok', m.instances]), 'Both mates stay, on the same instances, and solve.');
-  console.log(`  replaced: ${after.instances.map((i) => i.name).join(', ')}; mates ${after.mates.map((m) => `${m.name} ${m.state}`).join(', ')}`);
+  saw(`replaced: ${after.instances.map((i) => i.name).join(', ')}; mates ${after.mates.map((m) => `${m.name} ${m.state}`).join(', ')}`);
   await evaluate('await cadflow.view.fit(); return null;');
   await app.screenshot('replaced');
 
@@ -73,7 +74,7 @@ try {
   assert.match((await tree()).instances.find((i) => i.id === bolt)!.name, /M5x0\.80 x 12/);
   assert.deepEqual(((await evaluate(`return (await cadflow.assembly.configuration('${motor}')).values;`)) as Record<string, string>), { List_cadflowSize: 'Default' });
   await evaluate('return await cadflow.onshape.redo();');
-  console.log('  one undo took the replaces back, and one redo put them back');
+  saw('one undo took the replaces back, and one redo put them back');
 
   // Forty screws in one step read standard content as often as one.
   reads.length = 0;
@@ -82,7 +83,7 @@ try {
   assert.equal(forty.added?.length, 40, JSON.stringify(forty));
   // Five levels of the hierarchy, the component, each of its two parameters, and the screw made.
   assert.ok(reads.length <= 9, `Forty screws read standard content ${reads.length} times, one read it ${oneScrew} times.`);
-  console.log(`  40 screws in one step in ${((Date.now() - started) / 1000).toFixed(1)} s, reading standard content ${reads.length} times`);
+  saw(`40 screws in one step in ${((Date.now() - started) / 1000).toFixed(1)} s, reading standard content ${reads.length} times`);
   await evaluate('await cadflow.view.fit(); return null;');
   await app.screenshot('forty-screws');
   page.close();

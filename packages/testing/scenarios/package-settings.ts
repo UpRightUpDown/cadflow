@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { settingsList, settingsSet, shellShow } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 
 const standards = [
@@ -62,7 +63,7 @@ for (const theme of ['light', 'dark'] as const) {
     await assert.rejects(app.client.call(settingsSet, { id: 'acme.settings.standards', value: ['jis'] }), /is not a value/);
     await app.client.call(shellShow, { screen: 'settings', search: 'Acme parts' });
     await app.windowShot('package-settings-changed');
-    console.log(`  ${theme}: every type set from outside; a number out of range and an unknown choice refused`);
+    saw(`${theme}: every type set from outside; a number out of range and an unknown choice refused`);
   } finally {
     await app.quit();
   }

@@ -14,7 +14,10 @@ import { commandsRun, shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, pressButton, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, type Page } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { button, press } from '../src/input.ts';
+import { poll } from '../src/poll.ts';
 import { examplePackages, launchApp } from '../src/launcher.ts';
 import { quietStart } from '../src/onshape-session.ts';
 
@@ -48,29 +51,29 @@ for (const theme of ['light', 'dark'] as const) {
     assert.deepEqual(await finished(1), [{ command: 'packages.agree', source: 'outside' }]);
     assert.equal((await client.call(packagesDev, { folder: source })).package.on, true);
     assert.deepEqual(await finished(1), [{ command: 'packages.reload', source: 'outside' }]);
-    console.log(`  ${theme}: packages.dev installed the folder through packages.agree, then read it again through packages.reload`);
+    saw(`${theme}: packages.dev installed the folder through packages.agree, then read it again through packages.reload`);
 
     await client.call(shellShow, { screen: 'palette', search: 'package' });
-    await waitFor('the palette', () => overlay.read<boolean>(`!!document.querySelector('[cmdk-item][data-value="packages.open"]')`));
+    await poll('the palette', () => overlay.read<boolean>(`!!document.querySelector('[cmdk-item][data-value="packages.open"]')`));
     const offered = await overlay.read<string[]>(`[...document.querySelectorAll('[cmdk-item]')].map((item) => item.dataset.value)`);
     for (const id of ['packages.turnOn', 'packages.turnOff', 'packages.reload', 'packages.move', 'packages.agree']) assert.ok(!offered.includes(id), `the palette offers ${id}`);
     await app.windowShot('palette-package');
     await client.call(commandsRun, { id: 'screen.close' });
     await finished(1);
-    console.log(`  ${theme}: the palette offers ${offered.length} commands for "package", none that needs an id`);
+    saw(`${theme}: the palette offers ${offered.length} commands for "package", none that needs an id`);
 
     await client.call(shellShow, { screen: 'packages' });
-    await waitFor('the switch', () => overlay.read<boolean>(`!!document.querySelector('[id="package-acme.parts"]')`));
+    await poll('the switch', () => overlay.read<boolean>(`!!document.querySelector('[id="package-acme.parts"]')`));
     await overlay.read(`document.querySelector('[id="package-acme.parts"]').click()`);
     assert.deepEqual(await finished(1), [{ command: 'packages.turnOff', source: 'shell' }]);
-    await waitFor('the package off', async () => (await isOn()) === false);
+    await poll('the package off', async () => (await isOn()) === false);
     await app.windowShot('packages-switch-off');
-    console.log(`  ${theme}: the Packages screen's switch turned it off through packages.turnOff`);
+    saw(`${theme}: the Packages screen's switch turned it off through packages.turnOff`);
 
     const token: string[] = [];
     const pairing = main(['pair', 'Act script', '--access', 'act', '--user-folder', userFolder], { out: (t) => token.push(t), err: () => {} });
-    await waitFor('the request to pair', async () => (await client.call(programsList, {})).waiting);
-    await pressButton(overlay, 'Pair');
+    await poll('the request to pair', async () => (await client.call(programsList, {})).waiting);
+    await press(overlay, button('Pair'));
     assert.equal(await pairing, 0);
     program = await ControlClient.connectTo({ port: readControlFile(userFolder)!.port, token: token.join('').trim() });
     assert.equal(await refusal(program.call(commandsRun, { id: 'packages.turnOn', args: { id: 'acme.parts' } })), 'not-allowed: packages.turnOn needs full access.');
@@ -80,7 +83,7 @@ for (const theme of ['light', 'dark'] as const) {
     await program.call(commandsRun, { id: 'packages.turnOff', args: { id: 'acme.parts' } });
     assert.deepEqual(await finished(1), [{ command: 'packages.turnOff', source: 'outside' }]);
     assert.equal(await isOn(), false);
-    console.log(`  ${theme}: a program at act access was refused packages.turnOn and could run packages.turnOff`);
+    saw(`${theme}: a program at act access was refused packages.turnOn and could run packages.turnOff`);
   } finally {
     await program?.close();
     for (const page of opened) page.close();

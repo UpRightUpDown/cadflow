@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { settingsSet } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -37,7 +38,7 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', mark);
   // The feature list fills in after the tab opens: the branch starts with features of its own.
   start = await poll('the scratch Part Studio to show its features', async () => { const shown = await all(); return shown.length > 0 && shown; }, 10_000);
-  console.log(`  the branch starts with: ${start.join(', ')}`);
+  saw(`the branch starts with: ${start.join(', ')}`);
 
   // A sketch with a rectangle and two dimensions, then its extrude, as one step.
   const block = (await run('acme.blocks.add')) as { block: string; sketch: string };
@@ -46,42 +47,42 @@ try {
   const [sketch, extrude] = await features();
   assert.match(sketch ?? '', /^Sketch \d+: ok$/);
   assert.match(extrude ?? '', /^Extrude \d+: ok$/);
-  console.log(`  added ${JSON.stringify(block)}: ${(await features()).join(', ')}`);
+  saw(`added ${JSON.stringify(block)}: ${(await features()).join(', ')}`);
   await app.screenshot('block-added');
 
   assert.deepEqual(await run('acme.blocks.deepen'), { depth: '50 mm' });
   assert.deepEqual(await run('acme.blocks.rename'), { name: 'Acme block' });
   assert.deepEqual(await features(), [sketch, 'Acme block: ok']);
-  console.log(`  deepened and renamed: ${(await features()).join(', ')}`);
+  saw(`deepened and renamed: ${(await features()).join(', ')}`);
   await app.screenshot('block-deeper');
   assert.deepEqual(await run('acme.blocks.suppress'), { suppressed: true });
   assert.deepEqual(await features(), [sketch, 'Acme block: suppressed']);
   assert.deepEqual(await run('acme.blocks.suppress'), { suppressed: false });
-  console.log('  suppressed and unsuppressed');
+  saw('suppressed and unsuppressed');
 
   // Onshape rejects an extrude of a face that is not there, with its own message.
   const bad = (await run('acme.blocks.badReference')) as { code: string; message: string };
   assert.equal(bad.code, 'rejected');
   assert.deepEqual(await features(), [sketch, 'Acme block: ok']);
-  console.log(`  rejected: ${bad.message}`);
+  saw(`rejected: ${bad.message}`);
 
   // The sketch is made, the extrude of nothing fails, and the whole step is taken back.
   const half = (await run('acme.blocks.halfBlock')) as { code: string; message: string };
   assert.equal(half.code, 'rejected');
   assert.deepEqual(await features(), [sketch, 'Acme block: ok']);
-  console.log(`  half a block, taken back: ${half.message}`);
+  saw(`half a block, taken back: ${half.message}`);
   await app.screenshot('after-rejected');
 
   // A rename, then a move above the sketch, which leaves the block failing: both are taken back.
   const misorder = (await run('acme.blocks.misorder')) as { code: string; message: string };
   assert.equal(misorder.code, 'rejected');
   assert.deepEqual(await features(), [sketch, 'Acme block: ok']);
-  console.log(`  renamed and moved above its sketch, taken back: ${misorder.message}`);
+  saw(`renamed and moved above its sketch, taken back: ${misorder.message}`);
 
   assert.deepEqual(await run('acme.blocks.remove'), { deleted: [block.block, block.sketch] });
   added.pop();
   assert.deepEqual(await features(), []);
-  console.log('  deleted the block and its sketch');
+  saw('deleted the block and its sketch');
 
   // Part 1 from the version this branch was made from, by Onshape's ids, as from another document:
   // a Derived feature, as the Insert dialog makes. Its input is given by id; its name does as well.
@@ -92,11 +93,11 @@ try {
   const derived = await features();
   assert.equal(derived.length, 1, `One feature was added: ${derived.join(', ')}`);
   assert.match(derived[0]!, /: ok$/);
-  console.log(`  inserted from a version: ${derived[0]}`);
+  saw(`inserted from a version: ${derived[0]}`);
   await app.screenshot('derived-from-version');
   const unconfigured = (await run('acme.blocks.insert', { from, part: 'Part 1' })) as { code: string; message: string };
   assert.equal(unconfigured.code, 'invalid-args');
-  console.log(`  refused with no configuration: ${unconfigured.message}`);
+  saw(`refused with no configuration: ${unconfigured.message}`);
   await run('acme.blocks.delete', { id: inserted.pop() });
   assert.deepEqual(await features(), []);
 
@@ -107,13 +108,13 @@ try {
   const changed = await logMark(client);
   const shallow = (await run('acme.blocks.add')) as { block: string; sketch: string };
   added.push(shallow);
-  console.log(`  logged: ${await logLine(client, 'globex.limits: Set the depth of the extrudes acme.blocks adds to 10 mm.', changed)}`);
+  saw(`logged: ${await logLine(client, 'globex.limits: Set the depth of the extrudes acme.blocks adds to 10 mm.', changed)}`);
   await app.screenshot('block-shallow');
   await client.call(settingsSet, { id: 'globex.limits.stop', value: true });
   await assert.rejects(run('acme.blocks.deepen'), (error: { code: string; message: string }) => {
     assert.equal(error.code, 'failed');
     assert.match(error.message, /globex\.limits stopped this change/);
-    console.log(`  stopped: ${error.message}`);
+    saw(`stopped: ${error.message}`);
     return true;
   });
   await client.call(settingsSet, { id: 'globex.limits.stop', value: false });

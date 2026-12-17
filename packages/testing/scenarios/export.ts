@@ -3,6 +3,7 @@
 // there is refused with Onshape's message. Then it puts the part in the Assembly and exports that to STEP and STL.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { parseAddress } from '../src/scratch-branch.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -42,15 +43,15 @@ try {
   const triangles = bytes(stl).readUInt32LE(80);
   assert.equal(bytes(stl).length, 84 + 50 * triangles);
   assert.ok(triangles >= 12, `${triangles} triangles`);
-  console.log(`  STL: ${stl.name}, ${bytes(stl).length} bytes, ${triangles} triangles`);
+  saw(`STL: ${stl.name}, ${bytes(stl).length} bytes, ${triangles} triangles`);
 
   const step = (await evaluate(`return await cadflow.partStudio.export({ format: 'step', parts: ['${part.id}'] });`)) as Exported;
   assert.ok(bytes(step).toString('latin1').startsWith('ISO-10303-21;'), JSON.stringify(step).slice(0, 300));
-  console.log(`  STEP: ${step.name}, ${bytes(step).length} bytes`);
+  saw(`STEP: ${step.name}, ${bytes(step).length} bytes`);
 
   const missing = (await evaluate("return await cadflow.partStudio.export({ format: 'step', parts: ['nope'] });")) as { code: string; message: string };
   assert.equal(missing.code, 'rejected', JSON.stringify(missing));
-  console.log(`  a part that is not there: ${missing.message}`);
+  saw(`a part that is not there: ${missing.message}`);
 
   mark = await logMark(client);
   await client.call(tabsOpen, { url: assembly });
@@ -59,12 +60,12 @@ try {
   await evaluate(`return await cadflow.assembly.change([{ insert: { from: '${source}', part: '${part.id}' } }]);`);
   const whole = (await evaluate("return await cadflow.assembly.export({ format: 'step' });")) as Exported;
   assert.ok(bytes(whole).toString('latin1').startsWith('ISO-10303-21;'), JSON.stringify(whole).slice(0, 300));
-  console.log(`  Assembly STEP: ${whole.name}, ${bytes(whole).length} bytes`);
+  saw(`Assembly STEP: ${whole.name}, ${bytes(whole).length} bytes`);
   const mesh = (await evaluate("return await cadflow.assembly.export({ format: 'stl' });")) as Exported;
   const meshTriangles = bytes(mesh).readUInt32LE(80);
   assert.equal(bytes(mesh).length, 84 + 50 * meshTriangles, JSON.stringify(mesh).slice(0, 300));
   assert.ok(meshTriangles >= 12, `${meshTriangles} triangles`);
-  console.log(`  Assembly STL: ${mesh.name}, ${meshTriangles} triangles`);
+  saw(`Assembly STL: ${mesh.name}, ${meshTriangles} triangles`);
   console.log('export: passed');
 } finally {
   await app.quit();

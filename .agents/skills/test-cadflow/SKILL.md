@@ -32,9 +32,7 @@ Run `npx cadflow screenshot --out <file>.png`, then open the file with your imag
 
 ## Hover, keys and focus
 
-Outside control cannot send pointer or key input. To check those, write a stand-alone Electron script in your scratch folder that loads the built renderer, and send input through the DevTools protocol (`webContents.debugger` with `Input.dispatchMouseEvent`, `Input.dispatchKeyEvent` and `Emulation.setFocusEmulationEnabled`).
-
-Its window stays off screen, as the app's does, unless the person asks to watch: create it with `show: false`, `skipTaskbar: true`, `focusable: false` and a `title` that names the check, move it to the left of every screen with `setBounds`, then call `showInactive()`. Add the `disable-features=CalculateNativeWinOcclusion` switch so it keeps drawing. Give it its own `userData` folder and an `app.exit` after a minute, so a stuck one ends by itself.
+Outside control sends no pointer or keys. To check them, write a scenario (below): start the app with `launchApp()`, get the page with `findPage` from `packages/testing/src/devtools.ts`, and send real input with `move`, `press`, `drag`, `key` and `typeText` from `packages/testing/src/input.ts`. A target is a point or a selector, found inside closed shadow roots too. The window stays off screen, as every launch's does.
 
 ## Close it
 
@@ -42,6 +40,19 @@ Run `npx cadflow quit`. It closes the app by its window, the way a person would.
 
 ## Scenarios
 
-To keep a check, write a scenario in `packages/testing/scenarios/` with `launchApp()`, or `launchOnshape()` for one in Onshape, from `packages/testing/src/launcher.ts`, and run it with `npm run scenario -- <name>`. A scenario waits on answers and events, never on sleeps. What a test needs the app itself to do differently, such as answer a file dialog, goes in `launchApp({ test })`, which reaches the app in its one test-run variable, `CADFLOW_TEST_RUN`; `launchApp({ theme })` pictures the shell light or dark.
+To keep a check, write a scenario in `packages/testing/scenarios/` with `launchApp()`, or `launchOnshape()` for one in Onshape, from `packages/testing/src/launcher.ts`, and run it with `npm run scenario -- <name>`. A scenario waits on answers and events, with `poll` from `packages/testing/src/poll.ts` or `logLine` from `packages/testing/src/logs.ts`, never on sleeps. What a test needs the app itself to do differently, such as answer a file dialog, goes in `launchApp({ test })`, which reaches the app in its one test-run variable, `CADFLOW_TEST_RUN`; `launchApp({ theme })` pictures the shell light or dark.
 
-For a PR's proof, run it with `--prove --gist`: it prints a gist whose `evidence.md`, with the pictures, recordings and checks, pastes under Verification. Look at every picture in it before it goes in the PR. Wrap a step that moves in `app.record('<name>', () => ...)` to get a GIF of it.
+Print what proves the scenario's point with `saw('<what it saw>')` from `packages/testing/src/evidence.ts`. Wrap a step that moves in `app.record('<name>', () => ...)` to get a GIF of it.
+
+For a PR's proof, run it with `--prove`. It prints the path of `evidence.md`, whose folder holds the pictures and recordings too. Look at every picture before it goes anywhere. Then put the folder in a secret gist and paste the gist's `evidence.md` under Verification. `gh` makes a gist from text files only, so the pictures go in by git:
+
+```sh
+folder=<the evidence folder>; clone=<an empty folder in your scratch folder>
+url=$(gh gist create --desc "cadflow scenario evidence" "$folder/evidence.md")
+id=${url##*/}; owner=$(gh api user --jq .login)
+git clone --quiet "https://gist.github.com/$id.git" "$clone"
+cp "$folder"/*.png "$folder"/*.gif "$clone"/ 2>/dev/null
+sed -i "s#src=\"#src=\"https://gist.githubusercontent.com/$owner/$id/raw/#g" "$clone/evidence.md"
+git -C "$clone" add -A && git -C "$clone" commit --quiet -m "Scenario evidence" && git -C "$clone" push --quiet
+echo "$url"
+```

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { tabsClose, tabsList, tabsMove, tabsOpen, tabsReopen } from '@cadflow/contracts/operations';
 import { commandsRun } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { html, serveSite } from '../src/site.ts';
@@ -45,7 +46,7 @@ try {
   const { tab: opener } = await app.client.call(tabsOpen, { url: `${site.origin}/` });
   const [, , , post] = await Promise.all([linked, opened, steered, posted]);
   assert.equal(post.method, 'POST');
-  console.log('  the opener steered the blank window it opened, and the form arrived as a POST');
+  saw('the opener steered the blank window it opened, and the form arrived as a POST');
 
   const urls = async () => (await app.client.call(tabsList, {})).tabs.map((tab) => new URL(tab.url).pathname);
   const after = await urls();
@@ -53,7 +54,7 @@ try {
   assert.ok(after.includes('/opened'), `window.open opened a tab: ${after.join(', ')}`);
   // The blank window may not have finished going to /steered yet; that it asked for it is the proof.
   assert.ok(after.includes('/posted'), `the posted form opened a tab: ${after.join(', ')}`);
-  console.log(`  tabs after the popups: ${after.join(', ')}`);
+  saw(`tabs after the popups: ${after.join(', ')}`);
   await app.windowShot('popups-as-tabs');
 
   // Move the opener to the front, close it, and reopen it where it was.
@@ -72,7 +73,7 @@ try {
   await app.client.call(commandsRun, { id: 'tabs.reopen' });
   assert.equal((await urls()).length, count);
   await app.client.call(commandsRun, { id: 'tabs.moveRight' });
-  console.log(`  tabs after close, reopen and move right: ${(await urls()).join(', ')}`);
+  saw(`tabs after close, reopen and move right: ${(await urls()).join(', ')}`);
   await app.windowShot('tabs-after-moves');
 
   // A popup that closes itself takes its tab with it, and cadflow still saves and quits cleanly.
@@ -80,7 +81,7 @@ try {
   await app.client.call(tabsOpen, { url: `${site.origin}/closer` });
   const closed = await logLine(app.client, 'closed its own tab', mark);
   assert.ok(!(await urls()).includes('/self-closing'));
-  console.log(`  ${closed}`);
+  saw(`${closed}`);
 } finally {
   await app.quit();
   await site.close();

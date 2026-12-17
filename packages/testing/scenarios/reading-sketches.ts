@@ -5,6 +5,7 @@
 // suppressed sketch says plainly that Onshape has not built it.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -35,13 +36,13 @@ try {
   ]);
   const dimensions = (block.constraints as { type: string; value?: string }[]).filter((c) => c.value !== undefined).map((c) => `${c.type} ${c.value}`);
   assert.deepEqual(dimensions, ['length 40 mm', 'length 20 mm', 'diameter 6 mm', 'distance 50 mm']);
-  console.log(`  Block reads solved: ${JSON.stringify(block.entities)}`);
-  console.log(`  and its dimensions: ${dimensions.join(', ')}`);
+  saw(`Block reads solved: ${JSON.stringify(block.entities)}`);
+  saw(`and its dimensions: ${dimensions.join(', ')}`);
 
   const side = await evaluate(`return await cadflow.partStudio.sketch(${JSON.stringify(refs.side)});`);
   assert.deepEqual(side.plane, { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 0, 1] });
   assert.deepEqual(side.entities, [{ line: 'a', from: [10, 0], to: [20, 5], construction: true }]);
-  console.log(`  Side reads in the Front plane: ${JSON.stringify(side)}`);
+  saw(`Side reads in the Front plane: ${JSON.stringify(side)}`);
   await app.screenshot('sketches');
 
   // The branch starts with Extrude 1; its parameters go back into a change as they were read.
@@ -50,16 +51,16 @@ try {
   const before = await read();
   const parameters = before.parameters as Record<string, unknown>;
   assert.equal(typeof parameters.depth, 'string');
-  console.log(`  Extrude 1 reads ${JSON.stringify(parameters)}`);
+  saw(`Extrude 1 reads ${JSON.stringify(parameters)}`);
   const edited = await evaluate(`return await cadflow.partStudio.change([{ edit: ${JSON.stringify(extrude.id)}, parameters: ${JSON.stringify(parameters)} }]);`);
   assert.equal(edited.code, undefined, `Setting Extrude 1's parameters back as read failed: ${JSON.stringify(edited)}`);
   assert.deepEqual(await read(), before);
-  console.log('  setting every one back as read leaves Extrude 1 as it was');
+  saw('setting every one back as read leaves Extrude 1 as it was');
 
   await evaluate(`return await cadflow.partStudio.change([{ suppress: ${JSON.stringify(refs.side)} }]);`);
   const suppressed = await evaluate(`return await cadflow.partStudio.sketch(${JSON.stringify(refs.side)});`);
   assert.equal(suppressed.code, 'failed');
-  console.log(`  a suppressed sketch: ${String(suppressed.message)}`);
+  saw(`a suppressed sketch: ${String(suppressed.message)}`);
   const notSketch = await evaluate(`return await cadflow.partStudio.sketch(${JSON.stringify(extrude.id)});`);
   assert.equal(notSketch.code, 'invalid-args');
 } finally {

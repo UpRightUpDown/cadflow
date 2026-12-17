@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList, packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsList, commandsRun, keysList, settingsList, shellShow } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -29,7 +30,7 @@ try {
   const typo = await state('acme.typo');
   assert.equal(typo?.state, 'invalid');
   assert.match(typo?.problem ?? '', /^packages\/acme\.typo\/manifest\.json, line 7: commands\.0\.places\.0/);
-  console.log(`  listed; acme.typo: ${typo?.problem}`);
+  saw(`listed; acme.typo: ${typo?.problem}`);
   assert.equal(await command('acme.views.turn'), undefined);
   await client.call(shellShow, { screen: 'packages' });
   await app.windowShot('packages-off');
@@ -42,7 +43,7 @@ try {
   const turn = await command('acme.views.turn');
   assert.deepEqual([turn?.keys, turn?.available, turn?.package], [['Alt+V'], true, 'acme.views']);
   assert.deepEqual((await command('acme.views.count'))?.keys, ['Alt+Shift+C']);
-  console.log('  on: Turn to the chosen view (Alt+V) and Count the features (Alt+Shift+C) can run');
+  saw('on: Turn to the chosen view (Alt+V) and Count the features (Alt+Shift+C) can run');
   await client.call(shellShow, { screen: 'palette', search: 'acme' });
   await app.windowShot('palette-with-package');
   await client.call(shellShow, { screen: 'keys', search: 'acme' });
@@ -51,7 +52,7 @@ try {
 
   // It reads the model and turns the view, through the toolkit.
   const counted = await client.call(commandsRun, { id: 'acme.views.count' });
-  console.log(`  acme.views.count: ${JSON.stringify(counted.result)}`);
+  saw(`acme.views.count: ${JSON.stringify(counted.result)}`);
   assert.equal(typeof (counted.result as { features?: unknown }).features, 'number');
   assert.deepEqual((await client.call(commandsRun, { id: 'acme.views.turn' })).result, { view: 'isometric' });
   await app.screenshot('turned-isometric');
@@ -64,7 +65,7 @@ try {
   await logLine(client, 'acme.views: The view to turn to is now top', mark);
   const took = Date.now() - started;
   assert.ok(took < 1000, `took ${took} ms`);
-  console.log(`  a hand edit reached the package in ${took} ms`);
+  saw(`a hand edit reached the package in ${took} ms`);
   assert.equal((await client.call(settingsList, {})).settings.find((s) => s.id === 'acme.views.view')?.value, 'top');
   assert.deepEqual((await client.call(commandsRun, { id: 'acme.views.turn' })).result, { view: 'top' });
   await app.screenshot('turned-top');
@@ -75,7 +76,7 @@ try {
   // A package whose code fails as it starts is turned off in the tab, with its file and line.
   mark = await logMark(client);
   await client.call(packagesTurnOn, { id: 'acme.broken' });
-  console.log(`  logged: ${await logLine(client, 'missingHelper', mark)}`);
+  saw(`logged: ${await logLine(client, 'missingHelper', mark)}`);
   const broken = await state('acme.broken');
   assert.equal(broken?.state, 'failed');
   assert.equal(broken?.problem, 'packages/acme.broken/page.js, line 2: missingHelper is not defined');
@@ -91,12 +92,12 @@ try {
   // the only way to stop that code, and Onshape comes back in it.
   mark = await logMark(client);
   await client.call(packagesTurnOff, { id: 'acme.views' });
-  console.log(`  logged: ${await logLine(client, 'A tab reloads to stop the code of acme.views', mark)}`);
+  saw(`logged: ${await logLine(client, 'A tab reloads to stop the code of acme.views', mark)}`);
   await logLine(client, 'toolkit: The self-test found everything', mark);
   assert.equal(await command('acme.views.turn'), undefined);
   assert.ok(!(await client.call(keysList, {})).bindings.some((b) => b.package === 'acme.views'));
   await assert.rejects(client.call(commandsRun, { id: 'acme.views.turn' }), /command-not-found|no command/i);
-  console.log('  off: its commands and keys are gone, in the same run');
+  saw('off: its commands and keys are gone, in the same run');
   await app.screenshot('after-off');
 } finally {
   await app.quit();

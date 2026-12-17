@@ -42,12 +42,9 @@ To picture the shell in light or dark whatever your system uses, start the app w
 
 ## Check a change
 
-Run `npm run check:changed` before each commit. It compares your branch with `origin/main`, so run `git fetch origin main` first if you have no copy of it. It lints, type-checks and tests only the workspaces your branch changed, or everything when shared config or a lint rule changed. Then it runs the checks that look at the whole repo: the docs' sources, the size of AGENTS.md, spelling, unused code, and the docs site when its sources changed. `npm run check` runs everything, as CI does on Linux and Windows.
+Run `npm run check:changed` before each commit. It compares your branch with `origin/main`, so run `git fetch origin main` first if you have no copy of it. It lints and type-checks the whole repo, runs the tests your branch's changes reach, then the docs' sources, the size of AGENTS.md, spelling, unused code, and the docs site when its sources changed. `npm run check` runs everything, as CI does on Linux and Windows.
 
-Two of those checks ask for a reason in the code itself:
-
-- **A lint suppression** names its rule and says why after `--`: `// oxlint-disable-next-line cadflow/tokens-only -- Onshape's own color, which no token holds`.
-- **An export only a sibling PR uses yet** would fail the unused-code check. Tag it `/** @pending #123 the parts tab reads it */`, or, for a whole new file, add it to `ignoreFiles` in `knip.ts` with the PR's number. Once something uses it, the check fails until the tag or the line goes.
+A lint suppression names its rule and says why after `--`: `// oxlint-disable-next-line cadflow/tokens-only -- Onshape's own color, which no token holds`.
 
 ## Write the docs
 

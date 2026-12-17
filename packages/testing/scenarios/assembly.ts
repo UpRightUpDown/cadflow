@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { settingsSet } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { parseAddress } from '../src/scratch-branch.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -39,7 +40,7 @@ try {
   made.push(pair);
   // The mate holds the two 25 mm apart; Onshape solves it by moving the base down.
   assert.deepEqual(await tree(), ['Part 1 <1> at 0,0,-25', 'Part 1 <2> at 0,0,0', 'Acme pair: fastened, ok']);
-  console.log(`  inserted and fastened ${JSON.stringify(pair)}`);
+  saw(`inserted and fastened ${JSON.stringify(pair)}`);
   await app.screenshot('pair-added');
 
   // The top part isolated with Onshape's own Isolate, the base faded behind it, and the isolate ended.
@@ -55,7 +56,7 @@ try {
   const stacked = (await run('acme.pairs.stack', pair)) as { third: string; connector: string; position: number[] };
   Object.assign(pair, { third: stacked.third, connector: stacked.connector });
   assert.deepEqual(stacked.position, [0, 0, 25]);
-  console.log(`  stacked onto a connector: ${(await tree()).join(', ')}`);
+  saw(`stacked onto a connector: ${(await tree()).join(', ')}`);
 
   // The origin, the connector and the fastened mate hidden as their rows' eyes hide them, then shown.
   type Hidden = { origin: { hidden: boolean }; mates: { id: string; hidden: boolean }[]; connectors: { id: string; hidden: boolean }[] };
@@ -84,7 +85,7 @@ try {
   assert.deepEqual(await run('acme.pairs.move', pair), { position: [0, 50, 0] });
   assert.deepEqual(await run('acme.pairs.fix', pair), { fixed: true });
   assert.deepEqual(await run('acme.pairs.hide', pair), { hidden: true });
-  console.log(`  moved, fixed and hid: ${(await tree()).join(', ')}`);
+  saw(`moved, fixed and hid: ${(await tree()).join(', ')}`);
   await app.screenshot('pair-moved');
   assert.deepEqual(await run('acme.pairs.fix', pair), { fixed: false });
   assert.deepEqual(await run('acme.pairs.hide', pair), { hidden: false });
@@ -96,13 +97,13 @@ try {
   const bad = (await run('acme.pairs.badMate', pair)) as { code: string; message: string };
   assert.equal(bad.code, 'rejected');
   assert.deepEqual(await tree(), before);
-  console.log(`  rejected: ${bad.message}`);
+  saw(`rejected: ${bad.message}`);
 
   // A fixed part cannot move: the fix is taken back with the move.
   const stuck = (await run('acme.pairs.stuckMove', pair)) as { code: string; message: string };
   assert.equal(stuck.code, 'rejected');
   assert.deepEqual(await tree(), before);
-  console.log(`  fixed then moved, taken back: ${stuck.message}`);
+  saw(`fixed then moved, taken back: ${stuck.message}`);
   await app.screenshot('after-rejected');
 
   // Part 1 from the version this branch was made from, by Onshape's ids, as from another document.
@@ -114,11 +115,11 @@ try {
   assert.deepEqual(large.values, { List_cadflowSize: 'Large' });
   const added = (await tree()).filter((line) => !before.includes(line));
   assert.equal(added.length, 1, `One instance was inserted: ${added.join(', ')}`);
-  console.log(`  inserted from a version: ${added[0]}, ${JSON.stringify(large.values)}`);
+  saw(`inserted from a version: ${added[0]}, ${JSON.stringify(large.values)}`);
   await app.screenshot('inserted-from-version');
   const unconfigured = (await run('acme.pairs.insert', { from, part: 'Part 1' })) as { code: string; message: string };
   assert.equal(unconfigured.code, 'invalid-args');
-  console.log(`  refused with no configuration: ${unconfigured.message}`);
+  saw(`refused with no configuration: ${unconfigured.message}`);
   await run('acme.pairs.delete', { id: inserted.pop() });
   assert.deepEqual(await tree(), before);
 
@@ -129,11 +130,11 @@ try {
   const nuts = (await tree()).filter((line) => !before.includes(line));
   assert.equal(nuts.length, 1, `One nut was inserted: ${nuts.join(', ')}`);
   assert.match(nuts[0]!, /^Hex flange nut M8x/, "Onshape names a nut by its size.");
-  console.log(`  inserted standard content: ${nuts[0]}, ${JSON.stringify(m8.values)}`);
+  saw(`inserted standard content: ${nuts[0]}, ${JSON.stringify(m8.values)}`);
   await app.screenshot('inserted-standard-content');
   const oversize = (await run('acme.pairs.insert', { from: nut, configuration: { Size: 'M99' } })) as { code: string; message: string };
   assert.match(oversize.message, /^Size has no option M99\. Its options are .*M8/);
-  console.log(`  refused a size Onshape does not offer: ${oversize.message}`);
+  saw(`refused a size Onshape does not offer: ${oversize.message}`);
   await run('acme.pairs.delete', { id: inserted.pop() });
   assert.deepEqual(await tree(), before);
 
@@ -144,15 +145,15 @@ try {
   const changed = await logMark(client);
   const lifted = (await run('acme.pairs.add')) as Pair;
   made.push(lifted);
-  console.log(`  logged: ${await logLine(client, 'globex.limits: Lifted the parts acme.pairs inserts by 30 mm.', changed)}`);
+  saw(`logged: ${await logLine(client, 'globex.limits: Lifted the parts acme.pairs inserts by 30 mm.', changed)}`);
   assert.ok((await tree()).includes('Part 1 <5> at 0,0,30'), 'Globex limits lifted the new pair 30 mm.');
-  console.log(`  lifted: ${(await tree()).join(', ')}`);
+  saw(`lifted: ${(await tree()).join(', ')}`);
   await client.call(settingsSet, { id: 'globex.limits.lift', value: '' });
   await client.call(settingsSet, { id: 'globex.limits.stop', value: true });
   await assert.rejects(run('acme.pairs.hinge', lifted), (error: { code: string; message: string }) => {
     assert.equal(error.code, 'failed');
     assert.match(error.message, /globex\.limits stopped this change/);
-    console.log(`  stopped: ${error.message}`);
+    saw(`stopped: ${error.message}`);
     return true;
   });
   await client.call(settingsSet, { id: 'globex.limits.stop', value: false });

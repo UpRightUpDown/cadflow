@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { logLine } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -60,12 +61,12 @@ const app = await launchApp({
 try {
   await app.client.call(tabsOpen, { url: 'https://example.com' });
   const started = Date.now();
-  console.log(`  ${await logLine(app.client, 'cadflow 9.9.9 is out', -1)} (${Math.round((Date.now() - started) / 1000)} s after the tab opened)`);
+  saw(`${await logLine(app.client, 'cadflow 9.9.9 is out', -1)} (${Math.round((Date.now() - started) / 1000)} s after the tab opened)`);
   const available = async (id: string) => (await app.client.call(commandsList, {})).commands.find((c) => c.id === id)?.available;
   assert.equal(await available('updates.download'), true);
   await app.windowShot('update-found');
   await app.client.call(commandsRun, { id: 'updates.download' });
-  console.log(`  ${await logLine(app.client, 'download of cadflow 9.9.9 failed', -1)}`);
+  saw(`${await logLine(app.client, 'download of cadflow 9.9.9 failed', -1)}`);
   assert.equal(await available('updates.download'), true);
   await app.windowShot('download-failed');
   const downloading = app.client.call(commandsRun, { id: 'updates.download' });
@@ -74,11 +75,11 @@ try {
   await poll('part of the download', async () => served >= installer.length / 2, 10_000);
   await app.windowShot('downloading');
   await downloading;
-  console.log(`  ${await logLine(app.client, 'is downloaded', -1)}`);
+  saw(`${await logLine(app.client, 'is downloaded', -1)}`);
   assert.equal(await available('updates.restart'), true);
   await app.windowShot('restart-to-update');
   await app.client.call(commandsRun, { id: 'updates.restart' });
-  console.log(`  ${await logLine(app.client, 'never installed', -1)}`);
+  saw(`${await logLine(app.client, 'never installed', -1)}`);
 } finally {
   await app.quit();
   await site.close();

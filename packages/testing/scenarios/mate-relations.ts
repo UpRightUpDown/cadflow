@@ -6,6 +6,7 @@
 // neither leaves anything behind.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -28,14 +29,14 @@ try {
   // Two hinges and a gear between them, as one step.
   const gears = (await run('acme.gears.add')) as Record<string, string>;
   assert.deepEqual(await tree(), ['Acme first: revolute, ok', 'Acme second: revolute, ok', 'Acme gear: gear of 2, ok']);
-  console.log(`  geared: ${(await tree()).join(', ')}`);
+  saw(`geared: ${(await tree()).join(', ')}`);
   const start = await values(gears);
-  console.log(`  at the start: ${JSON.stringify(start)}`);
+  saw(`at the start: ${JSON.stringify(start)}`);
 
   // The second wheel turns twice as far the other way: -180 degrees, which reads as 180.
   assert.deepEqual(await run('acme.gears.turn', { ...gears, angle: 90 }), { turned: true });
   const turned = await values(gears);
-  console.log(`  turned the first 90 degrees: ${JSON.stringify(turned)}`);
+  saw(`turned the first 90 degrees: ${JSON.stringify(turned)}`);
   assert.equal(turned.first.angle, 90);
   assert.equal(Math.abs(turned.second.angle), 180);
   await app.screenshot('gears-turned');
@@ -45,22 +46,22 @@ try {
   const again = await values(gears);
   assert.equal(again.first.angle, 30);
   assert.equal(again.second.angle, -60);
-  console.log(`  turned to 30 degrees: ${JSON.stringify(again)}`);
+  saw(`turned to 30 degrees: ${JSON.stringify(again)}`);
 
   // A slider moves by distance: 15 mm along, read back as it was sent.
   assert.deepEqual(await run('acme.gears.slide', gears), { z: 15 });
-  console.log(`  slid 15 mm: ${(await tree()).join(', ')}`);
+  saw(`slid 15 mm: ${(await tree()).join(', ')}`);
   const before = await tree();
 
   const copy = (await run('acme.gears.copy', gears)) as { code: string; message: string };
   assert.equal(copy.code, 'rejected');
   assert.deepEqual(await tree(), before);
-  console.log(`  replicate refused: ${copy.message}`);
+  saw(`replicate refused: ${copy.message}`);
 
   const lift = (await run('acme.gears.lift', gears)) as { code: string; message: string };
   assert.equal(lift.code, 'invalid-args');
   assert.deepEqual(await values(gears), again);
-  console.log(`  lift refused: ${lift.message}`);
+  saw(`lift refused: ${lift.message}`);
   await app.screenshot('after-refused');
 } finally {
   await app.quit();

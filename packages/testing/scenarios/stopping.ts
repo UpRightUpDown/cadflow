@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall } from '@cadflow/contracts/package';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
@@ -26,7 +27,7 @@ try {
   await app.windowShot('step-running');
   await client.call(commandsRun, { id: 'app.stop' });
   const answer = await step;
-  console.log(`  answer: ${JSON.stringify(answer)}`);
+  saw(`answer: ${JSON.stringify(answer)}`);
   assert.equal(answer.error?.code, 'canceled', JSON.stringify(answer));
   assert.match(answer.error.message, /^Stopped (after \d+ of 12 changes\. cadflow took them back\.|before the first change\. Nothing was changed\.)$/);
 
@@ -38,7 +39,7 @@ try {
   assert.deepEqual(after.map((f) => f.id), before.map((f) => f.id));
   assert.equal(await stoppable(), false);
   await app.windowShot('step-stopped');
-  console.log(`  ${before.length} features before and after`);
+  saw(`${before.length} features before and after`);
 } finally {
   await app.quit();
 }

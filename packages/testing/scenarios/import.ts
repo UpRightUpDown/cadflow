@@ -5,6 +5,7 @@
 // Studio when asked. An outside program imports one file through functions.call.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { parseAddress } from '../src/scratch-branch.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -57,20 +58,20 @@ try {
   assert.equal(block.file.name, 'Import block.step', JSON.stringify(block));
   assert.equal(block.tabs.length, 1, JSON.stringify(block));
   assert.equal(block.tabs[0]!.type, 'partStudio');
-  console.log(`  STEP: ${block.file.name} made ${named(block.tabs)}`);
+  saw(`STEP: ${block.file.name} made ${named(block.tabs)}`);
   await app.screenshot('imported-tab-bar');
 
   // A broken file, units a STEP file does not take, and an image, while the first Part Studio is on screen.
   const broken = await importing({ name: 'broken.step', data: Buffer.from('this is not a STEP file').toString('base64') });
   assert.equal(broken.code, 'rejected', JSON.stringify(broken));
-  console.log(`  a broken file: ${broken.message}`);
+  saw(`a broken file: ${broken.message}`);
   const units = await importing({ name: 'bracket.step', data: step.data }, { units: 'inch' });
   assert.equal(units.code, 'invalid-args', JSON.stringify(units));
   // An outside program imports through the toolkit's function, as an agent would.
   const image = (await app.call('cadflow.document.import', { file: { name: 'dot.png', data: dot } })) as Imported;
   assert.equal(image.file.name, 'dot.png', JSON.stringify(image));
   assert.deepEqual(image.tabs, []);
-  console.log(`  an image from outside control: ${image.file.name}, no model`);
+  saw(`an image from outside control: ${image.file.name}, no model`);
 
   const millimeters = await importing({ name: 'mm cube.stl', data: cube() });
   const inches = await importing({ name: 'inch cube.stl', data: cube() }, { units: 'inch' });
@@ -80,7 +81,7 @@ try {
   await open(tabAddress(block.tabs[0]!.elementId));
   const imported = await volume();
   assert.ok(Math.abs(imported - original) < 0.001 * original, `${imported} mm³, not ${original} mm³`);
-  console.log(`  the imported part: ${imported.toFixed(1)} mm³, the original ${original.toFixed(1)} mm³`);
+  saw(`the imported part: ${imported.toFixed(1)} mm³, the original ${original.toFixed(1)} mm³`);
   await app.screenshot('imported-part');
   await open(tabAddress(millimeters.tabs[0]!.elementId));
   const small = await volume();
@@ -88,7 +89,7 @@ try {
   const large = await volume();
   assert.ok(Math.abs(small - 1) < 0.01, `${small} mm³`);
   assert.ok(Math.abs(large - 25.4 ** 3) < 1, `${large} mm³`);
-  console.log(`  STL cube: ${small.toFixed(3)} mm³ in millimeters, ${large.toFixed(1)} mm³ in inches`);
+  saw(`STL cube: ${small.toFixed(3)} mm³ in millimeters, ${large.toFixed(1)} mm³ in inches`);
 
   // An Assembly comes back as an Assembly, or combined into one Part Studio when asked. It has two
   // instances: Onshape makes the file of a one-instance assembly into a Part Studio alone.
@@ -98,10 +99,10 @@ try {
   const whole = (await evaluate("return await cadflow.assembly.export({ format: 'step' });")) as { name: string; data: string };
   const kept = await importing({ name: 'Import assembly.step', data: whole.data });
   assert.ok(kept.tabs?.some((t) => t.type === 'assembly'), JSON.stringify(kept));
-  console.log(`  Assembly STEP: ${named(kept.tabs)}`);
+  saw(`Assembly STEP: ${named(kept.tabs)}`);
   const combined = await importing({ name: 'Import combined.step', data: whole.data }, { singlePartStudio: true });
   assert.ok(combined.tabs?.length > 0 && combined.tabs.every((t) => t.type === 'partStudio'), JSON.stringify(combined));
-  console.log(`  combined: ${named(combined.tabs)}`);
+  saw(`combined: ${named(combined.tabs)}`);
   console.log('import: passed');
 } finally {
   await app.quit();

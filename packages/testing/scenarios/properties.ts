@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { settingsSet } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -49,7 +50,7 @@ try {
   assert.deepEqual(await run('acme.finish.bracket', { part: made.id, name: 'Acme bracket' }), { part: made.id, name: 'Acme bracket' });
   const bracket = (await parts()).find((part) => part.id === made.id)!;
   assert.deepEqual([bracket.name, bracket.material?.name, bracket.color], ['Acme bracket', 'Aluminum 6061', '#ff0000']);
-  console.log(`  named, aluminum and red: ${JSON.stringify(bracket)}`);
+  saw(`named, aluminum and red: ${JSON.stringify(bracket)}`);
   await app.screenshot('bracket');
 
   // A material given to one part and copied to another in one step: the copy reads it as Onshape shows it.
@@ -57,19 +58,19 @@ try {
   second = { block: other.block, sketch: other.sketch };
   assert.ok(other.part, 'The second block made a part.');
   assert.deepEqual(await run('acme.finish.match', { from: made.id, to: other.part }), ['Walnut', 'Walnut']);
-  console.log('  walnut given and copied in one step');
+  saw('walnut given and copied in one step');
   await run('acme.blocks.remove', second);
   second = null;
 
   const bad = (await run('acme.finish.badMaterial')) as { code: string; message: string };
   assert.equal(bad.code, 'not-found');
-  console.log(`  refused: ${bad.message}`);
+  saw(`refused: ${bad.message}`);
 
   // A folder around the block's sketch and extrude, then unpacked: they stay where they were.
   const folded = (await run('acme.finish.fold')) as { folder: string; holds: string[] };
   folder = folded.folder;
   assert.deepEqual(folded.holds, [block.sketch, block.block]);
-  console.log(`  in a folder: ${JSON.stringify(folded)}`);
+  saw(`in a folder: ${JSON.stringify(folded)}`);
   await app.screenshot('folder');
   // Renamed, its last feature moved out after it, then back in, last.
   assert.deepEqual(await run('acme.finish.shuffle'), { moved: block.block, out: [block.sketch], back: [block.sketch, block.block] });
@@ -87,7 +88,7 @@ try {
   await client.call(settingsSet, { id: 'globex.limits.keepNames', value: true });
   await assert.rejects(run('acme.finish.bracket', { part: made.id, name: 'Renamed' }), (error: { code: string; message: string }) => {
     assert.match(error.message, /globex\.limits stopped this change/);
-    console.log(`  stopped: ${error.message}`);
+    saw(`stopped: ${error.message}`);
     return true;
   });
   await client.call(settingsSet, { id: 'globex.limits.keepNames', value: false });
@@ -102,14 +103,14 @@ try {
   const grouped = (await run('acme.finish.group')) as { folder: string; holds: string[] };
   folder = grouped.folder;
   assert.equal(grouped.holds.length, 2);
-  console.log(`  instances in a folder: ${JSON.stringify(grouped)}`);
+  saw(`instances in a folder: ${JSON.stringify(grouped)}`);
   await app.screenshot('instance-folder');
   const [left, right] = grouped.holds;
   assert.deepEqual(await run('acme.finish.shuffle'), { moved: right, out: [left], back: [left, right], reordered: [right, left] });
-  console.log('  renamed, one instance out and back in');
+  saw('renamed, one instance out and back in');
   await run('acme.finish.unfold');
   folder = null;
-  console.log('  unpacked');
+  saw('unpacked');
   // Its connector is made, its mate fails, and the connector goes too.
   const items = await run('acme.pairs.tree');
   assert.equal(((await run('acme.pairs.badMate')) as { code: string }).code, 'rejected');

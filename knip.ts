@@ -6,11 +6,6 @@ const config: KnipConfig = {
   // neither it nor its exports could ever count as unused.
   includeEntryExports: true,
   includeSubpathExports: true,
-  // An export only a sibling PR uses yet: `/** @pending #123 the parts tab reads it */`.
-  tags: ['-pending'],
-  // A new file only a sibling PR imports yet, each with that PR's number and what uses it. Once the
-  // file is used, knip fails until its line here is removed.
-  ignoreFiles: [],
   treatConfigHintsAsErrors: true,
   workspaces: {
     '.': {
@@ -23,11 +18,9 @@ const config: KnipConfig = {
       entry: ['src/package-screen/world.tsx'],
     },
     'apps/docs': {
-      // Starlight loads its component overrides and route middleware by path. cookie pins Astro's
-      // own version over the older one hoisted to the root.
+      // Starlight loads its component overrides and route middleware by path.
       entry: ['src/components/*.astro', 'src/theme/*.astro', 'src/route-data.ts'],
       includeEntryExports: false,
-      ignoreDependencies: ['cookie'],
     },
     // The package api's types are for package developers; tsc reads the type checks beside them.
     'packages/api': {

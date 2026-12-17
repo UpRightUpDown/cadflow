@@ -23,7 +23,7 @@
     "lint": "oxlint",
     "typecheck": "node scripts/typecheck.ts",
     "test": "vitest run",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run check:docs && npm run check:prose && npm run check:site && npm run check:budget && npm run check:unused",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run check:docs && npm run check:prose && npm run check:site && npm run check:unused",
     "check:changed": "node scripts/check-changed.ts",
     "check:budget": "node scripts/check-context-budget.ts",
     "check:unused": "knip --no-progress",
@@ -45,7 +45,7 @@
     "vitest": "^5.1.2"
   },
   "allowScripts": {
-    "electron-winstaller": true
+    "electron-winstaller": false
   },
   "overrides": {
     "app-builder-lib": {

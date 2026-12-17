@@ -10,6 +10,7 @@ import { tabsNavigate, tabsOpen } from '@cadflow/contracts/operations';
 import { toolkitChecks } from '@cadflow/contracts/package';
 import { commandsRun } from '@cadflow/contracts/shell';
 import { findPage, type Page } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -69,12 +70,12 @@ try {
 
   const mark = await logMark(client);
   await client.call(tabsNavigate, { id: tab.id, to: document });
-  console.log(`  logged: ${await logLine(client, "Onshape's page has changed", mark)}`);
+  saw(`logged: ${await logLine(client, "Onshape's page has changed", mark)}`);
   await logLine(client, 'acme.views: Started in a tab', mark);
 
   const { checks, place } = await client.call(toolkitChecks, {});
   assert.equal(place, 'partStudio');
-  console.log(`  toolkit.checks: ${JSON.stringify(checks)}`);
+  saw(`toolkit.checks: ${JSON.stringify(checks)}`);
   // The pieces found through the 3D view or the message classes are off, and so is any other piece
   // that reads either itself; pieces that need neither still work.
   const off = checks.filter((c) => !c.ok).map((c) => c.piece);
@@ -83,15 +84,15 @@ try {
   await app.windowShot('toolkit-off-notice');
 
   await assert.rejects(client.call(commandsRun, { id: 'acme.views.turn' }), (error: Error) => {
-    console.log(`  acme.views.turn: ${error.message}`);
+    saw(`acme.views.turn: ${error.message}`);
     return error.message.startsWith('Acme views: view.turnTo is off');
   });
   await assert.rejects(client.call(commandsRun, { id: 'acme.blocks.add' }), (error: Error) => {
-    console.log(`  acme.blocks.add: ${error.message}`);
+    saw(`acme.blocks.add: ${error.message}`);
     return error.message.startsWith('Acme blocks: partStudio.change is off');
   });
   const counted = await client.call(commandsRun, { id: 'acme.views.count' });
-  console.log(`  acme.views.count still works: ${JSON.stringify(counted.result)}`);
+  saw(`acme.views.count still works: ${JSON.stringify(counted.result)}`);
   await app.screenshot('toolkit-off-onshape-draws');
 } finally {
   page?.close();

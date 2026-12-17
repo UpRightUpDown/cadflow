@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { commandsRun } from '@cadflow/contracts/shell';
-import { findPage, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, type Page } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { poll } from '../src/poll.ts';
 import { launchApp, launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -25,7 +27,7 @@ const measured: Record<string, number> = {};
 const record = (name: keyof typeof targets, what: string, times: number[]) => {
   const median = times.toSorted((a, b) => a - b)[Math.floor(times.length / 2)]!;
   measured[name] = median;
-  console.log(`  ${what}: median ${Math.round(median)} ms, target ${targets[name]} ms (each try: ${times.map(Math.round).join(', ')})`);
+  saw(`${what}: median ${Math.round(median)} ms, target ${targets[name]} ms (each try: ${times.map(Math.round).join(', ')})`);
 };
 
 // A wait inside a page that never comes true would hang the run without a word; this names it.
@@ -66,7 +68,7 @@ for (let i = 0; i < 5; i++) {
     const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => /index\.html#?$/.test(url));
     // The page can be found while it is still loading, which ends a read sent to it; the paint is
     // kept in the page's timeline, so reading again loses nothing.
-    const painted = await waitFor('the shell to draw', () => within('the shell to draw', shell.read<number>(`new Promise((done) => new PerformanceObserver((list) => {
+    const painted = await poll('the shell to draw', () => within('the shell to draw', shell.read<number>(`new Promise((done) => new PerformanceObserver((list) => {
       const paint = list.getEntriesByName('first-contentful-paint')[0];
       if (paint) done(performance.timeOrigin + paint.startTime);
     }).observe({ type: 'paint', buffered: true }))`)));

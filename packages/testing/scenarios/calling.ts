@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall, packagesAllowOutside, packagesDocs, packagesList, packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
 import { settingsSet, shellShow } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -42,13 +43,13 @@ try {
 
   // Acme views is off: Globex's call to it fails with a typed error, and Globex says so.
   assert.deepEqual(await run('globex.watch.ask'), { code: 'package-off' });
-  console.log('  Globex asked Acme views while it was off: package-off');
+  saw('Globex asked Acme views while it was off: package-off');
 
   // A package whose required package is missing cannot be turned on, and the message names it.
   const lost = await refused(client.call(packagesTurnOn, { id: 'initech.lost' }));
   assert.equal(lost.code, 'needs');
   assert.match(lost.message, /initech\.missing/);
-  console.log(`  refused: ${lost.message}`);
+  saw(`refused: ${lost.message}`);
 
   // Turning on Initech report turns on Acme views first. Globex, which lists Acme as optional,
   // starts again so its code sees Acme.
@@ -58,9 +59,9 @@ try {
   assert.deepEqual(order, ['globex.watch', 'acme.views', 'initech.report']);
   await logLine(client, 'initech.report: Started in a tab', mark);
   await logLine(client, 'globex.watch: Started in a tab', mark);
-  console.log(`  turned on Initech report; on now: ${order.join(', ')}`);
+  saw(`turned on Initech report; on now: ${order.join(', ')}`);
   assert.deepEqual(await run('globex.watch.ask'), { view: 'isometric' });
-  console.log('  Globex asked Acme views for its view: isometric');
+  saw('Globex asked Acme views for its view: isometric');
 
   // Initech calls Acme's function and cadflow's document.info the same way, and gets typed answers.
   mark = await logMark(client);
@@ -68,8 +69,8 @@ try {
   assert.equal(typeof report.features, 'number');
   assert.equal(typeof report.part, 'string');
   assert.ok(document.includes(report.document));
-  console.log(`  initech.report.features: ${JSON.stringify(report)}`);
-  console.log(`  logged: ${await logLine(client, 'acme.views: initech.report asked for the count', mark)}`);
+  saw(`initech.report.features: ${JSON.stringify(report)}`);
+  saw(`logged: ${await logLine(client, 'acme.views: initech.report asked for the count', mark)}`);
   await app.windowShot('initech-report');
 
   // Acme's own before-event goes through the same chain and filters as cadflow's. Onshape opens a
@@ -79,18 +80,18 @@ try {
   await client.call(settingsSet, { id: 'initech.report.noRight', value: true });
   mark = await logMark(client);
   assert.deepEqual(await run('acme.views.turn', { view: 'right' }), { view: 'top' });
-  console.log(`  logged: ${await logLine(client, 'initech.report: Turned Acme to the top instead of the right', mark)}`);
-  console.log(`  logged: ${await logLine(client, 'initech.report: Acme turned to top', mark)}`);
+  saw(`logged: ${await logLine(client, 'initech.report: Turned Acme to the top instead of the right', mark)}`);
+  saw(`logged: ${await logLine(client, 'initech.report: Acme turned to top', mark)}`);
   await app.screenshot('turned-top-by-initech');
   // Its filter fits only a turn to the right.
   assert.deepEqual(await run('acme.views.turn', { view: 'front' }), { view: 'front' });
-  console.log('  Acme was asked for right and turned to top; asked for front, it turned to front');
+  saw('Acme was asked for right and turned to top; asked for front, it turned to front');
 
   // Outside control can call Acme's function only once the person allows it. A program cannot
   // allow itself.
   assert.equal((await refused(client.call(functionsCall, { id: 'acme.views.count' }))).code, 'not-allowed');
   assert.equal((await refused(client.call(packagesAllowOutside, { id: 'acme.views', allowed: true }))).code, 'not-allowed');
-  console.log('  outside control was refused, and could not allow itself');
+  saw('outside control was refused, and could not allow itself');
   await client.call(shellShow, { screen: 'packages' });
   await app.windowShot('packages-outside-off');
   // The person allows it, here by editing packages.json, as the Packages screen's switch does.
@@ -102,16 +103,16 @@ try {
   await client.call(shellShow, { screen: null });
   const counted = await client.call(functionsCall, { id: 'acme.views.count' });
   assert.equal(typeof (counted.result as { features: number }).features, 'number');
-  console.log(`  functions.call acme.views.count: ${JSON.stringify(counted)}`);
+  saw(`functions.call acme.views.count: ${JSON.stringify(counted)}`);
   const wrong = await refused(client.call(functionsCall, { id: 'acme.views.view', args: { view: 'top' } }));
   assert.equal(wrong.code, 'invalid-args');
-  console.log(`  functions.call with arguments Acme does not take: ${wrong.code}, ${wrong.message}`);
+  saw(`functions.call with arguments Acme does not take: ${wrong.code}, ${wrong.message}`);
 
   // packages.docs makes Acme's reference and types from its manifest.
   const docs = await client.call(packagesDocs, { id: 'acme.views' });
   assert.match(docs.markdown, /### acme\.views\.count/);
   assert.match(docs.types, /'acme\.views\.count': \{/);
-  console.log(`  packages.docs: ${docs.markdown.split('\n').length} lines of reference, ${docs.types.split('\n').length} lines of types`);
+  saw(`packages.docs: ${docs.markdown.split('\n').length} lines of reference, ${docs.types.split('\n').length} lines of types`);
 
   // With Acme views off, Initech report waits and names it; with Acme back, it runs again.
   mark = await logMark(client);
@@ -119,7 +120,7 @@ try {
   const waiting = await info('initech.report');
   assert.equal(waiting.state, 'waiting');
   assert.match(waiting.problem ?? '', /Acme views, which is off/);
-  console.log(`  Initech report with Acme off: ${waiting.state}, ${waiting.problem}`);
+  saw(`Initech report with Acme off: ${waiting.state}, ${waiting.problem}`);
   await client.call(shellShow, { screen: 'packages' });
   await app.windowShot('packages-waiting');
   await client.call(shellShow, { screen: null });
@@ -128,7 +129,7 @@ try {
   await client.call(packagesTurnOn, { id: 'acme.views' });
   await logLine(client, 'initech.report: Started in a tab', mark);
   assert.equal((await info('initech.report')).state, 'on');
-  console.log('  Acme views back on: Initech report runs again');
+  saw('Acme views back on: Initech report runs again');
 } finally {
   await app.quit();
 }

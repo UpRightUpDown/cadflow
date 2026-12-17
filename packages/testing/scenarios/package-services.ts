@@ -7,6 +7,7 @@ import { tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsList, shellNotify, shellShow } from '@cadflow/contracts/shell';
 import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
@@ -52,20 +53,20 @@ try {
   const opened = tabs.find((tab) => tab.id === answer.tab);
   assert.equal(opened?.url, 'https://example.com/?helper');
   assert.equal(opened?.active, true);
-  console.log(`  the host opened tab ${answer.tab} at ${opened.url}, and it is on screen`);
+  saw(`the host opened tab ${answer.tab} at ${opened.url}, and it is on screen`);
 
   const settings = (await client.call(settingsList, {})).settings;
   assert.equal(settings.find((s) => s.id === 'acme.helper.on')?.value, true);
   assert.equal(settings.find((s) => s.id === 'acme.helper.log')?.value, '');
-  console.log('  the host turned its own switch on; its folder setting was refused and stays unchosen');
+  saw('the host turned its own switch on; its folder setting was refused and stays unchosen');
 
   await shows('Acme helper: The helper ran.');
-  console.log('  the shell shows "Acme helper: The helper ran."');
+  saw('the shell shows "Acme helper: The helper ran."');
   await app.windowShot('package-services-notice');
 
   await client.call(shellNotify, { text: 'The agent needs you.' });
   await shows('An outside program: The agent needs you.');
-  console.log('  the shell shows "An outside program: The agent needs you."');
+  saw('the shell shows "An outside program: The agent needs you."');
   await app.windowShot('package-services-outside-notice');
 
   await client.call(shellShow, { screen: 'settings', search: 'Acme helper' });

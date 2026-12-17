@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall, packagesTurnOff } from '@cadflow/contracts/package';
 import { commandsList, commandsRun, shellShow } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -35,16 +36,16 @@ try {
   await client.call(tabsOpen, { url: 'https://example.com/' });
 
   assert.deepEqual(await run('acme.import.open'), { picked: true, name: 'parts.csv', lines: 2 });
-  console.log('  opened parts.csv through its dialog and read it');
+  saw('opened parts.csv through its dialog and read it');
   assert.deepEqual(await run('acme.import.save'), { saved: true, name: 'copy.csv', text: 'BOLT,4\nNUT,8\n' });
   assert.equal(readFileSync(copy, 'utf8'), 'BOLT,4\nNUT,8\n');
-  console.log('  saved an upper-case copy where the person said');
+  saw('saved an upper-case copy where the person said');
 
   const reached = (await client.call(functionsCall, { id: 'acme.import.reach', args: { path: other } })).result as Record<string, { ok: boolean; code?: string; message?: string }>;
   assert.deepEqual([reached.byPath?.code, reached.changeOpened?.code], ['not-allowed', 'not-allowed'], JSON.stringify(reached));
   assert.equal(readFileSync(list, 'utf8'), 'bolt,4\nnut,8\n');
-  console.log(`  refused another file by its path: ${reached.byPath?.message}`);
-  console.log(`  refused a change to the list it only opened: ${reached.changeOpened?.message}`);
+  saw(`refused another file by its path: ${reached.byPath?.message}`);
+  saw(`refused a change to the list it only opened: ${reached.changeOpened?.message}`);
 
   // Waits for the count's log line, but fails at once if the count ends first.
   const untilCounted = (line: string, from: number, run: Promise<unknown>) =>
@@ -62,7 +63,7 @@ try {
   assert.equal(stopped.canceled, true);
   assert.ok(stopped.at >= 5, String(stopped.at));
   assert.equal(await cancelAvailable(), false);
-  console.log(`  Stop what is running stopped the count at ${stopped.at}`);
+  saw(`Stop what is running stopped the count at ${stopped.at}`);
 
   // The palette lists the command while something can be canceled.
   mark = await logMark(client);
@@ -76,7 +77,7 @@ try {
   assert.match(String(((await counting) as Error).message), /its package stopped running/);
   assert.equal(await cancelAvailable(), false);
   await app.screenshot('turned-off');
-  console.log('  turning Acme import off took its note away');
+  saw('turning Acme import off took its note away');
 } finally {
   await app.quit();
 }

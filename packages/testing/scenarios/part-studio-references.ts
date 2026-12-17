@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { onOnshape } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -139,7 +140,7 @@ try {
   const options = ((await evaluate('return await cadflow.partStudio.configuration();')) as { inputs: Input[] }).inputs.find((i) => i.id === length)!.options!;
   const short = options.find((o) => o.name === 'Short')!.id;
   const long = options.find((o) => o.name === 'Long')!.id;
-  console.log(`  made a Part Studio with Length ${JSON.stringify(options)}, Width, Hollow, Mark and a block`);
+  saw(`made a Part Studio with Length ${JSON.stringify(options)}, Width, Hollow, Mark and a block`);
 
   // Derived 1 in Part Studio 1 takes its parts at Short and the defaults, as Onshape's dialog makes it.
   tab = partStudio;
@@ -148,7 +149,7 @@ try {
   const derived = await inPage<string>(document, derive, { source: sourceId, values });
   const start: Entry[] = [['value', length, short, null], ['value', 'Width', '20 mm', null], ['value', 'Hollow', false, null], ['value', 'Mark', 'A', null]];
   assert.deepEqual((await entries(derived)).entries, start);
-  console.log('  Derived 1 takes its parts at Short and the defaults');
+  saw('Derived 1 takes its parts at Short and the defaults');
   // cadflow's own tab hears of the feature a moment after the setup's tab makes it.
   await poll('Part Studio 1 to show the Derived feature', async () => ((await evaluate('return await cadflow.partStudio.features();')) as { id: string; state: string }[]).some((f) => f.id === derived && f.state === 'ok'), 30_000);
 
@@ -160,7 +161,7 @@ try {
   await change([{ edit: derived, parameters: { partStudio: { Width: 30 } } }]);
   set[1] = ['value', 'Width', '30 mm', null];
   assert.deepEqual(await entries(derived), { failing: false, entries: set });
-  console.log(`  set to ${JSON.stringify(set.map(([, input, value]) => [input, value]))}, and the Derived feature builds`);
+  saw(`set to ${JSON.stringify(set.map(([, input, value]) => [input, value]))}, and the Derived feature builds`);
   await app.screenshot('long');
 
   // Inputs of Part Studio 1 of each kind, of the same names, passed through to Derived 1.
@@ -174,31 +175,31 @@ try {
   const through = await entries(derived);
   assert.equal(through.failing, false);
   assert.deepEqual(through.entries.map(([kind, input, , from]) => [kind, input, from]), [['passed through', length, host.host], ['passed through', 'Width', host.width], ['passed through', 'Hollow', host.hollow], ['passed through', 'Mark', host.mark]]);
-  console.log(`  every input passed through: ${JSON.stringify(through.entries)}`);
+  saw(`every input passed through: ${JSON.stringify(through.entries)}`);
   await app.screenshot('passed-through');
 
   // Setting values again takes the pass-through off; here by the other Part Studio's names.
   await change([{ edit: derived, parameters: { partStudio: { Length: 'Short', Width: '20 mm', Hollow: true, Mark: 'B' } } }]);
   assert.deepEqual(await entries(derived), { failing: false, entries: [['value', length, short, null], ['value', 'Width', '20 mm', null], set[2]!, set[3]!] });
-  console.log('  set to Short, 20 mm, Hollow and B again by name, which takes the pass-through off');
+  saw('set to Short, 20 mm, Hollow and B again by name, which takes the pass-through off');
 
   // A number out of the other Part Studio's range is refused before anything is sent.
   const far = (await attempt([{ edit: derived, parameters: { partStudio: { Width: '500 mm' } } }])) as { code: string; message: string };
   assert.equal(far.code, 'invalid-args', JSON.stringify(far));
   assert.deepEqual((await entries(derived)).entries[1], ['value', 'Width', '20 mm', null]);
-  console.log(`  refused out of range: ${far.message}`);
+  saw(`refused out of range: ${far.message}`);
 
   // A value of the wrong kind is refused before anything is sent.
   const wrong = (await attempt([{ edit: derived, parameters: { partStudio: { Hollow: 'yes' } } }])) as { code: string; message: string };
   assert.equal(wrong.code, 'invalid-args', JSON.stringify(wrong));
-  console.log(`  refused: ${wrong.message}`);
+  saw(`refused: ${wrong.message}`);
 
   // An input whose options the other Part Studio's Length lacks is refused in Onshape's words.
   await change([{ deleteInput: host.host! }]);
   const refused = (await attempt([{ addInput: { name: 'Length', options: ['Tiny'], ref: 'odd' } }, { passThrough: 'odd', to: derived }])) as { code: string; message: string };
   assert.equal(refused.code, 'rejected', JSON.stringify(refused));
   assert.equal((await entries(derived)).entries[0]![0], 'value');
-  console.log(`  refused: ${refused.message}`);
+  saw(`refused: ${refused.message}`);
   console.log('part-studio-references: passed');
 } finally {
   await app.quit();

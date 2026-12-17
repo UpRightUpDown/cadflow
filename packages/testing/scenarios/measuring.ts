@@ -4,6 +4,7 @@
 // instances of it in the Assembly, 100 mm apart.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -38,14 +39,14 @@ try {
   const square = (await evaluate("return await cadflow.partStudio.measure(['JIW', 'JIC']);")) as { type: string; value: number }[];
   assert.deepEqual(square.find((m) => m.type === 'perpendicularPlaneAngle'), { type: 'perpendicularPlaneAngle', value: 90 });
   assert.equal(((await evaluate(`return await cadflow.partStudio.measure(['${part.id}']);`)) as { code: string }).code, 'rejected');
-  console.log(`  measured: ${measured.map((m) => `${m.type} ${m.value}`).join(', ')}; a whole part refused`);
+  saw(`measured: ${measured.map((m) => `${m.type} ${m.value}`).join(', ')}; a whole part refused`);
 
   await evaluate(`return await cadflow.partStudio.change([{ part: '${part.id}', material: { name: 'Test steel', density: 7850 } }]);`);
   const steel = (await evaluate('return await cadflow.partStudio.massProperties();')) as { mass: number; inertia: number[][]; withoutMaterial: string[] };
   assert.equal(steel.mass, 0.157);
   assert.deepEqual(steel.withoutMaterial, []);
   assert.ok(steel.inertia[0]![0]! > 13.4 && steel.inertia[0]![0]! < 13.42, `Ixx of the steel box is about 13.41 kg·mm², not ${steel.inertia[0]![0]}`);
-  console.log(`  mass properties: ${JSON.stringify(bare)}; in steel ${steel.mass} kg`);
+  saw(`mass properties: ${JSON.stringify(bare)}; in steel ${steel.mass} kg`);
 
   await open(assembly);
   // Just opened and empty: answered at once as nothing, not waited on.
@@ -61,7 +62,7 @@ try {
   await evaluate(`return await cadflow.assembly.change([{ suppress: '${b}' }]);`);
   assert.equal(((await evaluate('return await cadflow.assembly.massProperties();')) as { mass: number }).mass, 0.157, 'A suppressed instance counts for nothing.');
   assert.match(String(await evaluate(`try { return await cadflow.assembly.massProperties(['${b}']); } catch (e) { return String(e); }`)), /suppressed instance is not shown/, 'Asking for a suppressed instance says why it is not there.');
-  console.log(`  in the Assembly: ${apart.find((m) => m.type === 'minDistance')?.value} mm apart, ${whole.mass} kg; suppressed, one part's mass`);
+  saw(`in the Assembly: ${apart.find((m) => m.type === 'minDistance')?.value} mm apart, ${whole.mass} kg; suppressed, one part's mass`);
   await app.screenshot('measured');
   console.log('measuring: passed');
 } finally {

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsList, shellShow } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -39,11 +40,11 @@ try {
   const answer = result as { on: boolean; tab: number; now: boolean };
   assert.equal(answer.on, true);
   assert.equal(answer.now, true, 'the page reads its new value as soon as set answers');
-  console.log(`  ${await logLine(client, 'heard acme.helper.on is true', mark)}`);
+  saw(`${await logLine(client, 'heard acme.helper.on is true', mark)}`);
   const opened = (await client.call(tabsList, {})).tabs.find((tab) => tab.id === answer.tab);
   assert.equal(opened?.url, 'https://example.com/?helper');
   assert.equal((await client.call(settingsList, {})).settings.find((s) => s.id === 'acme.helper.on')?.value, true);
-  console.log(`  the page code turned its switch on and opened tab ${answer.tab} at ${opened.url}`);
+  saw(`the page code turned its switch on and opened tab ${answer.tab} at ${opened.url}`);
 
   await client.call(tabsSwitch, { id: studio.id });
   await client.call(shellShow, { screen: 'settings', search: 'Acme helper' });

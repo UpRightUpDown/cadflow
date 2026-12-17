@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { settingsList, settingsReset, settingsSet, shellShow } from '@cadflow/contracts/shell';
+import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -22,7 +23,7 @@ try {
   const took = Date.now() - started;
   assert.equal(await value('search.engine'), 'bing');
   assert.ok(took < 1000, `took ${took} ms`);
-  console.log(`  a hand edit applied in ${took} ms`);
+  saw(`a hand edit applied in ${took} ms`);
 
   // The screen's change, then its reset, write the same file.
   await app.client.call(settingsSet, { id: 'tabs.restore', value: false });
@@ -32,7 +33,7 @@ try {
   mark = await logMark(app.client);
   writeFileSync(file, '{\n  "search.engine": "duckduckgo"\n  "tabs.restore": false,\n  "updates.mode": "sometimes"\n}\n');
   const warning = await logLine(app.client, 'settings.json, line', mark);
-  console.log(`  logged: ${warning.replaceAll('\n', ' | ')}`);
+  saw(`logged: ${warning.replaceAll('\n', ' | ')}`);
   const { problems } = await app.client.call(settingsList, {});
   assert.deepEqual(
     problems.map((p) => [p.file, p.line]),

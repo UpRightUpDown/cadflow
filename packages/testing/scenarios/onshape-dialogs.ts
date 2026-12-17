@@ -12,48 +12,32 @@ import assert from 'node:assert/strict';
 import { logsRead, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { join } from 'node:path';
-import { findPage, type Page } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { press, typeText } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({ packages: ['acme.supplier', 'globex.panel'], files: { 'packages.json': '{ "on": ["acme.supplier", "globex.panel"] }\n' } });
 const { client, document, assembly } = app;
 const evaluate = (code: string, id = 'acme.supplier') => app.evaluate(id, code);
 const drawn = () => app.drawn('acme.supplier');
-// Answers what `test` finds, read in the page as each frame is drawn, or null once 5 seconds pass.
-// A frame, not the DOM, is what to wait on: a list that opens moves without changing the DOM.
-const until = (test: string, id = 'acme.supplier') =>
-  evaluate(
-    `
-  const test = () => { ${test} };
-  return await new Promise((done) => {
-    const end = performance.now() + 5000;
-    const look = (now) => {
-      const found = test();
-      if (found || now > end) done(found ?? null);
-      else requestAnimationFrame(look);
-    };
-    look(performance.now());
-  });`,
-    id,
-  );
+// Answers what `test`, run in the page, finds, once it finds something within 5 seconds.
+const until = (what: string, test: string) => poll(what, () => evaluate(test), 5000);
 // Where a leaf element with this text shows on top inside `within`, and not inside `not`, once it does.
 const spot = (text: string, within: string, not: string) =>
-  until(`
+  until(
+    `${text} on screen`,
+    `
     for (const e of document.querySelectorAll(${JSON.stringify(`${within} *`)})) {
       if (e.childElementCount !== 0 || e.textContent.trim() !== ${JSON.stringify(text)} || e.closest(${JSON.stringify(not)})) continue;
       const box = e.getBoundingClientRect();
       const x = box.x + box.width / 2, y = box.y + box.height / 2;
       if (box.width > 0 && e.contains(document.elementFromPoint(x, y))) return { x, y };
-    }`) as Promise<{ x: number; y: number } | null>;
-// The person's own presses: a click, or a double-click, at a point of the page.
-async function press(tab: Page, at: { x: number; y: number } | null, what: string, clicks = 1): Promise<void> {
-  assert.ok(at, `${what} was not on screen.`);
-  await tab.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
-  for (let count = 1; count <= clicks; count++) {
-    for (const type of ['mousePressed', 'mouseReleased']) await tab.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: count });
-  }
-}
+    }
+    return null;`,
+  ) as Promise<{ x: number; y: number }>;
 // Longer than the toolkit's shape check waits for a dialog to take its shape.
 const pastTheCheck = 'await new Promise((done) => setTimeout(done, 4000)); return null;';
 const rowShows = 'return document.querySelectorAll("#feature-dialog [data-cadflow-screen]").length;';
@@ -80,7 +64,7 @@ try {
   // A new Extrude: the row shows after Depth, in Onshape's theme, and the labels take the color.
   const opened = (await evaluate("return await cadflow.onshape.run('extrude');")) as { dialog: boolean };
   assert.equal(opened.dialog, true, 'Extrude opened no dialog.');
-  assert.equal(await until(rowShows), 1, "Acme's row did not show in Extrude's dialog.");
+  assert.equal(await until("Acme's row in Extrude's dialog", rowShows), 1, "Acme's row showed more than once in Extrude's dialog.");
   const heard = (await evaluate('return globalThis.heard;')) as { feature: string; featureId: string; isNew: boolean; parameters: string[] }[];
   assert.equal(heard.length, 1, `Heard ${heard.length} dialogs open, not one.`);
   assert.deepEqual([heard[0]!.feature, heard[0]!.isNew], ['extrude', true]);
@@ -97,41 +81,39 @@ try {
   assert.equal(looks.after, 'depth', "Acme's row is not after Depth.");
   assert.equal(looks.theme, looks.onshape, "Acme's row is not in Onshape's theme.");
   assert.equal(looks.color, 'rgb(217, 119, 6)', ":--label did not color Extrude's labels.");
+  saw("Acme's row shows once after Depth in Extrude's dialog, in Onshape's theme, and colors its labels");
   await app.screenshot('row');
 
   // The person types into the row. The keys reach the row's box, not Onshape's shortcuts.
   const box = (await evaluate(`
     const r = document.querySelector('#feature-dialog [data-cadflow-screen]').getBoundingClientRect();
     return { x: r.right - 50, y: r.top + r.height / 2 };`)) as { x: number; y: number };
-  await press(tab, box, "The row's box");
-  for (const key of 'stock 6061') {
-    const code = key === ' ' ? 'Space' : /\d/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`;
-    const pressed = { key, code, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) };
-    await tab.send('Input.dispatchKeyEvent', { type: 'keyDown', ...pressed, text: key });
-    await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', ...pressed });
-  }
+  await press(tab, box);
+  await typeText(tab, 'stock 6061');
   await drawn();
   const featureId = heard[0]!.featureId;
   assert.equal(await evaluate(`return globalThis.kept.get(${JSON.stringify(featureId)}) ?? null;`), 'stock 6061', 'What the person typed did not reach the row.');
   const after = await evaluate('return [document.querySelector("#feature-dialog")?.getAttribute("feature-type") ?? null, globalThis.heard.length, globalThis.keys];');
   assert.deepEqual(after, ['extrude', 1, 0], 'A key typed in the row reached Onshape.');
+  saw('keys typed in the row reached the row and none reached Onshape');
 
   // The person picks Through all: Onshape redraws the rows, Depth goes, and the row stays.
-  await press(tab, await spot('Blind', '#feature-dialog', '[data-cadflow-screen]'), 'Blind');
+  await press(tab, await spot('Blind', '#feature-dialog', '[data-cadflow-screen]'));
   // Onshape's list of end types opens where it likes in the page.
-  await press(tab, await spot('Through all', 'body', '[data-cadflow-screen]'), 'Through all');
-  await until(`return !document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item');`);
+  await press(tab, await spot('Through all', 'body', '[data-cadflow-screen]'));
+  await until('Depth to go from the dialog', `return !document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item');`);
   const redrawn = (await evaluate(`return {
     rows: document.querySelectorAll('#feature-dialog [data-cadflow-screen]').length,
     depth: !!document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item'),
     heard: globalThis.heard.length,
   };`)) as { rows: number; depth: boolean; heard: number };
   assert.deepEqual(redrawn, { rows: 1, depth: false, heard: 1 }, 'The row did not stay in the open dialog when Onshape redrew it.');
+  saw('clicking Through all redrew the rows without Depth, and the row stayed');
   // Solid to Thin: Onshape makes the rows anew, and the row comes back among them.
-  await press(tab, await spot('Thin', '#feature-dialog', '[data-cadflow-screen]'), 'Thin');
-  const thin = await until(`return [...document.querySelectorAll('#feature-dialog .os-parameter-list-item')].some((row) => /thick/i.test(row.getAttribute('data-parameter-id')));`);
-  assert.ok(thin, "Thin's rows did not show.");
-  assert.equal(await until(rowShows), 1, 'The row did not come back when Onshape made the rows anew.');
+  await press(tab, await spot('Thin', '#feature-dialog', '[data-cadflow-screen]'));
+  await until("Thin's rows", `return [...document.querySelectorAll('#feature-dialog .os-parameter-list-item')].some((row) => /thick/i.test(row.getAttribute('data-parameter-id')));`);
+  assert.equal(await until('the row to come back when Onshape made the rows anew', rowShows), 1, 'The row came back more than once.');
+  saw("clicking Thin made the rows anew, and the row came back once");
   await app.screenshot('redrawn');
 
   // Closing the dialog takes the row with it.
@@ -140,15 +122,16 @@ try {
 
   // Editing Extrude 1, by a double-click in the feature list as the person does: what is kept for
   // it, by its id, shows again the next time its dialog opens.
-  await press(tab, await spot('Extrude 1', 'body', '#feature-dialog'), 'Extrude 1 in the feature list', 2);
-  assert.equal(await until(rowShows), 1, "Acme's row did not show as Extrude 1 was edited.");
+  await press(tab, await spot('Extrude 1', 'body', '#feature-dialog'), { clicks: 2 });
+  assert.equal(await until("Acme's row as Extrude 1 was edited", rowShows), 1, "Acme's row showed more than once as Extrude 1 was edited.");
   const edited = (await evaluate('return globalThis.heard.at(-1);')) as { featureId: string; isNew: boolean };
   assert.equal(edited.isNew, false, 'Editing Extrude 1 was told as a new feature.');
   await evaluate(`globalThis.kept.set(${JSON.stringify(edited.featureId)}, 'Misumi'); return null;`);
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
-  await press(tab, await spot('Extrude 1', 'body', '#feature-dialog'), 'Extrude 1 in the feature list', 2);
-  assert.equal(await until(rowShows), 1, "Acme's row did not show as Extrude 1 was edited again.");
+  await press(tab, await spot('Extrude 1', 'body', '#feature-dialog'), { clicks: 2 });
+  assert.equal(await until("Acme's row as Extrude 1 was edited again", rowShows), 1, "Acme's row showed more than once as Extrude 1 was edited again.");
   assert.deepEqual(await evaluate('return globalThis.shown.at(-1);'), { featureId: edited.featureId, value: 'Misumi' }, 'The row did not show what was kept for Extrude 1.');
+  saw('double-clicking Extrude 1 in the feature list showed the row with what was kept for it');
   await app.screenshot('edited');
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
   tab.close();
@@ -186,6 +169,7 @@ try {
     off = next;
   }
   assert.equal(await evaluate("return document.querySelectorAll('style[data-cadflow-style]').length;", 'globex.panel'), 0, "Acme's stylesheet outlived its package.");
+  saw("turning Acme supplier off took its stylesheet away");
 
   // Onshape changes its dialogs, as Globex panel makes it seem: each one opens without saying which
   // feature it is. cadflow takes Globex's row and stylesheet out and says so once; the dialog works on.
@@ -206,6 +190,7 @@ try {
     'globex.panel',
   );
   assert.deepEqual(broken, [0, 0, true], "Globex's row or stylesheet stayed in a dialog cadflow does not know, or the dialog went.");
+  saw("a dialog cadflow does not know lost Globex's row and stylesheet and stayed open");
   await app.screenshot('broken');
   await evaluate('await cadflow.onshape.closeDialog(); return null;', 'globex.panel');
   assert.equal(await evaluate("return !!document.querySelector('#feature-dialog');", 'globex.panel'), false, 'The dialog did not close.');
