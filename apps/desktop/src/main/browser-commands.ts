@@ -7,7 +7,6 @@ import type { Approvals } from '@cadflow/control/approvals';
 import type { Programs } from '@cadflow/control/programs';
 import type { z } from 'zod';
 import type { Commands } from '@cadflow/runtime/commands';
-import type { GitHubCli } from '@cadflow/runtime/github-cli';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import type { Packages } from '@cadflow/runtime/packages';
 import { OperationError } from '@cadflow/runtime/operations';
@@ -31,7 +30,6 @@ export interface Browser {
   packages: Packages;
   tour: Tour;
   signBackIn: Pick<SignBackIn, 'saved' | 'forget'>;
-  gh: Pick<GitHubCli, 'state' | 'signIn'>;
   programs: Programs;
   /** The changes outside programs asked for that wait for the person. */
   approvals: Approvals;
@@ -189,19 +187,6 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     title: 'Forget the saved Onshape login',
     available: () => browser.signBackIn.saved,
     run: () => browser.signBackIn.forget(),
-  });
-
-  add({
-    id: 'packages.signInToGitHub',
-    title: 'Sign in to GitHub for private packages',
-    // The code it shows signs gh in for the whole computer: a program that read it off the screen
-    // could sign the person in as an account of its own.
-    person: true,
-    available: () => browser.gh.state.cli === 'signed-out',
-    run: () => {
-      shell().setScreen('packages');
-      return browser.gh.signIn();
-    },
   });
 
   add({ id: 'packages.resetPanels', title: 'Put panels back', available: () => browser.panels.moved(), run: () => browser.panels.reset() });

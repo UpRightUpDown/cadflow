@@ -164,7 +164,7 @@ export function PackagesScreen({ state }: { state: ShellState }) {
   ].filter((section) => section.items.length > 0);
   return (
     <Screen title="Packages" search={search} onSearch={setSearch} problems={problems}>
-      <GetPackages installs={state.installs} github={state.github} />
+      <GetPackages installs={state.installs} />
       {state.packages.length === 0 && <Empty heading="No packages yet" line="Paste a package's GitHub address above, search GitHub for one, or add a folder." />}
       {state.packages.length > 0 && found.length === 0 && (
         <NoMatch what="package" search={search} looksAt="each package's name, description, developer and commands" onClear={() => setSearch('')} />

@@ -26,7 +26,6 @@ const layout: { label: string; role?: MenuItemConstructorOptions['role']; entrie
       'outside.allowHere',
       separator,
       'app.forgetOnshapeLogin',
-      'packages.signInToGitHub',
       separator,
       { role: 'services' },
       separator,
@@ -90,7 +89,7 @@ function item(command: CommandInfo, run: (id: string) => void): MenuItemConstruc
 }
 
 // The commands that open the window to do their work, which can run with it closed.
-const opensWindow = new Set(['tabs.new', 'palette.open', 'settings.open', 'keys.open', 'packages.open', 'programs.open', 'packages.addFolder', 'packages.signInToGitHub', 'updates.check', 'updates.restart', 'updates.download', 'app.quit']);
+const opensWindow = new Set(['tabs.new', 'palette.open', 'settings.open', 'keys.open', 'packages.open', 'programs.open', 'packages.addFolder', 'updates.check', 'updates.restart', 'updates.download', 'app.quit']);
 
 /**
  * The commands as the menu shows them with the window closed, as macOS allows: the rest act on a

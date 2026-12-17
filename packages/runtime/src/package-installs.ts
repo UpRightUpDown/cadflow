@@ -54,7 +54,7 @@ export class PackageInstalls {
   readonly #rename: (from: string, to: string) => void;
   readonly #waiting = new Map<string, Waiting>();
   // GitHub's tag for each repository's last answer that was dealt with, so a check that finds the
-  // same release again costs nothing against GitHub's limit on requests.
+  // same release again does not read it again.
   readonly #etags = new Map<string, string>();
   // Why the last check refused each package's update, by package id, until a check finds otherwise.
   readonly #refused = new Map<string, string>();
@@ -269,9 +269,9 @@ export class PackageInstalls {
   }
 
   /** Public repositories marked as cadflow packages, each saying whether its package is installed. */
-  async search(words: string, options: { private?: boolean } = {}): Promise<{ repo: string; description: string; stars: number; installed: boolean }[]> {
+  async search(words: string): Promise<{ repo: string; description: string; stars: number; installed: boolean }[]> {
     const installed = new Set(this.#packages.entries().flatMap(({ entry }) => (entry.release ? [entry.release.repo.toLowerCase()] : [])));
-    return (await this.#github.search(words, options)).map((found) => ({ ...found, installed: installed.has(found.repo.toLowerCase()) }));
+    return (await this.#github.search(words)).map((found) => ({ ...found, installed: installed.has(found.repo.toLowerCase()) }));
   }
 
   /**
