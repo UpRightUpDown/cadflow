@@ -1857,8 +1857,8 @@ export interface Functions {
   handle(id: string, run: (args: JsonObject, info: CallInfo) => unknown): void;
   /**
    * Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's,
-   * such as `cadflow.view.fit`. One of the document or the tab on screen, called before Onshape has
-   * opened the document, waits for it however long that takes, and fails with `failed` if the tab
+   * such as `cadflow.view.fit`. One that needs the document, the tab on screen or anything else of
+   * Onshape's page, called before Onshape has opened the document, waits for it however long that takes, and fails with `failed` if the tab
    * closes, loads again or leaves the documents first. Any other belongs to a package, which your manifest must list in
    * `needs`. cadflow checks the arguments against that package's manifest before its code runs.
    * A function in page code runs in this tab, and one in host code in its package's host. From
