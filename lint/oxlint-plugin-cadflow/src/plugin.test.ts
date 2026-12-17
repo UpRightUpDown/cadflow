@@ -49,7 +49,7 @@ describe('oxlint-plugin-cadflow', () => {
 
   it('reports an Onshape name outside the toolkit', () => {
     const names = lines('names-onshape.ts').join('\n');
-    for (const name of ['webpackChunkNewton', 'CustomKeyboardShortcutsService', 'btTs', 'getXeApplication']) {
+    for (const name of ['webpackChunkNewton', 'CustomKeyboardShortcutsService', 'btTs']) {
       expect(names).toContain(`${name} is internal to Onshape`);
     }
   });

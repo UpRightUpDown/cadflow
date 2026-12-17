@@ -716,8 +716,6 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       getObservableForMessageType: (type: unknown) => ({ subscribe: (fn: (m: unknown) => void) => (type === classes.get('ui.GBTUiVariableTableData') ? tableListeners.push(fn) : 0) }),
     },
     getActiveFeatureListController: () => featureList,
-    // Onshape holds a promise while the server has yet to answer its registration of the tab.
-    getPendingElementChangePromise: () => registering,
     // As Onshape's part list builds a rename of a part.
     getActivePartListController: () => ({
       partListModel: { getPartsArray: listedParts },
@@ -731,13 +729,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       void Promise.resolve().then(() => server(message));
     },
   };
-  // The document's own connection, on which Onshape registers a tab as it opens it.
+  // The document's own connection.
   Object.assign(controller, { connection: controller.elementConnection.connection });
-  let registering: Promise<void> | null = null;
-  const register = (ms: number) => {
-    registering = new Promise((resolve) => setTimeout(resolve, ms));
-    setTimeout(() => (registering = null), ms);
-  };
   // Onshape's message classes, less any a release of Onshape may not have.
   const exported = Object.fromEntries([...classes].filter(([name]) => !options.without?.includes(name)).map(([, c], i) => [`x${i}`, c]));
   // Onshape's own material library and one the account added, as its material service reads them.
@@ -782,8 +775,6 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: specFor } } } },
       // Onshape's configuration panel's service, which keeps the inputs as the tab shows them.
       injector: {
-        // Onshape's own way to another tab; this document has no other Part Studio.
-        StateService: { goToElement: () => Promise.resolve() },
         DocumentInsertableService: insertableService,
         // The material dialog's reads of the material libraries, each answered as an observable.
         MaterialsResource: {
@@ -871,37 +862,17 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     current: nowConfig().current,
   });
   const materialOf = (id: string) => nowParts().find((p) => p.id === id)!.material;
-  return { root, sent, features, lists, undo, redo, now, configuration, insertableService, editOpen: () => open !== null, materialOf, materialReads, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller, tell, register };
+  return { root, sent, features, lists, undo, redo, now, configuration, insertableService, editOpen: () => open !== null, materialOf, materialReads, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller };
 }
 
-// Two Part Studios of one document, with Onshape's one document controller showing whichever is on
-// screen. Onshape opens a tab as its tab bar does: no tab for a moment, then the tab, which it
-// registers with the server, and the server answers a moment later.
+// A document of two Part Studios and an Assembly, with the first Part Studio on screen.
 function twoTabs(options: Parameters<typeof studio>[0] = {}) {
   const tabs = [
     { elementId: 'e1', elementType: 0 },
     { elementId: 'e2', elementType: 0, name: 'Part Studio 2' },
     { elementId: 'a1', elementType: 1, name: 'Assembly 1' },
   ];
-  const one = studio({ ...options, tabs });
-  const two = studio({ id: 'e2', tabs });
-  let shown = one;
-  const opened: string[] = [];
-  const goToElement = (id: string) => {
-    opened.push(id);
-    const to = id === 'e2' ? two : one;
-    shown.switchTab('none');
-    setTimeout(() => {
-      to.switchTab(id);
-      shown = to;
-      for (const page of [one, two]) page.tell({ getMessageName: () => 'ui.document.GBTUiElementChangeRegistration', elementIds: [id] });
-      to.register(20);
-    }, 10);
-    return Promise.resolve();
-  };
-  const btTs = one.root.btTs;
-  const root = { ...one.root, btTs: { ...btTs, ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => shown.controller } } }, model: { document: { Model: { getOpenDocumentModel: () => shown.controller.documentModel } } } }, injector: { ...btTs.injector, StateService: { goToElement } } } };
-  return { root, one, two, opened, shown: () => shown };
+  return studio({ ...options, tabs });
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -1025,29 +996,22 @@ describe('onshapeChanges', () => {
     expect(await draw([{ text: 'cadflow', at: [0, 0], height: 5 }])).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('sketchText') } });
   });
 
-  it('changes a Part Studio that is not on screen, then goes back to the tab on screen', async () => {
-    const tabs = twoTabs();
-    const changes = onshapeChanges(tabs.root);
-    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'e2', plan: plan(block) });
-    expect(answer).toHaveProperty('value');
-    expect(tabs.two.features()).toEqual(['Sketch 1', 'Extrude 1']);
-    expect(tabs.one.features()).toEqual([]);
-    expect(tabs.opened).toEqual(['e2', 'e1']);
-    expect(tabs.shown()).toBe(tabs.one);
-    // The tab on screen as the tab given: no tab is opened.
+  it('changes only the tab on screen, and refuses a step given another tab without opening it', async () => {
+    const page = twoTabs();
+    const changes = onshapeChanges(page.root);
+    for (const tab of ['e2', 'Part Studio 2']) {
+      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab, plan: plan(block) })).toEqual({
+        error: { code: 'wrong-place', message: `partStudio.change changes only the tab on screen, and ${tab} is not on screen, so nothing was changed. Open it, then send the step.` },
+      });
+    }
+    expect(page.sent).toEqual([]);
+    // The tab on screen as the tab given.
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'e1', plan: plan(block) })).toHaveProperty('value');
-    expect(tabs.opened).toEqual(['e2', 'e1']);
-  });
-
-  it('changes another Part Studio by the name its tab shows', async () => {
-    const tabs = twoTabs();
-    const changes = onshapeChanges(tabs.root);
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'Part Studio 2', plan: plan(block) })).toHaveProperty('value');
-    expect(tabs.two.features()).toEqual(['Sketch 1', 'Extrude 1']);
-    expect(tabs.opened).toEqual(['e2', 'e1']);
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'Assembly 1', plan: plan(block) })).toEqual({
-      error: { code: 'not-found', message: 'This document has no Part Studio named Assembly 1. Its Part Studios are Part Studio 1, Part Studio 2.' },
-    });
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    for (const tab of ['a1', 'v1', 'nope']) {
+      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab, plan: plan(block) })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining(tab) } });
+    }
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 7, plan: plan(block) })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
   it('names features, folders, parts, inputs and options as Onshape shows them, and refuses a name that none or several have', async () => {
@@ -1078,66 +1042,11 @@ describe('onshapeChanges', () => {
     expect(page.sent.filter((name) => name !== 'ui.GBTUiRenameFeature' && !name.includes('Subscription'))).toEqual([]);
   });
 
-  it('changes another tab from a tab with no feature list, and goes back to it', async () => {
-    const tabs = twoTabs();
-    tabs.one.switchTab('v1');
-    const changes = onshapeChanges(tabs.root);
-    expect(await changes.call('partStudio.change', { elementId: 'v1', workspaceId: 'w1', by: 'Acme', tab: 'e2', plan: plan(block) })).toHaveProperty('value');
-    expect(tabs.two.features()).toEqual(['Sketch 1', 'Extrude 1']);
-    expect(tabs.opened).toEqual(['e2', 'v1']);
-    expect(tabs.shown()).toBe(tabs.one);
-  });
-
   it('refuses the tab on screen as the tab given when it is the wrong kind', async () => {
-    const tabs = twoTabs({ elementType: 1 });
-    tabs.one.switchTab('a1');
-    expect(await onshapeChanges(tabs.root).call('partStudio.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', tab: 'a1', plan: plan(block) })).toMatchObject({ error: { code: 'not-found' } });
-    expect(tabs.one.sent).toEqual([]);
-  });
-
-  it('keeps widening Ctrl+Z in the tab on screen though Onshape was too slow to show a step in another tab', async () => {
-    const tabs = twoTabs();
-    const changes = onshapeChanges(tabs.root);
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
-    tabs.two.slow(tooSlow);
-    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'e2', plan: plan(block) });
-    await new Promise((resolve) => setTimeout(resolve, tooSlow));
-    tabs.one.undo();
-    await settle();
-    expect(tabs.one.features()).toEqual([]);
-  });
-
-  it('keeps Ctrl+Z widening in the tab on screen after a step in another tab', async () => {
-    const tabs = twoTabs();
-    const changes = onshapeChanges(tabs.root);
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'e2', plan: plan(block) })).toHaveProperty('value');
-    tabs.one.undo();
-    await settle();
-    expect(tabs.one.features()).toEqual([]);
-    expect(tabs.two.features()).toEqual(['Sketch 1', 'Extrude 1']);
-  });
-
-  it('opens no tab while a dialog is open in the tab on screen, or for a tab that is no Part Studio of the document', async () => {
-    const busy = twoTabs({ editing: true });
-    expect(await onshapeChanges(busy.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'e2', plan: plan(block) })).toMatchObject({ error: { code: 'busy' } });
-    expect(busy.opened).toEqual([]);
-    const tabs = twoTabs();
-    const changes = onshapeChanges(tabs.root);
-    for (const tab of ['a1', 'v1', 'nope']) {
-      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab, plan: plan(block) })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining(tab) } });
-    }
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 7, plan: plan(block) })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(tabs.opened).toEqual([]);
-    expect([...tabs.one.sent, ...tabs.two.sent]).toEqual([]);
-  });
-
-  it("turns off only steps to another tab when Onshape's way to another tab is missing", async () => {
-    const tabs = twoTabs();
-    const changes = onshapeChanges(tabs.root, ['tabSwitch']);
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'e2', plan: plan(block) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('tabSwitch') } });
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
-    expect(tabs.opened).toEqual([]);
+    const page = twoTabs({ elementType: 1 });
+    page.switchTab('a1');
+    expect(await onshapeChanges(page.root).call('partStudio.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', tab: 'a1', plan: plan(block) })).toMatchObject({ error: { code: 'not-found' } });
+    expect(page.sent).toEqual([]);
   });
 
   it('sends nothing when another workspace opened in the tab after the step was asked for, though its tab has the same id', async () => {

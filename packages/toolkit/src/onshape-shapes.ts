@@ -1,4 +1,4 @@
-// What packages draw in the 3D view: meshes, the kit's solids and copies of parts, drawn by
+// What packages draw in the 3D view: meshes, lines and copies of parts, drawn by
 // Onshape's own renderer in the model's camera and depth. The toolkit's code for it, so it names
 // Onshape's internals. apps/docs/src/content/docs/contribute/internals/onshape/view-and-screen.mdoc says what it relies on.
 //
@@ -101,22 +101,12 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     if (given.length % every !== 0) throw new RangeError(`${what} has ${given.length} points: give ${every} for each.`);
     return given.map((point, i) => pointOf(point, `Point ${i + 1} of ${what}`));
   };
-  const positive = (given: unknown, what: string): number => {
-    if (typeof given !== 'number' || !(given > 0) || !Number.isFinite(given)) throw new RangeError(`${what} is a number of millimeters, more than 0.`);
-    return given;
-  };
   const sub = (a: Vector, b: Vector): Vector => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-  const add = (a: Vector, b: Vector): Vector => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
   const scale = (a: Vector, s: number): Vector => [a[0] * s, a[1] * s, a[2] * s];
   const cross = (a: Vector, b: Vector): Vector => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const length = (a: Vector) => Math.hypot(a[0], a[1], a[2]);
   const unit = (a: Vector): Vector => scale(a, 1 / length(a));
-  // Two directions square to `axis` and to each other.
-  const across = (axis: Vector): [Vector, Vector] => {
-    const u = unit(cross(axis, Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
-    return [u, cross(axis, u)];
-  };
 
   // What one shape becomes: triangles with a normal at each corner, lines and points, all in
   // millimeters, and how it looks.
@@ -137,44 +127,6 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     built.triangles.push(...a, ...b, ...c);
     for (let i = 0; i < 3; i++) built.normals.push(...normal);
   };
-  // A round band from one circle to another around `from` to `to`, with caps where a circle has room.
-  // Few sides make a prism, such as a hex head, so their faces stay flat; many make it round.
-  const round = (built: Built, from: Vector, to: Vector, r0: number, r1: number, sides: number) => {
-    const axis = sub(to, from);
-    if (length(axis) === 0) throw new RangeError('from and to are the same point.');
-    const z = unit(axis);
-    const [u, v] = across(z);
-    const at = (center: Vector, r: number, i: number): Vector => {
-      const a = (2 * Math.PI * i) / sides;
-      return add(center, add(scale(u, r * Math.cos(a)), scale(v, r * Math.sin(a))));
-    };
-    // The side's normal leans toward the narrow end.
-    const lean = (r0 - r1) / length(axis);
-    const smooth = sides >= 16;
-    for (let i = 0; i < sides; i++) {
-      const [a, b, c, d] = [at(from, r0, i), at(from, r0, i + 1), at(to, r1, i), at(to, r1, i + 1)];
-      if (!smooth) {
-        if (r0 > 0) flat(built, a, b, d);
-        if (r1 > 0) flat(built, a, d, c);
-        continue;
-      }
-      const normal = (k: number) => unit(add(sub(at(from, 1, k), from), scale(z, lean)));
-      const [na, nb] = [normal(i), normal(i + 1)];
-      for (const [p, n] of [[a, na], [b, nb], [d, nb], [a, na], [d, nb], [c, na]] as [Vector, Vector][]) {
-        built.triangles.push(...p);
-        built.normals.push(...n);
-      }
-    }
-    for (let i = 0; i < sides; i++) {
-      if (r0 > 0) flat(built, from, at(from, r0, i + 1), at(from, r0, i));
-      if (r1 > 0) flat(built, to, at(to, r1, i), at(to, r1, i + 1));
-    }
-  };
-  const sidesOf = (given: unknown): number => {
-    if (given === undefined) return 48;
-    if (typeof given !== 'number' || !Number.isInteger(given) || given < 3 || given > 256) throw new RangeError('sides is a whole number from 3 to 256, such as 6 for a hex.');
-    return given;
-  };
   const only = (given: unknown, what: string, keys: string[]): Any => {
     if (typeof given !== 'object' || given === null || Array.isArray(given)) throw new RangeError(`${what} is { ${keys.join(', ')} }.`);
     const extra = Object.keys(given).filter((key) => !keys.includes(key));
@@ -184,69 +136,16 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
 
   // Each kind of shape the kit draws, by its key, and what it makes.
   const kinds: Record<string, (given: unknown, built: Built) => void> = {
-    box: (given, built) => {
-      const { from, to } = only(given, 'box', ['from', 'to']);
-      const [a, b] = [pointOf(from, "box's from"), pointOf(to, "box's to")];
-      const lo = a.map((n, i) => Math.min(n, b[i]!)) as Vector;
-      const hi = a.map((n, i) => Math.max(n, b[i]!)) as Vector;
-      if (lo.some((n, i) => n === hi[i])) throw new RangeError("A box's from and to differ along every axis.");
-      const corner = (i: number): Vector => [i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]];
-      // Each face's corners in turn, counter-clockwise from outside.
-      for (const [a0, a1, a2, a3] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]) {
-        flat(built, corner(a0!), corner(a1!), corner(a2!));
-        flat(built, corner(a0!), corner(a2!), corner(a3!));
-      }
-    },
-    cylinder: (given, built) => {
-      const { from, to, radius, sides } = only(given, 'cylinder', ['from', 'to', 'radius', 'sides']);
-      const r = positive(radius, "cylinder's radius");
-      round(built, pointOf(from, "cylinder's from"), pointOf(to, "cylinder's to"), r, r, sidesOf(sides));
-    },
-    cone: (given, built) => {
-      const { from, to, radius, toRadius = 0, sides } = only(given, 'cone', ['from', 'to', 'radius', 'toRadius', 'sides']);
-      if (typeof toRadius !== 'number' || !(toRadius >= 0)) throw new RangeError("cone's toRadius is a number of millimeters, 0 or more.");
-      round(built, pointOf(from, "cone's from"), pointOf(to, "cone's to"), positive(radius, "cone's radius"), toRadius, sidesOf(sides));
-    },
-    sphere: (given, built) => {
-      const { center, radius } = only(given, 'sphere', ['center', 'radius']);
-      const c = pointOf(center, "sphere's center");
-      const r = positive(radius, "sphere's radius");
-      const [rings, segments] = [24, 48];
-      const at = (ring: number, segment: number): Vector => {
-        const [t, p] = [(Math.PI * ring) / rings, (2 * Math.PI * segment) / segments];
-        return [Math.sin(t) * Math.cos(p), Math.sin(t) * Math.sin(p), Math.cos(t)];
-      };
-      for (let i = 0; i < rings; i++) {
-        for (let j = 0; j < segments; j++) {
-          const [a, b, d, e] = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
-          for (const n of [a, b, d, a, d, e]) {
-            built.triangles.push(...add(c, scale(n, r)));
-            built.normals.push(...n);
-          }
-        }
-      }
-    },
     line: (given, built) => {
       const { from, to } = only(given, 'line', ['from', 'to']);
       built.lines.push(...pointOf(from, "line's from"), ...pointOf(to, "line's to"));
-    },
-    arrow: (given, built) => {
-      const { from, to } = only(given, 'arrow', ['from', 'to']);
-      const [a, b] = [pointOf(from, "arrow's from"), pointOf(to, "arrow's to")];
-      const long = length(sub(b, a));
-      if (long === 0) throw new RangeError("An arrow's from and to are not the same point.");
-      // A head a fifth of the arrow long, as wide as a third of its length.
-      const head = long / 5;
-      const base = add(b, scale(unit(sub(a, b)), head));
-      built.lines.push(...a, ...base);
-      round(built, base, b, head / 3, 0, 24);
     },
   };
   const meshKeys = ['triangles', 'lines', 'points'];
 
   function build(shape: unknown, index: number): Built {
     const what = `Shape ${index + 1}`;
-    if (typeof shape !== 'object' || shape === null || Array.isArray(shape)) throw new RangeError(`${what} is an object, such as { cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }.`);
+    if (typeof shape !== 'object' || shape === null || Array.isArray(shape)) throw new RangeError(`${what} is an object, such as { line: { from: [0, 0, 0], to: [0, 0, 20] } }.`);
     const given = shape as Any;
     const keys = Object.keys(given).filter((key) => !lookKeys.includes(key));
     const kind = keys.filter((key) => Object.hasOwn(kinds, key) || key === 'copy');

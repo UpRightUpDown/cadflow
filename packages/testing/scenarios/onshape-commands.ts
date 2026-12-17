@@ -1,7 +1,7 @@
 // Onshape's own commands on the scratch document, through Acme dialogs. It lists the Part Studio's
-// commands, again after a reload; opens Fillet, a sketch with Line in it, and an Extrude with a depth filled in and closes each
-// without a change; checks the errors for an unknown id, a refused value and a parameter that is not
-// there; and opens a fastened mate with its offset on in the Assembly, and closes it.
+// commands, again after a reload; opens Fillet, a sketch with Line in it, and an Extrude, and closes
+// each without a change; checks the error for an unknown id; and opens a fastened mate in the
+// Assembly, and closes it.
 import assert from 'node:assert/strict';
 import { tabsNavigate, tabsOpen } from '@cadflow/contracts/operations';
 import { launchOnshape } from '../src/launcher.ts';
@@ -56,37 +56,28 @@ try {
   assert.deepEqual(await names(), before);
   console.log(`  opened a sketch, ran Line in it, was refused Extrude there, and closed it: ${inSketch.length} commands in a sketch`);
 
-  // Extrude with the depth from the package's setting, by its key's command.
-  assert.deepEqual(await run('acme.dialogs.extrude'), { dialog: true });
-  await app.screenshot('extrude-25mm');
+  // Extrude's own dialog.
+  assert.deepEqual(await run('acme.dialogs.run', { id: 'extrude' }), { dialog: true });
+  await app.screenshot('extrude-open');
   assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
   assert.deepEqual(await names(), before);
-  console.log('  opened Extrude with 25 mm in it and closed it');
+  console.log('  opened Extrude and closed it');
 
-  // Errors: an id Onshape does not offer, a value it refuses, and a parameter that is not there.
+  // An id Onshape does not offer.
   const unknown = (await run('acme.dialogs.run', { id: 'nope' })) as { code: string; message: string };
   assert.equal(unknown.code, 'not-found');
   console.log(`  unknown id: ${unknown.code}: ${unknown.message}`);
-  const refused = (await run('acme.dialogs.run', { id: 'extrude', values: { depth: '5 kg' } })) as { code: string; message: string };
-  assert.equal(refused.code, 'rejected');
-  assert.deepEqual(await run('acme.dialogs.close'), { closed: false });
-  console.log(`  refused value: ${refused.code}: ${refused.message}, and no dialog is left open`);
-  const missing = (await run('acme.dialogs.run', { id: 'extrude', values: { height: '5 mm' } })) as { code: string; message: string };
-  assert.equal(missing.code, 'invalid-args');
-  assert.deepEqual(await run('acme.dialogs.close'), { closed: false });
-  console.log(`  no such parameter: ${missing.code}: ${missing.message}`);
-  assert.deepEqual(await names(), before);
 
-  // The Assembly's tools, and a fastened mate with its offset on, closed again.
+  // The Assembly's tools, and a fastened mate, closed again.
   mark = await logMark(client);
   await client.call(tabsOpen, { url: assemblyUrl });
   await opened(mark);
   const tools = (await run('acme.dialogs.list')) as string[];
   assert.ok(tools.includes('mate:FASTENED'), `mate:FASTENED is not in ${tools.join(', ')}`);
-  assert.deepEqual(await run('acme.dialogs.run', { id: 'mate:FASTENED', values: { mateOffsetEnabled: true } }), { dialog: true });
+  assert.deepEqual(await run('acme.dialogs.run', { id: 'mate:FASTENED' }), { dialog: true });
   await app.screenshot('mate-open');
   assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
-  console.log(`  the Assembly offers ${tools.length} commands; opened a fastened mate with its offset on and closed it`);
+  console.log(`  the Assembly offers ${tools.length} commands; opened a fastened mate and closed it`);
 } finally {
   await app.quit();
 }

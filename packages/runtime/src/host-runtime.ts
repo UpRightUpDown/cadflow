@@ -215,7 +215,6 @@ const bootstrap = `'use strict';
     };
     globalThis.cadflow = freeze({
       assembly: freeze({
-        alongLine: pageOnlyAsync('assembly.alongLine'),
         billOfMaterials: pageOnlyAsync('assembly.billOfMaterials'),
         change: pageOnlyAsync('assembly.change'),
         configuration: pageOnlyAsync('assembly.configuration'),
@@ -227,7 +226,6 @@ const bootstrap = `'use strict';
         mateValues: pageOnlyAsync('assembly.mateValues'),
         measure: pageOnlyAsync('assembly.measure'),
         partGeometry: pageOnlyAsync('assembly.partGeometry'),
-        setPartNumber: pageOnlyAsync('assembly.setPartNumber'),
         tree: pageOnlyAsync('assembly.tree'),
       }),
       clipboard: freeze({
@@ -239,7 +237,6 @@ const bootstrap = `'use strict';
       }),
       document: freeze({
         addVariableStudio: pageOnlyAsync('document.addVariableStudio'),
-        featureStudios: pageOnlyAsync('document.featureStudios'),
         import: pageOnlyAsync('document.import'),
         info: pageOnlyAsync('document.info'),
         name: pageOnlyAsync('document.name'),
@@ -253,10 +250,6 @@ const bootstrap = `'use strict';
         contents: pageOnlyAsync('documents.contents'),
         find: pageOnlyAsync('documents.find'),
         versions: pageOnlyAsync('documents.versions'),
-      }),
-      drawing: freeze({
-        entities: pageOnlyAsync('drawing.entities'),
-        selection: pageOnlyAsync('drawing.selection'),
       }),
       events: freeze({
         emit: pageOnlyAsync('events.emit'),
@@ -299,7 +292,6 @@ const bootstrap = `'use strict';
         undo: pageOnlyAsync('onshape.undo'),
       }),
       partStudio: freeze({
-        alongLine: pageOnlyAsync('partStudio.alongLine'),
         change: pageOnlyAsync('partStudio.change'),
         configuration: pageOnlyAsync('partStudio.configuration'),
         export: pageOnlyAsync('partStudio.export'),
@@ -361,7 +353,6 @@ const bootstrap = `'use strict';
         addShapes: pageOnlyAsync('view.addShapes'),
         camera: pageOnlyAsync('view.camera'),
         fit: pageOnlyAsync('view.fit'),
-        graphics: pageOnlyAsync('view.graphics'),
         highlight: pageOnlyAsync('view.highlight'),
         isolate: pageOnlyAsync('view.isolate'),
         moveShapes: pageOnlyAsync('view.moveShapes'),
@@ -371,8 +362,6 @@ const bootstrap = `'use strict';
         renderMode: pageOnlyAsync('view.renderMode'),
         section: pageOnlyAsync('view.section'),
         setCamera: pageOnlyAsync('view.setCamera'),
-        setGraphics: pageOnlyAsync('view.setGraphics'),
-        setPartLook: pageOnlyAsync('view.setPartLook'),
         setRenderMode: pageOnlyAsync('view.setRenderMode'),
         setSection: pageOnlyAsync('view.setSection'),
         showNamedView: pageOnlyAsync('view.showNamedView'),

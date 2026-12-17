@@ -632,90 +632,6 @@ describe('onshapePage', () => {
     await expect(onshapePage(studioRoot).call('partStudio.partGeometry', { part: 'JZZ' })).resolves.toMatchObject({ error: { code: 'not-found' } });
   });
 
-  // The same block as the 3D view draws its faces: each side two triangles, the top and bottom
-  // fanned from their corners to the hole's rim, and the hole a strip between its two rims.
-  function solid() {
-    const m = (v: number[]) => v.map((n) => n / 1000);
-    const side = (corners: number[][], indices = [0, 1, 2, 0, 2, 3]) => ({ bodyId: 'JID', geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1, 1, 0, 0] }], meshIncrement: { points: new Float32Array(corners.map(m).flat()), indices, primitiveType: 3 } });
-    const ring = (z: number) => Array.from({ length: 37 }, (_, i) => [20 + 5 * Math.cos((2 * Math.PI * i) / 36), 10 + 5 * Math.sin((2 * Math.PI * i) / 36), z]);
-    const strip = ring(25).flatMap((top, i) => [top, ring(0)[i]!]);
-    // Each corner fans over the quarter of the rim facing it, and each side joins two corners to the rim.
-    const fans = [2, 3, 0, 1].flatMap((corner, q) => Array.from({ length: 9 }, (_, i) => [corner, 4 + q * 9 + i, 5 + q * 9 + i]).flat());
-    const cap = (z: number) => side([[0, 0, z], [40, 0, z], [40, 20, z], [0, 20, z], ...ring(z)], [...fans, 1, 2, 4, 2, 3, 13, 3, 0, 22, 0, 1, 31]);
-    const idToMetaData: Record<string, unknown> = {
-      left: side([[0, 0, 0], [0, 20, 0], [0, 20, 25], [0, 0, 25]]),
-      right: side([[40, 0, 0], [40, 20, 0], [40, 20, 25], [40, 0, 25]]),
-      front: side([[0, 0, 0], [40, 0, 0], [40, 0, 25], [0, 0, 25]]),
-      back: side([[0, 20, 0], [40, 20, 0], [40, 20, 25], [0, 20, 25]]),
-      bottom: cap(0),
-      top: cap(25),
-      hole: { bodyId: 'JID', geometries: [{ surfaceType: 1 }], meshIncrement: { points: new Float32Array(strip.map(m).flat()), indices: strip.map((_, i) => i), primitiveType: 4 } },
-      // A sketch, which no line crosses, and a part not drawn yet.
-      sketch: { bodyId: 'JKS', geometries: [{ surfaceType: 0 }], meshIncrement: { points: new Float32Array(m([0, 0, 0, 1000, 0, 0, 0, 1000, 0])), primitiveType: 3 } },
-      later: { bodyId: 'JKD', geometries: [{ surfaceType: 0 }] },
-    };
-    const bodyMetaData = { JID: { isTessellationLoaded: true, bounds: { min: [0, 0, 0], max: [0.04, 0.02, 0.025] } }, JKS: { isTessellationLoaded: true, isSketchBody: true }, JKD: { isTessellationLoaded: false } };
-    return { idToMetaData, bodyMetaData };
-  }
-
-  it('finds the faces a line crosses and where, and the faces a rod around it passes through, in a Part Studio', async () => {
-    const { root, element } = page();
-    Object.assign(geometry(element, root).studio, { bodyComponent: solid() });
-    const along = (line: unknown) => onshapePage(root).call('partStudio.alongLine', { line });
-    // Across the block, through the hole: in at one side, in and out of the hole, out at the other.
-    await expect(along({ through: [-10, 10, 12.5], direction: [2, 0, 0] })).resolves.toEqual({
-      value: {
-        hits: [
-          { face: 'left', part: 'JID', from: 10, to: 10 },
-          { face: 'hole', part: 'JID', from: 25, to: 25 },
-          { face: 'hole', part: 'JID', from: 35, to: 35 },
-          { face: 'right', part: 'JID', from: 50, to: 50 },
-        ],
-        unread: ['JKD'],
-      },
-    });
-    // Down the hole, a rod a little wider than it: the hole's whole length, and the faces at its ends.
-    await expect(along({ through: [20, 10, -10], direction: [0, 0, 1], radius: 5.5 })).resolves.toEqual({
-      value: {
-        hits: [
-          { face: 'bottom', part: 'JID', from: 10, to: 10 },
-          { face: 'hole', part: 'JID', from: 10, to: 35 },
-          { face: 'top', part: 'JID', from: 35, to: 35 },
-        ],
-        unread: ['JKD'],
-      },
-    });
-    // A line along the top meets it all the way across, and the sides at its edges.
-    await expect(along({ through: [-10, 2, 25], direction: [1, 0, 0] })).resolves.toMatchObject({ value: { hits: [{ face: 'left', from: 10, to: 10 }, { face: 'top', from: 10, to: 50 }, { face: 'right', from: 50, to: 50 }] } });
-    // Within a tenth of a micrometer of the top counts as along it.
-    await expect(along({ through: [-10, 2, 25.00005], direction: [1, 0, 0] })).resolves.toMatchObject({ value: { hits: [{ face: 'top', from: 10, to: 50 }] } });
-    // A rod narrower than the hole passes through it touching nothing.
-    await expect(along({ through: [20, 10, 50], direction: [0, 0, -1], radius: 4 })).resolves.toEqual({ value: { hits: [], unread: ['JKD'] } });
-    // A direction as long as a number can be is the same direction.
-    const huge = await along({ through: [-10, -5, 12.5], direction: [Number.MAX_VALUE, Number.MAX_VALUE, 0] });
-    expect(huge).toEqual(await along({ through: [-10, -5, 12.5], direction: [1, 1, 0] }));
-    expect(huge).toMatchObject({ value: { hits: [{ face: 'left', from: 14.1421 }, { face: 'back', from: 35.3553 }] } });
-    expect(along({ through: [0, 0, 0], direction: [0, 0, 0] })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(along({ through: [0, 0, 0], direction: [0, 0, 1], radius: -1 })).toMatchObject({ error: { code: 'invalid-args' } });
-  });
-
-  it('finds the faces a line crosses on every instance where the instance puts it, and names the instances not drawn yet', async () => {
-    const { root } = assembly();
-    const viewer = root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { getPartStudioDataFromOccurrence: (o: unknown) => { bodyComponent: unknown } } } };
-    viewer.getModelViewManagers().getManager().getPartStudioDataFromOccurrence({ path: ['A'] }).bodyComponent = solid();
-    // Down the hole of the part turned a quarter and moved 100 mm, which misses the one at the origin.
-    await expect(onshapePage(root).call('assembly.alongLine', { line: { through: [90, 20, -10], direction: [0, 0, 1], radius: 5.5 } })).resolves.toEqual({
-      value: {
-        hits: [
-          { face: 'bottom', part: 'JID', path: ['S', 'B'], from: 10, to: 10 },
-          { face: 'hole', part: 'JID', path: ['S', 'B'], from: 10, to: 35 },
-          { face: 'top', part: 'JID', path: ['S', 'B'], from: 35, to: 35 },
-        ],
-        unread: [['C']],
-      },
-    });
-  });
-
   it("reads a feature's parameters in the shapes a change takes, with each quantity's expression, and whether it is a custom feature", () => {
     const { root, element } = page();
     const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
@@ -1111,7 +1027,7 @@ describe('onshapePage', () => {
         { feature: 'linearPattern', featureId: 'F3', isNew: false, parameters: ['distance'] },
       ]);
       expect(pageChanged.size).toBe(0);
-      // Watching starts again while a dialog is open, as after a step visits another tab: that
+      // Watching starts again while a dialog is open, as when the place changes: that
       // dialog was told already.
       const again: unknown[] = [];
       onshapePage(root).watch('dialog', (data) => again.push(data));

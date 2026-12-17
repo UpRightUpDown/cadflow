@@ -1,6 +1,6 @@
 // A package draws in the 3D view of the scratch document's branch: a see-through bolt through the
 // part, moved and recolored, and a see-through copy of the part beside it that a click passes
-// through. Outside control draws an arrow the same way. Turning the package off takes its shapes
+// through. Outside control draws a line the same way. Turning the package off takes its shapes
 // away, nothing joins the parts or the features, shapes end when their tab moves to the Assembly,
 // and in the Assembly a copy of an instance draws beside it.
 import assert from 'node:assert/strict';
@@ -65,10 +65,12 @@ try {
   const before = await scene();
   console.log(`  ${part.name}: centroid ${mass.centroid.map((n) => n.toFixed(1)).join(', ')} mm, about ${size.toFixed(0)} mm across`);
 
-  // 1. A see-through bolt through the part: a shaft and a six-sided head, in the part's middle.
+  // 1. A see-through bolt through the part, in the part's middle: a line for its shaft and a
+  // triangle for its head.
+  const head = size / 5;
   const bolt = `[
-    { cylinder: { from: [0, 0, ${-size}], to: [0, 0, ${size * 1.2}], radius: ${size / 10} }, opacity: 0.7 },
-    { cylinder: { from: [0, 0, ${size * 1.2}], to: [0, 0, ${size * 1.45}], radius: ${size / 5}, sides: 6 }, opacity: 0.7 },
+    { line: { from: [0, 0, ${-size}], to: [0, 0, ${size * 1.2}] }, width: 6, opacity: 0.7 },
+    { triangles: [[${-head}, ${-head}, ${size * 1.2}], [${head}, ${-head}, ${size * 1.2}], [0, ${head}, ${size * 1.2}]], opacity: 0.7 },
   ]`;
   await evaluate('acme.measure', `({ id: globalThis.bolt } = await cadflow.view.addShapes(${bolt}, { frame: { origin: [${cx}, ${cy}, ${cz}] } })); return globalThis.bolt;`);
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
@@ -116,7 +118,7 @@ try {
   console.log(`  a click on the copy picked ${JSON.stringify(throughCopy.map((item) => item.feature))}; one on the part picked ${JSON.stringify(onPart.map((item) => item.feature))}`);
 
   // 4. Outside control draws the same way, under its own name.
-  const outside = (await app.call('cadflow.view.addShapes', { shapes: [{ arrow: { from: [cx, cy, cz + size], to: [cx, cy, cz + size * 2] }, color: '#ef4444', width: 4 }] })) as { id: string };
+  const outside = (await app.call('cadflow.view.addShapes', { shapes: [{ line: { from: [cx, cy, cz + size], to: [cx, cy, cz + size * 2] }, color: '#ef4444', width: 4 }] })) as { id: string };
   await app.call('cadflow.view.moveShapes', { id: outside.id, frame: { origin: [size / 2, 0, 0] } });
   await drawn('acme.measure');
   await app.screenshot('outside');
@@ -140,7 +142,7 @@ try {
 
   // 7. Shapes end when their tab moves to the Assembly: moving it then finds nothing.
   const draw = `for (const until = Date.now() + 30_000; ; await new Promise((r) => setTimeout(r, 250))) {
-    try { ({ id: globalThis.mark } = await cadflow.view.addShapes({ sphere: { center: [${cx}, ${cy}, ${cz + size}], radius: ${size / 4} } })); return 'drawn'; }
+    try { ({ id: globalThis.mark } = await cadflow.view.addShapes({ points: [[${cx}, ${cy}, ${cz + size}]], width: 8 })); return 'drawn'; }
     catch (error) { if (error.code !== 'wrong-place' || Date.now() > until) return error.code + ': ' + error.message; }
   }`;
   assert.equal(await evaluate('globex.panel', draw), 'drawn');

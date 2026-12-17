@@ -1,11 +1,11 @@
 // The 3D view on the scratch document's Part Studio. A package turns the camera, draws the model in
-// wireframe, cuts it with a plane, widens its edges and colors a part in the view alone, taking a
-// picture of each. The part keeps its look when Onshape draws it again after a change to the model,
-// and gets its own back when the package lets go. Then it hides the part with Onshape's own Hide.
+// wireframe and cuts it with a plane, taking a picture of each. Then it hides a part with Onshape's
+// own Hide.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -21,7 +21,6 @@ const shot = async (name: string) => {
   await app.drawn('acme.views');
   await app.screenshot(name);
 };
-const saved = "return localStorage.getItem('bt.graphics.apperanceconstants');";
 
 try {
   const mark = await logMark(client);
@@ -30,7 +29,14 @@ try {
   await logLine(client, 'toolkit: The self-test found everything', mark);
 
   const camera = { eye: [150, -250, 120], direction: [-0.45, 0.75, -0.48], up: [0, 0, 1], perspective: false, height: 200 };
-  const set = (await evaluate(`return await cadflow.view.setCamera(${JSON.stringify(camera)});`)) as { height: number };
+  // The self-test can finish before Onshape has drawn the model, and the view turns only once it
+  // has: until then the turn fails with failed, as it tells a package to try again.
+  let tried: unknown;
+  const set = await poll(() => `the view to turn once Onshape draws the model: ${JSON.stringify(tried)}`, async () => {
+    tried = await evaluate(`return await cadflow.view.setCamera(${JSON.stringify(camera)});`);
+    if ((tried as { code?: string }).code === 'failed') return undefined;
+    return tried as { height: number };
+  }, 30_000);
   assert.ok(Math.abs(set.height - 200) < 0.01, JSON.stringify(set));
   console.log(`  camera set and read back: ${JSON.stringify(await evaluate('return await cadflow.view.camera();'))}`);
   const named = (await evaluate('return await cadflow.view.namedViews();')) as string[];
@@ -57,30 +63,6 @@ try {
   assert.equal(((await evaluate('return await cadflow.view.section();')) as unknown[]).length, 1);
   await shot('section');
   assert.deepEqual(await evaluate('return await cadflow.view.setSection([]);'), []);
-
-  const before = await evaluate(saved);
-  const graphics = (await evaluate('return await cadflow.view.setGraphics({ lineWidth: 3, shininess: 60 });')) as { lineWidth: number };
-  assert.equal(graphics.lineWidth, 3, JSON.stringify(graphics));
-  assert.equal(await evaluate(saved), before, 'Graphics values are not saved to the person’s settings.');
-  await shot('graphics');
-  assert.equal(((await evaluate('return await cadflow.view.setGraphics(null);')) as { lineWidth: number }).lineWidth, (await evaluate('return (await cadflow.view.graphics()).lineWidth;')) as number);
-
-  assert.equal(await evaluate(`return await cadflow.view.setPartLook('${part.id}', { color: '#e63c3c', opacity: 0.4 });`), undefined);
-  await shot('look');
-  // A change to the model makes Onshape draw the part again from what the server sends.
-  const { color } = (await evaluate(`return (await cadflow.partStudio.parts()).find((p) => p.id === '${part.id}');`)) as { color: string };
-  await evaluate(`return await cadflow.partStudio.change([{ part: '${part.id}', color: '#3c64e6' }]);`);
-  await shot('look-after-change');
-  assert.equal(await evaluate(`return await cadflow.view.setPartLook('${part.id}', null);`), undefined);
-  await shot('look-let-go');
-  await evaluate(`return await cadflow.partStudio.change([{ part: '${part.id}', color: '${color}' }]);`);
-  assert.equal(((await evaluate("return await cadflow.view.setPartLook('nope', { hidden: true });")) as { code: string }).code, 'not-found');
-
-  // Hidden in the view alone: the parts list still shows the part as shown.
-  assert.equal(await evaluate(`return await cadflow.view.setPartLook('${part.id}', { hidden: true });`), undefined);
-  assert.equal(((await evaluate(`return (await cadflow.partStudio.parts()).find((p) => p.id === '${part.id}');`)) as { hidden: boolean }).hidden, false);
-  await shot('look-hidden');
-  assert.equal(await evaluate(`return await cadflow.view.setPartLook('${part.id}', null);`), undefined);
 
   await evaluate(`return await cadflow.partStudio.change([{ part: '${part.id}', hidden: true }]);`);
   const hidden = (await evaluate(`return (await cadflow.partStudio.parts()).find((p) => p.id === '${part.id}');`)) as { hidden: boolean };

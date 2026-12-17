@@ -1,11 +1,11 @@
 ---
-title: "Steps in parts, other tabs and other packages"
-description: "Read the model between the parts of one step, change a tab that is not on screen, change or stop another package's step, and make changes for an outside program."
+title: "Steps in parts and other packages"
+description: "Read the model between the parts of one step, name the tab a step is for, change or stop another package's step, and make changes for an outside program."
 sidebar:
   order: 10
 ---
 
-A step, as [Change the model](/packages/guides/changing-the-model/) says, is the changes one `change` call makes, which one Ctrl+Z takes back. This guide splits a step into parts, sends one to another tab, and changes or stops another package's.
+A step, as [Change the model](/packages/guides/changing-the-model/) says, is the changes one `change` call makes, which one Ctrl+Z takes back. This guide splits a step into parts, names the tab a step is for, and changes or stops another package's.
 
 ## Read the model between changes
 
@@ -29,9 +29,9 @@ Each part goes through `model.changing` on its own. Inside the function, `change
 
 While any step runs, cadflow's bars say how far it has got, and the person can stop it with **Stop what is running**, from the palette, the **View** menu on macOS, a key or outside control. The step stops before its next change, cadflow takes back what it made, and `change` throws `canceled`.
 
-## Change a tab that is not on screen
+## Name the tab a step is for
 
-Give a step the `tab` of a Part Studio or Assembly of the document, by the name its tab shows or its id, and it goes there from whichever tab is on screen. Onshape shows that tab for the step, then goes back to the tab the person was on. Each tab keeps its own undo list, so the step's Ctrl+Z is in its own tab. A feature, sketch or mate dialog open in the Part Studio or Assembly on screen makes the step throw `busy`, since leaving the tab would close it. `model.changing` runs before Onshape shows the tab, so a handler that reads the model reads the tab the person is on. While the step is away, a read by another package sees the tab the step went to. This command remembers the first Part Studio it runs in, and from then on draws a circle there, from whichever tab you are in:
+A step changes only the tab on screen. To be sure it lands in the tab you mean, give it the `tab` of a Part Studio or Assembly, by the name its tab shows or its id. If another tab is on screen when the step starts, `change` throws `wrong-place` and changes nothing. This command remembers the first Part Studio it runs in, and from then on draws a circle there only:
 
 ```ts
 let home = '';

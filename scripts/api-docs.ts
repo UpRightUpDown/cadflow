@@ -139,12 +139,12 @@ const cell = (text: string) => text.replaceAll('|', '\\|');
 // its own, outside the sidebar, so an area's page holds only its functions.
 const codePages = [
   { slug: 'cadflow', title: 'The cadflow object', description: 'What every package gets: commands, settings, secrets, events, functions, tabs, notices, the log and the clipboard.', namespaces: ['commands', 'settings', 'secrets', 'events', 'functions', 'tabs', 'notify', 'log', 'clipboard'] },
-  { slug: 'document', title: 'Documents', description: 'Read and change the open document and its Drawings, and find other documents.', namespaces: ['document', 'documents', 'drawing'] },
+  { slug: 'document', title: 'Documents', description: 'Read and change the open document, and find other documents.', namespaces: ['document', 'documents'] },
   { slug: 'selection', title: "Selection and Onshape's commands", description: "Follow and change the selection, and run Onshape's own commands.", namespaces: ['selection', 'onshape'] },
   { slug: 'part-studio', title: 'Part Studios', description: "Read and change a Part Studio's features, sketches, parts, geometry and configuration, and export it.", namespaces: ['partStudio'] },
   { slug: 'variable-studio', title: 'Variable Studios', description: "Read and change a Variable Studio's variables.", namespaces: ['variableStudio'] },
   { slug: 'assembly', title: 'Assemblies', description: "Read and change an Assembly's instances, mates, connectors and Bill of Materials.", namespaces: ['assembly'] },
-  { slug: 'view', title: 'The 3D view', description: 'Turn and fit the view, take pictures, section it, change how parts look and draw shapes in it.', namespaces: ['view'] },
+  { slug: 'view', title: 'The 3D view', description: 'Turn and fit the view, take pictures, section it, highlight what is in it and draw shapes in it.', namespaces: ['view'] },
   { slug: 'screen', title: 'Interfaces', description: "Draw a package's interface on Onshape's screen: panels, labels, menus, input and styles.", namespaces: ['screen'] },
   { slug: 'host', title: 'Files, the network and programs', description: "What host code reaches as its manifest asks: files, the network and the person's programs.", namespaces: ['files', 'net', 'programs'] },
 ];

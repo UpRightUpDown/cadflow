@@ -1,8 +1,7 @@
 // Reading geometry in the run's branch of the scratch document, as a package would through outside
 // control. A 10 mm hole goes through its block. In the Part Studio, the block's top lists its outline
-// and then the hole's rim, and a rod down the hole meets the hole's face along its length. In the
-// Assembly, the block goes in twice, one 60 mm above the other: each instance reads where it is put,
-// and a rod down both holes finds each and the gap between them.
+// and then the hole's rim. In the Assembly, the block goes in twice, one 60 mm above the other, and
+// each instance reads where it is put.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { launchOnshape } from '../src/launcher.ts';
@@ -14,7 +13,6 @@ type Point = [number, number, number];
 type Loop = { edges: string[]; vertices: string[] };
 type Face = { id: string; surface: string; origin?: Point; normal?: Point; hole?: boolean; ends?: [Point, Point]; loops: Loop[]; path?: string[] };
 type PartGeometry = { faces: Face[]; edges: { id: string; curve: string; faces: string[] }[]; vertices: { id: string; point: Point }[] };
-type Hit = { face: string; part: string; path?: string[]; from: number; to: number };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 try {
@@ -50,12 +48,6 @@ try {
   assert.deepEqual([rim?.curve, rim?.faces.toSorted()], ['circle', [top.id, hole.id].toSorted()]);
   console.log(`  the top's loops: ${JSON.stringify(top.loops)}`);
 
-  // A rod a little wider than the hole meets the hole's face along its whole length.
-  const down = { through: [20, 10, -10], direction: [0, 0, 1], radius: 5.5 };
-  const studioHits = (await call('cadflow.partStudio.alongLine', { line: down })) as { hits: Hit[]; unread: string[] };
-  assert.deepEqual(studioHits.hits.filter((hit) => hit.face === hole.id).map((hit) => [hit.from, hit.to]), [[10, 35]]);
-  console.log(`  down the hole: ${JSON.stringify(studioHits.hits)}`);
-
   // In the Assembly, the block twice, one 60 mm above the other.
   await client.call(tabsOpen, { url: app.assembly });
   await poll('the Assembly to answer', () => call('cadflow.assembly.tree').then(() => true, () => false), 20_000);
@@ -68,7 +60,7 @@ try {
   type Instance = { id: string; path: string[]; position: Point; axes: { x: Point; y: Point; z: Point } };
   const instances = ((await call('cadflow.assembly.tree')) as { instances: Instance[] }).instances.toSorted((a, b) => a.position[2] - b.position[2]);
   assert.deepEqual(instances.map((instance) => [instance.position, instance.axes.z]), [[[0, 0, 0], [0, 0, 1]], [[0, 0, 60], [0, 0, 1]]]);
-  const [low, high] = instances as [Instance, Instance];
+  const high = instances[1]!;
 
   // The upper block's hole and top, read where the instance puts them.
   const [placed] = (await call('cadflow.assembly.geometry', { items: [{ path: high.path, id: hole.id }] })) as Face[];
@@ -77,12 +69,6 @@ try {
   const upperTop = upper.faces.find((face) => face.id === top.id);
   assert.deepEqual([upperTop?.origin?.[2], upperTop?.path, upperTop?.loops], [85, high.path, top.loops]);
 
-  // Down both holes: each block's hole, and the 35 mm gap between them.
-  const assemblyHits = (await call('cadflow.assembly.alongLine', { line: down })) as { hits: Hit[]; unread: string[][] };
-  const holes = assemblyHits.hits.filter((hit) => hit.face === hole.id);
-  assert.deepEqual(holes.map((hit) => [hit.path, hit.from, hit.to]), [[low.path, 10, 35], [high.path, 70, 95]]);
-  assert.deepEqual(assemblyHits.unread, []);
-  console.log(`  down both holes: ${JSON.stringify(holes)}, a gap of ${holes[1]!.from - holes[0]!.to} mm`);
   await call('cadflow.view.fit');
   await app.screenshot('two-blocks');
 } finally {

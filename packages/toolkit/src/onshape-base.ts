@@ -85,10 +85,10 @@ export type CallFlags =
   /** Only cadflow's own page runtime calls it; to a package it does not exist. */
   | (Omit<NoFlags, 'own'> & { own: true })
   /**
-   * The caller's id goes with the call as `owner`, and what it holds is taken back when the caller
-   * stops. An `effect` also ends when the tab leaves its place.
+   * The caller's id goes with the call as `owner`, and the `effect` it shows ends when the caller
+   * stops or the tab leaves its place.
    */
-  | (Omit<NoFlags, 'owner'> & { owner: 'held' | 'effect' })
+  | (Omit<NoFlags, 'owner'> & { owner: 'effect' })
   /**
    * It acts on what was open when it was asked for, though it may run later: the `workspace`, the
    * workspace and the `tab`, the workspace it moves `from`, or the tab and dialog `pin`ned then.

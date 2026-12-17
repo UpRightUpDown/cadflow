@@ -1,6 +1,6 @@
 // The 3D view beyond turning and fitting it: the camera, named views, the render mode, section
-// planes, the graphics settings, a part's look, pictures of the view, and the effects packages put
-// on it, Onshape's own highlight and isolate. The toolkit's code for them, so it names Onshape's internals.
+// planes, pictures of the view, and the effects packages put on it, Onshape's own highlight and
+// isolate. The toolkit's code for them, so it names Onshape's internals.
 // apps/docs/src/content/docs/contribute/internals/onshape/view-and-screen.mdoc says what it relies on.
 //
 // It runs in the page's own world, as onshape-base.ts says. Nothing here changes the model or the
@@ -16,8 +16,6 @@ export function viewKit(world: PageWorld): void {
     getAnimationController(): { isCameraAnimating(): boolean };
     getRenderingMode(): number;
     requestDraw(): void;
-    onAppearanceConstantsUpdated(options: Any): void;
-    getEventDispatcher(): { on(name: string, fn: () => void): unknown; off(name: string, fn: () => void): unknown };
     getModelViewManagers(): { getManager(): { getDisplayedPartStudio(): PartStudio | null; assemblies?: Record<string, unknown> } | null };
   };
   type Camera = {
@@ -30,29 +28,9 @@ export function viewKit(world: PageWorld): void {
     getPerspectiveCamera(): { angle: number };
     getOrthographicCamera(): { top: number; bottom: number };
   };
-  type Appearance = { color?: ArrayLike<number>; opacity?: number };
   type PartStudio = {
-    changePartColor(part: string, color: Uint8Array): void;
-    changePartOpacity(part: string, opacity: number): void;
-    bodyComponent: { bodyMetaData: Record<string, { appearance?: Appearance } | undefined>; getBodyOccurrenceData(part: string, at: number): { getVisibility(): number; setVisibility(value: number): void } | null };
+    bodyComponent: { bodyMetaData: Record<string, unknown>; getBodyOccurrenceData(part: string, at: number): { getVisibility(): number; setVisibility(value: number): void } | null };
   };
-  // An Assembly as the view draws it: its origin and mate connectors as interface elements that keep
-  // Onshape's hide state, a shown mate's indicator, and each instance's bodies by leaf occurrence.
-  type Marker = { isHidden: boolean; hide(): void; show(): void; isHighlighted?(): boolean; updateHideState?(): void };
-  type Leaf = { getPathAsString(): string };
-  type AssemblyLooks = {
-    viewer: Viewer & { getOccurrenceIdManager(): { getIdForName(name: string): number }; getOccurrenceDataManager(): { getOccurrenceData(id: number): { getVisibility(): number; setVisibility(value: number): void } | null } };
-    shown: {
-      originGraphics: Marker;
-      mateConnectorGraphics: Record<string, Marker | undefined>;
-      mateIndicatorGraphics: Record<string, (Marker & { mateIndicatorComponents?: Marker[] }) | undefined>;
-      getLeafOccurrencesContainedWithinOccurrence(occurrence: unknown): Leaf[];
-      getDisplayDataForOccurrence(leaf: Leaf): { isHidden: boolean } | undefined;
-    };
-    tree: Map<string, { getMessageName(): string }>;
-    occurrences: { getOccurrenceFromPathString(path: string): unknown };
-  };
-  type Constants = { constants: Record<string, unknown>; editConstant(key: string, value: unknown): void };
   type Selection = { suppressInteriorHighlight: boolean; getIdForCollection(): string };
   type List = { models: Selection[]; add(selections: Selection[]): void; remove(selections: Selection[]): void; on(event: string, fn: () => void): void };
   type Highlights = {
@@ -98,7 +76,7 @@ export function viewKit(world: PageWorld): void {
     getContextTranslucencySliderConfig(): { sliderMax: number };
     currentIsolateManager: { dialog?: { destroySubject?: { subscribe(fn: () => void): unknown } } | null; enableTranslucentMode(): void; disableTranslucentMode(exit: boolean, keepRequest: boolean): void; updateActiveModeOpacity(): void; isInPickingMode: boolean };
   };
-  const { root: any, use, btTs, messageClass, place, off } = world;
+  const { root: any, use, btTs, messageClass, place } = world;
   // An id Onshape does not show yet: just after a tab opens, its parts are drawn a moment later.
   class NotShown extends RangeError {}
   // How long Onshape may take to answer one call, and to turn the view, which it animates.
@@ -268,17 +246,6 @@ export function viewKit(world: PageWorld): void {
         return documentController().connection;
       },
     },
-    // The values the Graphics preferences dialog sets, kept by Onshape's appearance constants.
-    graphics: {
-      places: ['partStudio', 'assembly'],
-      find: () => {
-        const owner = any.BTAppearanceConstants;
-        const manager = has(owner, 'getManager') ? call(owner, 'getManager') : undefined;
-        if (manager == null) throw new Missing('Not found.');
-        if (!has(manager, 'editConstant') || typeof (manager as Constants).constants !== 'object' || !has(use('viewCamera'), 'onAppearanceConstantsUpdated')) throw shapeless();
-        return manager;
-      },
-    },
     // The view's own way to draw a picture, as Onshape's print draws one: a draw with a camera of its
     // own and a fit for that camera, on the view's canvas, which keeps what was drawn on it. An
     // Assembly also needs the view's own record of each instance's visibility.
@@ -314,39 +281,6 @@ export function viewKit(world: PageWorld): void {
         if (list == null) throw new Missing('Not found.');
         if (!has(list, 'getPartsArray')) throw shapeless();
         return (call(list, 'getPartsArray') as { id: unknown; name: unknown }[]).map((p) => ({ id: String(p.id), name: String(p.name) }));
-      },
-    },
-    // The Part Studio on screen as the view draws it, with a color, opacity and visibility per part.
-    partLooks: {
-      places: ['partStudio'],
-      find: () => {
-        const viewer = use('viewCamera') as Viewer;
-        if (!has(viewer, 'getModelViewManagers', 'getEventDispatcher')) throw shapeless();
-        const studio = viewer.getModelViewManagers().getManager()?.getDisplayedPartStudio();
-        if (studio == null) throw new Missing('Not found.');
-        if (!has(studio, 'changePartColor', 'changePartOpacity') || !has(studio.bodyComponent, 'getBodyOccurrenceData') || typeof studio.bodyComponent.bodyMetaData !== 'object') throw shapeless();
-        return studio;
-      },
-    },
-    assemblyLooks: {
-      places: ['assembly'],
-      find: () => {
-        const viewer = use('viewCamera') as Viewer;
-        if (!has(viewer, 'getModelViewManagers', 'getEventDispatcher', 'getOccurrenceIdManager', 'getOccurrenceDataManager')) throw shapeless();
-        const element = documentModel().getActiveElement() as (Any & { get(key: string): unknown; definition?: { assemblyTree?: { pathToNodes?: unknown } } }) | undefined;
-        const shown = viewer.getModelViewManagers().getManager()?.assemblies?.[String(element?.get('elementId'))] as AssemblyLooks['shown'] | undefined;
-        const tree = element?.definition?.assemblyTree?.pathToNodes;
-        if (shown == null || tree == null) throw new Missing('Not found.');
-        if (
-          !(tree instanceof Map) ||
-          !has(shown, 'getLeafOccurrencesContainedWithinOccurrence', 'getDisplayDataForOccurrence') ||
-          !has(shown.originGraphics, 'hide', 'show', 'updateHideState', 'isHighlighted') ||
-          typeof shown.mateConnectorGraphics !== 'object' ||
-          typeof shown.mateIndicatorGraphics !== 'object'
-        ) {
-          throw shapeless();
-        }
-        return { viewer, shown, tree, occurrences: use('occurrencePaths') } as AssemblyLooks;
       },
     },
   };
@@ -542,384 +476,11 @@ export function viewKit(world: PageWorld): void {
     return sectionNow();
   }
 
-  // What cadflow holds in the view for each caller: each graphics value by its constant, and each part
-  // of a look by its part and field, with when it was set, so where two callers set the same value the
-  // latest wins. Taking a caller's back puts the view as the others, or Onshape, have it.
-  type Look = { color?: string; opacity?: number; hidden?: boolean };
-  type Setting = { value: unknown; at: number };
-  const held = new Map<string, { graphics: Map<string, Setting>; looks: Map<string, Map<string, Setting>> }>();
-  let setAt = 0;
-  const holding = (by: string) => {
-    if (!held.has(by)) held.set(by, { graphics: new Map(), looks: new Map() });
-    return held.get(by)!;
-  };
-  // The latest value of each setting across every caller.
-  function latest(of: (holds: NonNullable<ReturnType<typeof held.get>>) => Map<string, Setting>): Map<string, unknown> {
-    const best = new Map<string, Setting>();
-    for (const holds of held.values()) for (const [key, setting] of of(holds)) if ((best.get(key)?.at ?? -1) < setting.at) best.set(key, setting);
-    return new Map([...best].map(([key, setting]) => [key, setting.value]));
-  }
-  const byOf = (args: Any) => {
-    if (typeof args.owner !== 'string' || args.owner === '') throw new RangeError('The caller was not given.');
-    return args.owner;
-  };
-
-  // The Graphics preferences dialog's values, as it shows them, and Onshape's constant for each.
-  const graphicsKeys = { ambientOcclusion: 'AMBIENT_OCCLUSION_EFFECT_FACTOR', shininess: 'DEFAULT_SHININESS', specular: 'DEFAULT_SPECULAR', fieldOfView: 'PERSPECTIVE_CAMERA_FIELD_OF_VIEW', lineWidth: 'DEFAULT_LINE_WIDTH' } as const;
-  type GraphicsName = keyof typeof graphicsKeys;
-  // The dialog's percentages are of Onshape's own ranges: 0 to 4 for ambient occlusion, 0 to 1000 for shininess.
-  const scale: Partial<Record<GraphicsName, number>> = { ambientOcclusion: 4 / 100, shininess: 1000 / 100 };
-  const ranges: Record<GraphicsName, [number, number] | null> = { ambientOcclusion: [0, 100], shininess: [1, 100], specular: null, fieldOfView: [1, 90], lineWidth: [0.1, 3] };
-  const shownAs = (name: GraphicsName, value: unknown) => (scale[name] ? Math.round((Number(value) / scale[name]) * 100) / 100 : name === 'specular' ? String(value).toLowerCase() : Number(value));
-  const graphicsNow = () => {
-    const { constants } = use('graphics') as Constants;
-    return Object.fromEntries(Object.entries(graphicsKeys).map(([name, key]) => [name, shownAs(name as GraphicsName, constants[key])]));
-  };
-  // Onshape's values from before cadflow held any, by constant, while one is held.
-  const originals = new Map<string, unknown>();
-  let editConstant: Constants['editConstant'] | null = null;
-  const redraw = { skipReinitializeGlyphs: true, skipResetMbdAtlas: true, skipClearLoadDisplays: true };
-  // The appearance constants are the page's, not a tab's, so once found they are put back even from a
-  // tab with no 3D view, such as a Drawing.
-  let constants: Constants | null = null;
-  function applyGraphics(): void {
-    let manager: Constants;
-    try {
-      manager = constants = use('graphics') as Constants;
-    } catch (error) {
-      if (!constants) throw error;
-      manager = constants;
-    }
-    const wanted = latest((holds) => holds.graphics);
-    for (const key of wanted.keys()) if (!originals.has(key)) originals.set(key, manager.constants[key]);
-    for (const [key, value] of originals) manager.constants[key] = wanted.has(key) ? wanted.get(key) : value;
-    for (const key of originals.keys()) if (!wanted.has(key)) originals.delete(key);
-    // Onshape saves all its constants each time the person changes one, so while cadflow holds
-    // any, a save goes with Onshape's own values for them, and the person's change is kept as theirs.
-    if (originals.size > 0 && !editConstant) {
-      editConstant = manager.editConstant;
-      const own = editConstant;
-      manager.editConstant = (key, value) => {
-        const ours = new Map([...originals.keys()].map((k) => [k, manager.constants[k]]));
-        for (const [k, v] of originals) manager.constants[k] = v;
-        try {
-          own.call(manager, key, value);
-          // Saved: the person's value is Onshape's own now, shown once cadflow lets go of its own.
-          if (originals.has(key)) originals.set(key, value);
-        } finally {
-          for (const [k, v] of ours) manager.constants[k] = v;
-        }
-      };
-    } else if (originals.size === 0 && editConstant) {
-      manager.editConstant = editConstant;
-      editConstant = null;
-    }
-    try {
-      (use('viewCamera') as Viewer).onAppearanceConstantsUpdated(redraw);
-    } catch {
-      // No 3D view on this tab: one draws with the constants as they are when it shows.
-    }
-  }
-  function setGraphics(args: Any): unknown {
-    const by = byOf(args);
-    const given = args.graphics;
-    if (given === null) {
-      held.get(by)?.graphics.clear();
-      applyGraphics();
-      return graphicsNow();
-    }
-    if (typeof given !== 'object' || Array.isArray(given) || Object.keys(given as Any).length === 0) throw new RangeError(`Give setGraphics at least one of ${Object.keys(graphicsKeys).join(', ')}, or null to take yours back.`);
-    const values: Record<string, unknown> = {};
-    for (const [name, value] of Object.entries(given as Any)) {
-      if (!Object.hasOwn(graphicsKeys, name)) throw new RangeError(`setGraphics sets ${Object.keys(graphicsKeys).join(', ')}, not ${name}.`);
-      const range = ranges[name as GraphicsName];
-      if (range === null) {
-        if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) throw new RangeError(`${name} is a color, #rrggbb, such as #999999.`);
-        values[graphicsKeys[name as GraphicsName]] = value.toLowerCase();
-      } else {
-        if (typeof value !== 'number' || !(value >= range[0] && value <= range[1])) throw new RangeError(`${name} is a number from ${range[0]} to ${range[1]}.`);
-        values[graphicsKeys[name as GraphicsName]] = value * (scale[name as GraphicsName] ?? 1);
-      }
-    }
-    use('viewCamera');
-    for (const [key, value] of Object.entries(values)) holding(by).graphics.set(key, { value, at: ++setAt });
-    applyGraphics();
-    return graphicsNow();
-  }
-
-  // A part's look, in the view only, by the Part Studio's own calls that draw it. Onshape draws a
-  // part again as it was after a rebuild, so before each frame cadflow puts back what it holds.
-  // What a part looked like before cadflow changed it, and what cadflow last drew, by part.
-  type Drawn = { color: number[]; opacity: number; hidden: boolean };
-  const before = new Map<string, Drawn>();
-  const drawnByUs = new Map<string, Drawn>();
-  let watching: { viewer: Viewer; fn: () => void } | null = null;
-  // While a picture draws, the parts it leaves out are hidden for it alone: looks wait until after.
-  let picturing = false;
-  // A look is held for a tab in one workspace: the same tab in another workspace has the same id.
+  // The tab on screen in its workspace: the same tab in another workspace has the same id.
   const tabNow = () => {
     const model = documentModel();
     return `${String(model.get('workspaceId'))}:${String(model.getActiveElement()?.get('elementId'))}`;
   };
-  const lookKey = (part: string) => `${tabNow()}/${part}`;
-  const hex = (color: string) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
-  function drawnNow(studio: PartStudio, part: string): Drawn | null {
-    const appearance = studio.bodyComponent.bodyMetaData[part]?.appearance;
-    const occurrence = studio.bodyComponent.getBodyOccurrenceData(part, 0);
-    if (!appearance?.color || !occurrence) return null;
-    return { color: Array.from(appearance.color), opacity: appearance.opacity ?? 255, hidden: occurrence.getVisibility() === 0 };
-  }
-  function draw(studio: PartStudio, part: string, look: Drawn): void {
-    studio.changePartColor(part, new Uint8Array(look.color));
-    studio.changePartOpacity(part, look.opacity);
-    studio.bodyComponent.getBodyOccurrenceData(part, 0)?.setVisibility(look.hidden ? 0 : 1);
-  }
-  const same = (a: Drawn, b: Drawn) => a.opacity === b.opacity && a.hidden === b.hidden && a.color.every((n, i) => n === b.color[i]);
-  // Puts every held look on the tab on screen, and back to Onshape's what is no longer held.
-  function applyLooks(): void {
-    const wanted = new Map<string, Look>();
-    for (const holds of held.values()) for (const key of holds.looks.keys()) wanted.set(key, Object.fromEntries(latest((h) => h.looks.get(key) ?? new Map())) as Look);
-    if (place() === 'assembly') applyAssemblyLooks(wanted);
-    else applyPartLooks(wanted);
-  }
-  function applyPartLooks(wanted: Map<string, Look>): void {
-    let studio: PartStudio;
-    try {
-      studio = use('partLooks') as PartStudio;
-    } catch {
-      return;
-    }
-    const tab = tabNow();
-    let changed = false;
-    for (const key of new Set([...wanted.keys(), ...before.keys()])) {
-      const [onTab, part] = [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)];
-      if (onTab !== tab) continue;
-      const now = drawnNow(studio, part);
-      if (!now) {
-        // A part no longer in the model on screen has nothing to put back.
-        if (!wanted.has(key)) {
-          before.delete(key);
-          drawnByUs.delete(key);
-        }
-        continue;
-      }
-      // What is drawn otherwise than cadflow left it, Onshape or the person drew again: that is the
-      // part's own now. Onshape draws a part's color and opacity together, and its visibility apart.
-      const ours = drawnByUs.get(key);
-      const was = before.get(key);
-      if (!ours || !was) before.set(key, now);
-      else {
-        const appearance = now.opacity === ours.opacity && now.color.every((n, i) => n === ours.color[i]) ? was : now;
-        before.set(key, { color: appearance.color, opacity: appearance.opacity, hidden: now.hidden === ours.hidden ? was.hidden : now.hidden });
-      }
-      const look = wanted.get(key);
-      const target = look
-        ? { color: look.color ? hex(look.color) : before.get(key)!.color, opacity: look.opacity === undefined ? before.get(key)!.opacity : Math.round(look.opacity * 255), hidden: look.hidden ?? before.get(key)!.hidden }
-        : before.get(key)!;
-      if (!same(now, target)) {
-        draw(studio, part, target);
-        changed = true;
-      }
-      if (look) drawnByUs.set(key, target);
-      else {
-        drawnByUs.delete(key);
-        before.delete(key);
-      }
-    }
-    if (changed) (use('viewCamera') as Viewer).requestDraw();
-    // A part on another tab gets its own look back when that tab shows again.
-    watch(wanted.size > 0 || before.size > 0 || hiddenByUs.size > 0);
-  }
-
-  // In an Assembly a look only hides an item: Onshape draws no indicator for a mate it hides, so it
-  // could not always show what it hides. Onshape shows a hidden item while it is highlighted, and
-  // cadflow leaves it shown then too. Letting go puts back Onshape's hide state as it is now.
-  const hiddenByUs = new Set<string>();
-  // What each Assembly item is, by its key, as the tree named it when it was hidden.
-  const kinds = new Map<string, string>();
-  function leavesOf(kit: AssemblyLooks, instance: string): Leaf[] {
-    try {
-      return kit.shown.getLeafOccurrencesContainedWithinOccurrence(kit.occurrences.getOccurrenceFromPathString(instance)) ?? [];
-    } catch (error) {
-      // An id the tree has no instance for has nothing to hide; an instance it has that cannot be read is a failure.
-      if ([...kit.tree].some(([path, node]) => (path === instance || path.endsWith(`.${instance}`)) && node.getMessageName().endsWith('Instance'))) throw error;
-      return [];
-    }
-  }
-  // The tree names an item's kind, a mate's own connectors under the mate.
-  function kindOf(kit: AssemblyLooks, item: string): string | null {
-    if (item === 'origin') return 'Origin';
-    const node = kit.tree.get(`mateList.${item}`) ?? [...kit.tree].find(([path]) => path.startsWith('mateList.') && path.endsWith(`.${item}`))?.[1];
-    if (node) return node.getMessageName().replace('assembly.tree.GBTAssemblyTree', '');
-    return leavesOf(kit, item).length > 0 ? 'Instance' : null;
-  }
-  // Hides an item, or puts back Onshape's state of it; says whether anything changed.
-  function hideItem(kit: AssemblyLooks, item: string, kind: string, hide: boolean): boolean {
-    if (kind === 'Instance') {
-      let changed = false;
-      for (const leaf of leavesOf(kit, item)) {
-        const id = kit.viewer.getOccurrenceIdManager().getIdForName(leaf.getPathAsString());
-        const data = id === -1 ? null : kit.viewer.getOccurrenceDataManager().getOccurrenceData(id);
-        const visibility = hide || kit.shown.getDisplayDataForOccurrence(leaf)?.isHidden ? 0 : 1;
-        if (data && data.getVisibility() !== visibility) {
-          data.setVisibility(visibility);
-          changed = true;
-        }
-      }
-      return changed;
-    }
-    // A mate's indicator draws its parts apart, and one shows while the instance it sits on is hidden.
-    const indicator = kind === 'Mate' ? kit.shown.mateIndicatorGraphics[item] : undefined;
-    const markers = kind === 'Origin' ? [kit.shown.originGraphics] : kind === 'Mate' ? (indicator ? [indicator, ...(indicator.mateIndicatorComponents ?? [])] : []) : [kit.shown.mateConnectorGraphics[item]];
-    let changed = false;
-    for (const marker of markers) {
-      if (!marker) continue;
-      const was = marker.isHidden;
-      if (!hide) {
-        if (marker.updateHideState) marker.updateHideState();
-        else marker.show();
-      } else if (!marker.isHidden && !marker.isHighlighted?.()) marker.hide();
-      if (marker.isHidden !== was) changed = true;
-    }
-    return changed;
-  }
-  function applyAssemblyLooks(wanted: Map<string, Look>): void {
-    // Once looks are off in an Assembly, what cadflow hid is still given back, each tab as it shows.
-    const givingBack = off.has('assemblyLooks');
-    let kit: AssemblyLooks;
-    try {
-      kit = (givingBack ? pieces.assemblyLooks!.find() : use('assemblyLooks')) as AssemblyLooks;
-    } catch {
-      return;
-    }
-    const tab = tabNow();
-    let changed = false;
-    for (const key of new Set([...(givingBack ? [] : wanted.keys()), ...hiddenByUs])) {
-      const [onTab, item] = [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)];
-      if (onTab !== tab) continue;
-      const kind = kinds.get(key) ?? kindOf(kit, item) ?? '';
-      if (givingBack || !wanted.has(key)) {
-        hiddenByUs.delete(key);
-        try {
-          if (hideItem(kit, item, kind, false)) changed = true;
-        } catch {
-          // One item that cannot be given back leaves the others to be.
-        }
-        continue;
-      }
-      // Held before it is hidden, so a hide that fails partway is given back too.
-      hiddenByUs.add(key);
-      try {
-        if (hideItem(kit, item, kind, true)) changed = true;
-      } catch (error) {
-        off.set('assemblyLooks', 'Hiding an item failed.');
-        applyAssemblyLooks(wanted);
-        throw error;
-      }
-    }
-    if (changed) kit.viewer.requestDraw();
-    // An item on another tab gets Onshape's state back when that tab shows again.
-    watch((wanted.size > 0 && !givingBack) || before.size > 0 || hiddenByUs.size > 0);
-  }
-  function watch(on: boolean): void {
-    const viewer = on ? (use('viewCamera') as Viewer) : null;
-    if (watching && watching.viewer !== viewer) {
-      watching.viewer.getEventDispatcher().off('VIEW_WILL_DRAW', watching.fn);
-      watching = null;
-    }
-    if (viewer && !watching) {
-      // A callback inside Onshape's drawing: one that throws turns looks off for this kind of tab,
-      // and the watch goes on for the other.
-      const fn = () => {
-        if (picturing) return;
-        try {
-          applyLooks();
-        } catch {
-          const piece = place() === 'assembly' ? 'assemblyLooks' : 'partLooks';
-          if (!off.has(piece)) off.set(piece, 'Putting a look back failed.');
-        }
-      };
-      viewer.getEventDispatcher().on('VIEW_WILL_DRAW', fn);
-      watching = { viewer, fn };
-    }
-  }
-  function setPartLook(args: Any): void {
-    const by = byOf(args);
-    if (place() === 'assembly') return setAssemblyLook(by, args);
-    if (typeof args.part !== 'string') throw new RangeError("Give setPartLook a part's name or id, as partStudio.parts() lists them.");
-    const studio = use('partLooks') as PartStudio;
-    const part = itemId(args.part);
-    const key = lookKey(part);
-    const look = args.look;
-    if (look === null) held.get(by)?.looks.delete(key);
-    else {
-      if (typeof look !== 'object' || Array.isArray(look) || Object.keys(look as Any).length === 0) throw new RangeError('Give setPartLook a look with at least one of color, opacity and hidden, or null to take yours back.');
-      const { color, opacity, hidden, ...rest } = look as Any;
-      if (Object.keys(rest).length > 0) throw new RangeError(`A look has color, opacity and hidden, not ${Object.keys(rest).join(', ')}.`);
-      if (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color))) throw new RangeError('color is #rrggbb, such as #ff0000.');
-      if (opacity !== undefined && !(typeof opacity === 'number' && opacity >= 0 && opacity <= 1)) throw new RangeError('opacity is a number from 0, clear, to 1, solid.');
-      if (hidden !== undefined && typeof hidden !== 'boolean') throw new RangeError('hidden is true or false.');
-      if (!drawnNow(studio, part)) {
-        const names = shownNames().map((p) => p.name);
-        throw fail('not-found', `The Part Studio on screen draws no part ${args.part} now.${names.length > 0 ? ` Its parts are ${names.join(', ')}.` : ''}`);
-      }
-      const fields = Object.entries({ color, opacity, hidden }).filter(([, value]) => value !== undefined);
-      if (fields.length === 0) throw new RangeError('Give setPartLook a look with at least one of color, opacity and hidden, or null to take yours back.');
-      holding(by).looks.set(key, new Map(fields.map(([field, value]) => [field, { value, at: ++setAt }])));
-    }
-    applyLooks();
-  }
-  // An instance, mate or mate connector of the Assembly by its id or name, or 'origin'. A name is
-  // taken only when no id is the same, so one not there is left for kindOf to refuse.
-  function lookItem(kit: AssemblyLooks, given: string): string {
-    if (given === 'origin') return given;
-    const kind = (path: string) => kit.tree.get(path)?.getMessageName().replace('assembly.tree.GBTAssemblyTree', '');
-    // The mate list's own rows, in its folders too, and not the connectors a mate holds.
-    const mates = [...kit.tree.entries()].filter(([path]) => {
-      const steps = path.split('.');
-      return steps[0] === 'mateList' && kind(path) !== 'Folder' && steps.slice(1, -1).every((_, i) => kind(steps.slice(0, i + 2).join('.')) === 'Folder');
-    });
-    const items = [...instancesIn(kit.tree), ...mates.map(([path, node]) => ({ id: path.split('.').at(-1)!, name: String((node as { displayName?: unknown }).displayName ?? '') }))];
-    if (items.some((item) => item.id === given) || !items.some((item) => item.name === given)) return given;
-    return oneNamed(given, items, ['instance, mate or mate connector', 'instances, mates and mate connectors'], 'This Assembly');
-  }
-  function setAssemblyLook(by: string, args: Any): void {
-    if (typeof args.part !== 'string') throw new RangeError("Give setPartLook an instance, mate or mate connector by its name or id, as assembly.tree() lists them, or 'origin'.");
-    const look = args.look;
-    // Taking a hold back works even once looks are off in an Assembly, by the name too while it is there.
-    if (look === null) {
-      let item = args.part;
-      if (!held.get(by)?.looks.has(lookKey(item))) {
-        try {
-          item = lookItem(use('assemblyLooks') as AssemblyLooks, item);
-        } catch {
-          // Looks are off, or the name is not one: what was given is the key.
-        }
-      }
-      held.get(by)?.looks.delete(lookKey(item));
-      applyLooks();
-      return;
-    }
-    const kit = use('assemblyLooks') as AssemblyLooks;
-    if (typeof look !== 'object' || Array.isArray(look) || Object.keys(look as Any).join() !== 'hidden' || (look as Any).hidden !== true) {
-      throw new RangeError('In an Assembly, a look hides an item: give { hidden: true }, or null to take yours back.');
-    }
-    const item = lookItem(kit, args.part);
-    const key = lookKey(item);
-    const kind = kindOf(kit, item);
-    if (kind === null) throw fail('not-found', `The Assembly on screen has no instance, mate or mate connector by the name or id ${args.part}. assembly.tree() lists them, and 'origin' names its origin.`);
-    if (!['Origin', 'Instance', 'Mate', 'MateConnector'].includes(kind)) {
-      throw new RangeError(`${args.part} is a ${kind.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()}, which the view does not draw. Hide an instance, a mate, a mate connector or the origin.`);
-    }
-    kinds.set(key, kind);
-    holding(by).looks.set(key, new Map([['hidden', { value: true, at: ++setAt }]]));
-    try {
-      applyLooks();
-    } catch (error) {
-      held.get(by)?.looks.delete(key);
-      throw error;
-    }
-  }
 
   // An item a package names: an id, or a part's name, in a Part Studio; in an Assembly an instance's
   // id or name, or a face or edge of an instance by the instance's id or name at the top,
@@ -1302,7 +863,6 @@ export function viewKit(world: PageWorld): void {
     try {
       // Onshape's own image of the view leaves its view cube out.
       cube?.hide();
-      picturing = true;
       for (const { shown } of hidden) shown.setVisibility(0);
       if (fit) {
         const target = kit.fitter.getZoomFitTargetCamera(shot.getFrame(), viewer.getFitBounds(shot.getFrame()), true);
@@ -1312,7 +872,6 @@ export function viewKit(world: PageWorld): void {
       png = canvas.toDataURL('image/png');
     } finally {
       for (const { shown, was } of hidden) shown.setVisibility(was);
-      picturing = false;
       cube?.show();
       viewer.draw();
     }
@@ -1343,7 +902,7 @@ export function viewKit(world: PageWorld): void {
     }
   }
 
-  // The effects of every caller, or with one named, also all it holds.
+  // The effects of every caller, or of the one named.
   function endEffects(owner: string): unknown {
     const all = owner === '';
     const mine = all ? [...highlighted.keys()] : highlighted.has(owner) ? [owner] : [];
@@ -1362,16 +921,6 @@ export function viewKit(world: PageWorld): void {
         endIsolate(use('isolate') as IsolateKit);
       } catch {
         isolating = null;
-      }
-    }
-    // What a caller holds lasts until it lets go, whatever tab shows.
-    if (!all && held.delete(owner)) {
-      for (const step of [applyGraphics, applyLooks]) {
-        try {
-          step();
-        } catch {
-          // A piece never found leaves nothing of cadflow's to put back.
-        }
       }
     }
     return {};
@@ -1423,10 +972,6 @@ export function viewKit(world: PageWorld): void {
     'view.setRenderMode': { needs: ['viewCamera', 'renderModes'], run: setRenderMode },
     'view.section': { needs: ['viewCamera', 'sections'], run: sectionNow },
     'view.setSection': { needs: ['viewCamera', 'sections'], run: setSection },
-    'view.graphics': { needs: ['viewCamera', 'graphics'], run: graphicsNow },
-    'view.setGraphics': { owner: 'held', needs: ['viewCamera', 'graphics'], run: setGraphics },
-    // Its piece for the place on screen, partLooks or assemblyLooks, is used where it is needed.
-    'view.setPartLook': { owner: 'held', needs: ['viewCamera'], run: setPartLook },
     'view.picture': { needs: ['viewCamera', 'picture'], run: picture },
   };
 

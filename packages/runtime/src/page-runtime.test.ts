@@ -31,7 +31,7 @@ const calls = onshapeToolkit({}).toolkit.calls;
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
-function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void, screen?: PageHost['screen'], drawing?: PageHost['drawing']) {
+function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void, screen?: PageHost['screen']) {
   const sent: PageMessage[] = [];
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; policy: string; context: Record<string, unknown> }[] = [];
@@ -52,7 +52,6 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     run: async (id, { code, url }) => {
       runInContext(code, worlds.find((w) => w.id === id)!.context, { filename: url });
     },
-    ...(drawing ? { drawing } : {}),
     ...(awake ? { awake } : {}),
     ...(screen ? { screen } : {}),
   };
@@ -563,99 +562,6 @@ describe('startPage', () => {
     }
   });
 
-  it("waits for a Drawing's editor to load in its frame, then reports its pieces with the page's", async () => {
-    vi.useFakeTimers();
-    try {
-      let loaded = false;
-      // The frame answers its self-test once the editor has loaded; before, no frame holds it.
-      const frame = async (code: string) => (loaded ? (code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: true }] } : { value: ['100000EA'] }) : null);
-      const page = tab({ place: () => 'drawing', selfTest: () => [{ piece: 'documentModel', ok: true }] }, undefined, undefined, undefined, frame);
-      const sent = page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => cadflow.drawing.selection());")]));
-      await vi.advanceTimersByTimeAsync(300);
-      expect(page.of('checks')).toEqual([]);
-      loaded = true;
-      await vi.advanceTimersByTimeAsync(600);
-      await sent;
-      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'documentModel', ok: true }, { piece: 'drawingEditor', ok: true }] }]);
-      const ran = page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
-      await vi.advanceTimersByTimeAsync(10);
-      await ran;
-      expect([...page.of('result'), ...page.of('error')]).toEqual([{ type: 'result', call: 1, value: ['100000EA'] }]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("commits the page's pieces while the Drawing shows, though another tab shows by the time its editor answers", async () => {
-    vi.useFakeTimers();
-    try {
-      let place: 'drawing' | 'partStudio' = 'drawing';
-      const committedIn: string[] = [];
-      // The editor takes its time to answer; the person opens a Part Studio meanwhile.
-      const frame = (code: string) => new Promise<unknown>((resolve) => setTimeout(() => resolve(code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: true }] } : null), 100));
-      const selfTest = (commit?: boolean) => {
-        if (commit) committedIn.push(place);
-        return [{ piece: 'documentModel', ok: true }];
-      };
-      const page = tab({ place: () => place, selfTest }, undefined, undefined, undefined, frame);
-      const sent = page.send(packages([]));
-      await vi.advanceTimersByTimeAsync(150);
-      place = 'partStudio';
-      await vi.advanceTimersByTimeAsync(200);
-      await sent;
-      expect(committedIn[0]).toBe('drawing');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("commits nothing when another tab shows by the time the Drawing's editor first answers, after the wait ran out", async () => {
-    vi.useFakeTimers();
-    try {
-      let place: 'drawing' | 'partStudio' = 'drawing';
-      const committedIn: string[] = [];
-      // The editor finds a piece missing each time it looks. Its last look before the wait runs out
-      // answers late, after the person has opened a Part Studio that is still loading.
-      const start = Date.now();
-      const missing = { value: [{ piece: 'drawingEditor', ok: false }] };
-      const frame = (code: string) =>
-        !code.includes('{"name":"drawing.selfTest"') ? Promise.resolve(null) : Date.now() < start + 59_000 ? Promise.resolve(missing) : new Promise<unknown>((resolve) => setTimeout(() => resolve(missing), 20_000));
-      const selfTest = (commit?: boolean) => {
-        if (commit) committedIn.push(place);
-        return [{ piece: 'documentModel', ok: false }];
-      };
-      const page = tab({ place: () => place, ready: () => place === 'drawing', selfTest }, undefined, undefined, undefined, frame);
-      const sent = page.send(packages([]));
-      await vi.advanceTimersByTimeAsync(65_000);
-      place = 'partStudio';
-      await vi.advanceTimersByTimeAsync(20_000);
-      await sent;
-      expect(committedIn).not.toContain('partStudio');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("reports the page's pieces alone while the Drawing's editor has not answered, and the editor's once it does", async () => {
-    vi.useFakeTimers();
-    try {
-      let loaded = false;
-      const frame = async (code: string) => (loaded && code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: true }] } : null);
-      const page = tab({ place: () => 'drawing', selfTest: () => [{ piece: 'documentModel', ok: true }] }, undefined, undefined, undefined, frame);
-      const sent = page.send(packages([]));
-      await vi.advanceTimersByTimeAsync(61_000);
-      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'documentModel', ok: true }] }]);
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(page.of('checks')).toHaveLength(1);
-      loaded = true;
-      await vi.advanceTimersByTimeAsync(1000);
-      await sent;
-      expect(page.of('checks').at(-1)).toEqual({ type: 'checks', checks: [{ piece: 'documentModel', ok: true }, { piece: 'drawingEditor', ok: true }] });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   // As when Onshape renames the namespace the toolkit reads it through: Onshape works, cadflow never
   // finds the document, and Onshape moves the address to the tab on screen right after it loads.
   it('reports what is missing once the wait runs out on a page that never gets ready, though the address changed meanwhile', async () => {
@@ -1094,39 +1000,12 @@ describe('startPage', () => {
       expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' } } } }], elementId: 'e1', by: 'acme.a', progress: expect.any(Function) } }]);
     });
 
-    it('sends a step to the tab given, and tells packages of no move while Onshape shows that tab for it', async () => {
-      let place: 'partStudio' | 'assembly' = 'assembly';
-      let element = 'a1';
+    it('sends a step with the tab given, for the toolkit to check it is the tab on screen', async () => {
       const plans: unknown[] = [];
-      const watching: string[] = [];
-      const page = tab({
-        place: () => place,
-        element: () => element,
-        watch: (kind) => {
-          watching.push(`start ${kind}`);
-          return () => watching.push(`stop ${kind}`);
-        },
-        // Onshape shows the tab for the step, then the tab it came from.
-        call: (name: string, args: unknown) => {
-          plans.push({ name, args });
-          [place, element] = ['partStudio', 'e2'];
-          void page.send({ type: 'navigated' });
-          return new Promise((resolve) =>
-            setTimeout(() => {
-              [place, element] = ['assembly', 'a1'];
-              resolve({ value: { added: [], refs: {} } });
-            }, 30),
-          );
-        },
-      });
-      const code = "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', () => {}); globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { tab: 'e2' });";
-      await page.send(packages([pkg('acme.a', code)]));
+      const page = tab({ element: () => 'a1', call: (name: string, args: unknown) => (plans.push({ name, args }), { value: { added: [], refs: {} } }) });
+      await page.send(packages([pkg('acme.a', "globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { tab: 'e2' });")]));
       expect(await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>)).toEqual({ added: [], refs: {} });
       expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: {} } }], elementId: 'a1', by: 'acme.a', progress: expect.any(Function), tab: 'e2' } }]);
-      await page.settle();
-      expect(page.of('log').map((m) => m.message)).toEqual(['none to assembly']);
-      // What packages watch is set up again once the step is back.
-      expect(watching).toEqual(['start selection', 'stop selection', 'start selection']);
     });
 
     it("sends an outside program's step through the same chain, as the package outside", async () => {
@@ -1451,11 +1330,10 @@ describe('startPage', () => {
     });
 
     it("reads the document's name, reads and sets its units and opens a workspace through the toolkit", async () => {
-      const read = await changing('', 'Promise.all([cadflow.document.name(), cadflow.document.units(), cadflow.document.featureStudios(), cadflow.document.setUnits({ length: "millimeter" }), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
+      const read = await changing('', 'Promise.all([cadflow.document.name(), cadflow.document.units(), cadflow.document.setUnits({ length: "millimeter" }), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
       expect(read.plans).toEqual([
         { name: 'document.name', args: {} },
         { name: 'document.units', args: {} },
-        { name: 'document.featureStudios', args: {} },
         { name: 'document.setUnits', args: { units: { length: 'millimeter' } } },
         { name: 'document.switchWorkspace', args: { workspace: 'e92963ac762de8cd0e8c40cf' } },
       ]);
@@ -1506,10 +1384,10 @@ describe('startPage', () => {
 
     it('lists, runs and closes through the toolkit, from cadflow.onshape and cadflow.functions.call alike', async () => {
       expect((await running('cadflow.onshape.commands()')).out).toEqual(listed);
-      const ran = await running("cadflow.onshape.run('extrude', { depth: '25 mm' })");
+      const ran = await running("cadflow.onshape.run('extrude')");
       expect(ran.out).toEqual({ dialog: true });
       const pin = { tab: 'e1', dialog: null };
-      expect(ran.calls).toEqual([{ name: 'onshape.run', args: { id: 'extrude', values: { depth: '25 mm' }, pin } }]);
+      expect(ran.calls).toEqual([{ name: 'onshape.run', args: { id: 'extrude', pin } }]);
       expect((await running("cadflow.functions.call('cadflow.onshape.run', { id: 'extrude' })")).calls).toEqual([{ name: 'onshape.run', args: { id: 'extrude', pin } }]);
       expect((await running('cadflow.onshape.closeDialog()')).calls).toEqual([{ name: 'onshape.closeDialog', args: { pin } }]);
     });
@@ -1585,25 +1463,6 @@ describe('startPage', () => {
       expect(sent).toEqual([expect.objectContaining({ elementId: 'e1', workspaceId: 'w1' }), { units: { length: 'inch' }, workspaceId: 'w1' }]);
     });
 
-    it('binds a part number to the Assembly and workspace on screen when it was asked for, though it waits its turn', async () => {
-      const sent: unknown[] = [];
-      let shown = 'a1';
-      const page = tab({
-        element: () => shown,
-        workspace: () => 'w1',
-        call: (name: string, args: unknown) => {
-          sent.push([name, args]);
-          // Another tab opens while the step runs.
-          shown = 'a2';
-          return new Promise((resolve) => setTimeout(() => resolve({ value: name === 'assembly.setPartNumber' ? {} : { added: [], refs: {} } }), 30));
-        },
-      });
-      const code = `const step = cadflow.assembly.change([{ fix: 'x' }]); const set = cadflow.assembly.setPartNumber('r1', 'CF-1'); return [await step, await set];`;
-      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
-      await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
-      expect(sent[1]).toEqual(['assembly.setPartNumber', { row: 'r1', partNumber: 'CF-1', workspaceId: 'w1', elementId: 'a1' }]);
-    });
-
     it('binds a variable to the Variable Studio and workspace on screen when it was asked for, and a new studio to the workspace', async () => {
       const sent: unknown[] = [];
       let shown = 'v1';
@@ -1627,7 +1486,7 @@ describe('startPage', () => {
       ]);
     });
 
-    it('sends a switch from the workspace it was asked in, an import to that workspace without waiting its turn, and a look as its caller’s', async () => {
+    it('sends a switch from the workspace it was asked in, and an import to that workspace without waiting its turn', async () => {
       const sent: [string, unknown, boolean][] = [];
       let stepping = false;
       const page = tab({
@@ -1640,14 +1499,12 @@ describe('startPage', () => {
           return new Promise((resolve) => setTimeout(() => ((stepping = false), resolve({ value: { added: [], refs: {} } })), 50));
         },
       });
-      const code = `const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); await new Promise((r) => setTimeout(r, 10)); const moved = cadflow.document.switchWorkspace('w2'); const file = { name: 'bracket.step', data: 'AA==' }; return [await cadflow.document.import(file), await cadflow.view.setGraphics({ edges: false }), await cadflow.view.setPartLook('JHD', { opacity: 0.5 }), await step, await moved];`;
+      const code = `const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); await new Promise((r) => setTimeout(r, 10)); const moved = cadflow.document.switchWorkspace('w2'); const file = { name: 'bracket.step', data: 'AA==' }; return [await cadflow.document.import(file), await step, await moved];`;
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
       await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
       expect(sent.filter(([name]) => name !== 'partStudio.change')).toEqual([
         // The import goes while the step still runs.
         ['document.import', { file: { name: 'bracket.step', data: 'AA==' }, workspaceId: 'w1' }, true],
-        ['view.setGraphics', { graphics: { edges: false }, owner: 'acme.a' }, true],
-        ['view.setPartLook', { part: 'JHD', look: { opacity: 0.5 }, owner: 'acme.a' }, true],
         // The switch waits for the step, and goes from the workspace it was asked in.
         ['document.switchWorkspace', { workspace: 'w2', from: 'w1' }, false],
       ]);
@@ -1666,10 +1523,10 @@ describe('startPage', () => {
         },
       });
       setTimeout(() => (shown = 'e2'), 10);
-      const code = `(async () => { const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); const ran = cadflow.onshape.run('fillet', { radius: '2 mm' }); await step; await ran; return cadflow.functions.call('cadflow.onshape.pin'); })()`;
+      const code = `(async () => { const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); const ran = cadflow.onshape.run('fillet'); await step; await ran; return cadflow.functions.call('cadflow.onshape.pin'); })()`;
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${codeOf(code)} })();`)]));
       const out = await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
-      expect(calls[1]).toEqual({ name: 'onshape.run', args: { id: 'fillet', values: { radius: '2 mm' }, pin: { tab: 'e1', dialog: null } } });
+      expect(calls[1]).toEqual({ name: 'onshape.run', args: { id: 'fillet', pin: { tab: 'e1', dialog: null } } });
       // The pin is cadflow's own: a package cannot ask for it.
       expect(out).toEqual({ code: 'function-not-found', message: expect.any(String) });
     });
@@ -2147,8 +2004,6 @@ describe('changes for outside programs', () => {
       for (const reached of sent.slice(before)) unasked.add(reached.name);
     }
     expect(asked).toEqual(expect.arrayContaining(Object.keys(given)));
-    // A Drawing's reads stop at its own frame, which this tab lacks, so they never reach the toolkit here: they must not ask either.
-    expect(asked.filter((name) => name.startsWith('drawing.'))).toEqual([]);
     // A function added to the api lands here or asks: deciding which is part of adding it.
     expect([...unasked].toSorted()).toEqual([
       'document.info',
@@ -2159,7 +2014,6 @@ describe('changes for outside programs', () => {
       'documents.find',
       'documents.versions',
       'documents.contents',
-      'document.featureStudios',
       'variableStudio.variables',
       'partStudio.features',
       'partStudio.feature',
@@ -2167,7 +2021,6 @@ describe('changes for outside programs', () => {
       'partStudio.parts',
       'partStudio.geometry',
       'partStudio.partGeometry',
-      'partStudio.alongLine',
       'partStudio.folders',
       'partStudio.variables',
       'partStudio.configuration',
@@ -2184,7 +2037,6 @@ describe('changes for outside programs', () => {
       'assembly.measure',
       'assembly.geometry',
       'assembly.partGeometry',
-      'assembly.alongLine',
       'assembly.massProperties',
       'assembly.export',
       'view.turnTo',
@@ -2197,9 +2049,6 @@ describe('changes for outside programs', () => {
       'view.setRenderMode',
       'view.section',
       'view.setSection',
-      'view.graphics',
-      'view.setGraphics',
-      'view.setPartLook',
       'selection.items',
       'selection.pointer',
       'selection.set',

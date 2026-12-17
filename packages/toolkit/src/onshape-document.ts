@@ -33,8 +33,6 @@ export function documentKit(world: PageWorld): void {
   const bomMessages = [
     'ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall',
     'ui.billofmaterials.GBTUiBillOfMaterialsTableData',
-    'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit',
-    'ui.GBTUiTableChangeCell',
   ];
   const variableMessages = [
     'ui.GBTUiVariableTableSubscriptionCall',
@@ -65,8 +63,8 @@ export function documentKit(world: PageWorld): void {
     },
     // The message the units dialog sends, from the module that holds all of Onshape's messages.
     unitsMessage: () => messageClass('ui.document.GBTUiChangeUnits'),
-    // An Assembly's Bill of Materials, as its pane gets and edits it: a subscription the server
-    // answers by pushing the table, and an edit of a cell. Only an Assembly's tab has it.
+    // An Assembly's Bill of Materials, as its pane gets it: a subscription the server answers by
+    // pushing the table. Only an Assembly's tab has it.
     billOfMaterials: () => {
       for (const name of bomMessages) messageClass(name);
       return elementConnection();
@@ -113,14 +111,6 @@ export function documentKit(world: PageWorld): void {
       if (!has(found, 'getInsertables', 'restResponseToWebsocketResponse') || !has(injector.ConfigurationEncodingService, 'encodeElementBTMConfiguration')) throw shapeless();
       messageClass('bsedit.GBTMParameterEnum');
       return { insertables: found, encoding: injector.ConfigurationEncodingService };
-    },
-    // Onshape's search across Feature Studios, which a Feature Studio's Find in all tabs sends on the
-    // document's own connection. It reads every studio, open or not, and changes nothing.
-    featureStudioSearch: () => {
-      messageClass('ui.featurescript.GBTUiFSSearchRequest');
-      const connection = documentController().connection;
-      if (!has(connection, 'callAndPromise')) throw shapeless();
-      return connection;
     },
     // Onshape's own record of the open document, kept from its load and renamed with it; its top
     // bar and the window's title show the name from here.
@@ -280,7 +270,8 @@ export function documentKit(world: PageWorld): void {
   // kept from before may be stale. cadflow never takes it back itself, which would stop a pane the
   // person has open.
   type Table = { nodeId: string; tableRows: Row[] };
-  type Row = { Id: string; name?: string; metadataUpdateHref?: string; columnIdToCell?: Record<string, Any & { clone(): Any & { parameter: Any } }> };
+  type Row = { Id: string; name?: string; metadataUpdateHref?: string; columnIdToCell?: Record<string, Any> };
+  // The id of the Bill of Materials' part number column.
   const partNumber = '57f3fb8efa3416c06701d60f';
   // Kept per connection: each workspace the tab opens has its own, and a table the one before
   // pushes late must not answer a read in this one. `pushes` counts the tables each tab has been
@@ -387,52 +378,6 @@ export function documentKit(world: PageWorld): void {
       },
     };
   };
-  async function setPartNumber(args: Any): Promise<unknown> {
-    const { row: rowId, partNumber: value, workspaceId, elementId: asked } = args;
-    if (typeof rowId !== 'string' || !rowId) throw new RangeError("Give setPartNumber a row's id, as billOfMaterials gives it.");
-    if (typeof value !== 'string' || value.length > 200) throw new RangeError('Give setPartNumber the part number as text of at most 200 characters.');
-    const model = use('documentModel') as Model;
-    if (typeof workspaceId !== 'string' || typeof asked !== 'string') throw fail('wrong-place', 'No Assembly was open when the part number was asked for, so nothing was changed.');
-    if (model.get('workspaceId') !== workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the part number was sent, so nothing was changed.');
-    const elementId = assemblyId();
-    if (elementId !== asked) throw fail('wrong-place', 'Another tab opened before the part number was sent, so nothing was changed.');
-    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its part numbers.');
-    const find = (t: Table) => t.tableRows.find((r) => r.Id === rowId);
-    const read = await table(elementId);
-    // The table as the server last pushed it on the connection read from.
-    const latest = () => read.kept.tables.get(`${billOfMaterials.data} ${elementId}`)!;
-    const row = find(read.table);
-    if (!row) throw fail('not-found', `The Bill of Materials has no row ${rowId}. Read the rows with assembly.billOfMaterials().`);
-    // Reading the table waited on Onshape: the edit goes only to the Assembly and workspace asked for.
-    const here = () => {
-      try {
-        return (use('documentModel') as Model).get('workspaceId') === workspaceId && assemblyId() === elementId;
-      } catch {
-        return false;
-      }
-    };
-    if (!here() || keptFor(use('billOfMaterials') as object) !== read.kept) throw fail('wrong-place', 'Another tab or workspace opened before the part number was sent, so nothing was changed.');
-    if (rowOf(row).partNumber === value) return rowOf(row);
-    const cell = row.columnIdToCell?.[partNumber];
-    if (!cell || typeof cell.clone !== 'function') throw new RangeError(`${String(row.name)} has no part number Onshape lets you set here.`);
-    // The row's own cell with the new value, as the table sends a typed cell.
-    const changed = cell.clone();
-    changed.parameter.value = value;
-    const edit = Object.assign(new (messageClass('ui.billofmaterials.GBTUiBillOfMaterialsTableEdit'))(), { elementId });
-    edit.edits = [Object.assign(new (messageClass('ui.GBTUiTableChangeCell'))(), { tableNodeId: latest().nodeId, rowId, columnId: partNumber, cell: changed })];
-    edit.editDescription = (edit as unknown as { constructEditMessage(what: string, detail: string): string }).constructEditMessage('Edit table', '');
-    const answer = ((await ask(use('billOfMaterials'), edit, 'The part number may still change: read it again with assembly.billOfMaterials.')) ?? {}) as { metadataUpdateStatus?: unknown };
-    if (answer.metadataUpdateStatus !== 1) throw fail('rejected', 'Onshape did not set the part number.');
-    // The server pushes the table again with the new number.
-    const shows = () => {
-      if (!here()) throw fail('failed', 'Another tab or workspace opened before Onshape showed the part number, so cadflow cannot tell whether it changed. Read it again with assembly.billOfMaterials.');
-      const now = find(latest());
-      return now !== undefined && rowOf(now).partNumber === value;
-    };
-    if (!(await until(shows, showsWithin))) throw fail('failed', 'Onshape set the part number but did not show it in time. Read it again with assembly.billOfMaterials.');
-    return rowOf(find(latest())!);
-  }
-
   // A Variable Studio's own table of its variables: its local table among those pushed. Each row is
   // a variable by its name.
   const variableTable = {
@@ -733,29 +678,6 @@ export function documentKit(world: PageWorld): void {
     return tabs;
   }
 
-  // Every Feature Studio's text, from any tab: a search that matches the whole of each studio's text,
-  // so its one match is the text. A studio with no text has no match.
-  async function featureStudios(): Promise<unknown> {
-    const model = use('documentModel') as Model & { getElements(): { get(key: string): unknown }[] };
-    const connection = use('featureStudioSearch');
-    // The studios there are as the search goes: one added while it waits was not searched.
-    const studios = model.getElements().filter((tab) => tab.get('elementType') === 3);
-    const search = Object.assign(new (messageClass('ui.featurescript.GBTUiFSSearchRequest'))(), { searchString: '[\\s\\S]+', regularExpression: true, caseSensitive: true });
-    const answer = ((await ask(connection, search, 'Read the Feature Studios again.')) ?? {}) as { complete?: unknown; elementIdToMatches?: Record<string, { startIndex?: unknown; endIndex?: unknown; matchingLines?: unknown }[]> };
-    if (answer.complete !== true) throw fail('failed', "Onshape's search did not reach every Feature Studio.");
-    return studios.map((tab) => {
-      const elementId = String(tab.get('elementId'));
-      const name = String(tab.get('name'));
-      const matches = answer.elementIdToMatches?.[elementId] ?? [];
-      if (matches.length === 0) return { elementId, name, text: '' };
-      const [match] = matches;
-      const text = match?.matchingLines;
-      // One match from the start, as long as the text it holds: anything else is part of the text.
-      if (matches.length !== 1 || match?.startIndex !== 0 || typeof text !== 'string' || match.endIndex !== text.length) throw fail('failed', `Onshape's search answered only part of ${name}'s text.`);
-      return { elementId, name, text };
-    });
-  }
-
   // The record is of the document Onshape loaded last, so it counts only once it is the one open.
   function documentName(): string {
     const current = call(use('documentProperties'), 'getCurrentDocument') as { id?: unknown; name?: unknown } | null;
@@ -949,13 +871,11 @@ export function documentKit(world: PageWorld): void {
         const open = tabNames();
         return (await table(assemblyId())).table.tableRows.map((row) => rowOf(row, open));
       } },
-    'assembly.setPartNumber': { bound: 'tab', inTurn: true, needs: ['documentModel', 'billOfMaterials'], run: setPartNumber },
     'variableStudio.variables': { needs: ['documentModel', 'variableTable'], run: async () => (await pushed(variableTable, studioId().elementId)).table.tableRows.map(variableOf) },
     'variableStudio.setVariable': { bound: 'tab', inTurn: true, needs: ['documentModel', 'variableTable'], run: setVariable },
     'variableStudio.addVariable': { bound: 'tab', inTurn: true, needs: ['documentModel', 'variableTable'], run: addVariable },
     'variableStudio.deleteVariable': { bound: 'tab', inTurn: true, needs: ['documentModel', 'variableTable'], run: deleteVariable },
     'document.addVariableStudio': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'newTab'], run: addVariableStudio },
-    'document.featureStudios': { needs: ['documentModel', 'featureStudioSearch'], run: featureStudios },
   };
 
   world.add({ pieces, functions });

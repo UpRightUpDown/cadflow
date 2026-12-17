@@ -1,6 +1,5 @@
-// Acme dialogs, an example package. Extrude by the set depth opens Onshape's own Extrude dialog
-// with the depth from its setting already in it, for the person to pick what to extrude and press
-// OK. The other commands run and close Onshape's commands by id, for an outside program.
+// Acme dialogs, an example package. Its commands run and close Onshape's commands by id, for an
+// outside program.
 // A command that fails answers its error's code and message, so the scenario can check them.
 
 const failure = (error) => ({ code: error.code, message: error.message });
@@ -12,11 +11,9 @@ const guarded = (fn) => async (args) => {
   }
 };
 
-cadflow.commands.handle('acme.dialogs.extrude', async () => cadflow.onshape.run('extrude', { depth: cadflow.settings.get('acme.dialogs.depth') }));
-
 cadflow.commands.handle('acme.dialogs.list', guarded(async () => (await cadflow.onshape.commands()).map((command) => command.id)));
 
-cadflow.commands.handle('acme.dialogs.run', guarded((args) => cadflow.onshape.run(args.id, args.values)));
+cadflow.commands.handle('acme.dialogs.run', guarded((args) => cadflow.onshape.run(args.id)));
 
 cadflow.commands.handle('acme.dialogs.close', () => cadflow.onshape.closeDialog());
 

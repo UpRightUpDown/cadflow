@@ -333,15 +333,6 @@ export function changesKit(world: PageWorld): void {
       classesFor('assemblyFolders');
       if (!has(active(), 'createDeleteFolderMessage')) throw shapeless();
     },
-    // Onshape's own way to another tab, as its tab bar opens one, and what tells when it has: it
-    // registers the tab with the server and holds a promise until the server answers.
-    tabSwitch: () => {
-      const state = (btTs()?.injector as Any | undefined)?.StateService;
-      if (state == null) throw new Missing('Not found.');
-      const controller = use('documentController') as Any;
-      if (!has(state, 'goToElement') || !has(controller, 'getPendingElementChangePromise') || !has(controller.connection, 'getMessagesToServerObservable') || !has(controller.elementConnection, 'getElementId')) throw shapeless();
-      return state;
-    },
     // Onshape's standard content, as its Insert dialog makes it: its own AngularJS service reads the
     // choices and makes the content, and its own reader and parser turn the answer into the insert.
     standardContent: () => {
@@ -397,7 +388,6 @@ export function changesKit(world: PageWorld): void {
   // Whether the tab on screen is still this one: none on screen is another.
   // The workspace a running step was asked for in: another workspace can have a tab of the same id.
   let stepWorkspace: string | undefined;
-  // Any kind of tab: a step to another tab can be asked for from a Variable Studio or a Drawing.
   const shownId = () => (call(documentModel(), 'getActiveElement') as Node | null)?.get('elementId');
   const onTab = (elementId: string) => {
     try {
@@ -3836,38 +3826,6 @@ export function changesKit(world: PageWorld): void {
     }
   }
 
-  // Opens a tab as Onshape's tab bar does, and waits until Onshape has registered it with the server
-  // and the server answered: only then do edits to it land and its undo list show.
-  async function open(target: string, kind: Kind | null): Promise<void> {
-    const controller = () => use('documentController') as Any & { connection: Any; elementConnection?: { getElementId?: () => unknown } };
-    let registered = false;
-    const subscription = call(call(controller().connection, 'getMessagesToServerObservable'), 'subscribe', {
-      next: (message: unknown) => {
-        try {
-          // Runs inside Onshape's sending: never throws.
-          const sent = ((message as { call?: unknown } | null)?.call ?? message) as Msg & { elementIds?: unknown };
-          if (sent.getMessageName() === 'ui.document.GBTUiElementChangeRegistration' && Array.isArray(sent.elementIds) && sent.elementIds.includes(target)) registered = true;
-        } catch {
-          // Not the registration.
-        }
-      },
-    }) as { unsubscribe(): void };
-    try {
-      // What its promise answers is not the tab being ready, so the wait below is the one that counts.
-      Promise.resolve(call(use('tabSwitch'), 'goToElement', target)).catch(() => {});
-      const there = () => {
-        try {
-          return registered && onTab(target) && call(controller(), 'getPendingElementChangePromise') == null && controller().elementConnection?.getElementId?.() === target && idle() && (kind !== 'assembly' || viewCurrent());
-        } catch {
-          return false;
-        }
-      };
-      if (!(await until(there, 20_000))) throw fail('failed', 'Onshape did not open the tab in time, so nothing was changed.');
-    } finally {
-      subscription.unsubscribe();
-    }
-  }
-
   // Onshape's own undo or redo of one entry, the message its Ctrl+Z and Ctrl+Y send, so a step on
   // top is widened to the whole step just as theirs is. Answers the entries taken back or put back,
   // newest first, as the undo list shows them.
@@ -4435,12 +4393,11 @@ export function changesKit(world: PageWorld): void {
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'materialLibraries', 'featureFolders', 'configurationChanges', 'references', 'passThrough', 'variableStudios', 'tabSwitch', 'sketchShapes', 'sketchSlots', 'sketchText', 'splineFit'], assembly: [
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'materialLibraries', 'featureFolders', 'configurationChanges', 'references', 'passThrough', 'variableStudios', 'sketchShapes', 'sketchSlots', 'sketchText', 'splineFit'], assembly: [
       'assemblyFolders',
       'assemblyFeatures',
       'assemblySuppression',
       'featureVisibility',
-      'tabSwitch',
       'standardContent',
       'mateRelations',
       'replicates',
@@ -4538,16 +4495,14 @@ export function changesKit(world: PageWorld): void {
       run(args) {
         const { plan, elementId, by, workspaceId, tab, progress, more } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown; progress?: unknown; more?: unknown };
         if (tab !== undefined && typeof tab !== 'string') throw fail('invalid-args', `Give ${name} the name or id of ${where} as its tab, or no tab for the one on screen.`);
-        // The tab by its name or id. A step to another tab opens it for the step, and the tab on screen can be any.
-        let tabId: string | undefined;
+        // A step changes only the tab on screen. A tab given by its name or id must be that one: a
+        // step never shows another tab, and never lands in the one on screen in its place.
         if (typeof tab === 'string') {
           const tabs = (call(documentModel(), 'getElements') as Node[]).filter((t) => t.get('elementType') === (kind === 'partStudio' ? 0 : 1));
-          tabId = oneNamed(tab, tabs.map((t) => ({ id: String(t.get('elementId')), name: String(t.get('name')) })), [tabName[kind], `${tabName[kind]}s`], 'This document');
+          const tabId = oneNamed(tab, tabs.map((t) => ({ id: String(t.get('elementId')), name: String(t.get('name')) })), [tabName[kind], `${tabName[kind]}s`], 'This document');
+          if (tabId !== elementId) throw fail('wrong-place', `${name} changes only the tab on screen, and ${tab} is not on screen, so nothing was changed. Open it, then send the step.`);
         }
-        const given = tabId !== undefined;
-        const visiting = given && tabId !== elementId;
-        if (visiting) world.need(name, ['tabSwitch']);
-        else if (!given && placeNow() !== kind) {
+        if (placeNow() !== kind) {
           world.need(name, ['documentModel', 'activeElement']);
           throw fail('wrong-place', `${name} works only in ${where}, and the tab on screen is not one.`);
         }
@@ -4555,12 +4510,10 @@ export function changesKit(world: PageWorld): void {
         if (typeof elementId !== 'string') throw fail('wrong-place', `${name} works only in ${where}, and none was on screen when it was asked for.`);
         // And to the workspace open then: another workspace has its tabs by the same ids.
         if (typeof workspaceId !== 'string') throw fail('wrong-place', `${name} works only in an open workspace, and none was open when it was asked for.`);
-        const target = tabId ?? elementId;
         const run = queue.then(async () => {
           running = true;
           stopAsked = false;
           stepWorkspace = workspaceId;
-          let went = false;
           // How far the step has got goes to whoever asked, and a fault there never stops the step.
           const report = (done: number, of: number) => {
             try {
@@ -4570,27 +4523,8 @@ export function changesKit(world: PageWorld): void {
             }
           };
           try {
-            if (visiting) {
-              if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed before the step was sent, so nothing was changed.');
-              if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
-              // Leaving a tab would close a dialog open in it, and with it what the person was doing.
-              const shown = placeNow();
-              if (shown) refuseOpenEdit(shown, active());
-              went = true;
-              await open(target, kind);
-            }
-            return await runStep(kind, plan, target, typeof by === 'string' ? by : 'cadflow', report, typeof more === 'function' ? (more as StepMore) : undefined);
+            return await runStep(kind, plan, elementId, typeof by === 'string' ? by : 'cadflow', report, typeof more === 'function' ? (more as StepMore) : undefined);
           } finally {
-            // Back to the tab the person was on, unless they went to another meanwhile. The step's
-            // answer stands whatever happens on the way back.
-            const none = () => {
-              try {
-                return shownId() == null;
-              } catch {
-                return false;
-              }
-            };
-            if (went && (onTab(target) || none())) await open(elementId, null).catch(() => {});
             running = false;
             stopAsked = false;
             stepWorkspace = undefined;
