@@ -34,11 +34,6 @@ electronFuses:
   # Serving it from a protocol of cadflow's own would let this go off.
   grantFileProtocolExtraPrivileges: true
   resetAdHocDarwinSignature: true
-# The `cadflow` command line's launchers, in resources/bin. The Windows installer puts that folder on
-# the PATH (build/installer.nsh); macOS and Linux take a step the docs describe.
-extraResources:
-  - from: bin
-    to: bin
 publish:
   provider: github
   owner: UpRightUpDown
@@ -46,6 +41,11 @@ publish:
   releaseType: draft
 win:
   target: nsis
+  # The `cadflow` command line's launcher, in resources/bin, each system with only its own, so a shell
+  # on Windows such as Git Bash never finds the macOS and Linux one. The command "Put the cadflow
+  # command line on your PATH" (apps/desktop/src/main/command-line.ts) puts it on the person's PATH.
+  extraResources:
+    - { from: bin, to: bin, filter: [cadflow.cmd] }
   artifactName: ${productName}-${version}-setup.${ext}
 nsis:
   oneClick: true
@@ -54,7 +54,11 @@ mac:
   target: [dmg, zip]
   category: public.app-category.developer-tools
   identity: null
+  extraResources:
+    - { from: bin, to: bin, filter: [cadflow] }
 linux:
   executableName: cadflow
   target: AppImage
   category: Graphics
+  extraResources:
+    - { from: bin, to: bin, filter: [cadflow] }

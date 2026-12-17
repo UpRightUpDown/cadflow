@@ -30,6 +30,8 @@ export interface Browser {
   packages: Packages;
   tour: Tour;
   signBackIn: Pick<SignBackIn, 'saved' | 'forget'>;
+  /** Puts the `cadflow` command line on the person's PATH or takes it off, answering what it did. */
+  commandLine: { add: () => Promise<string>; remove: () => Promise<string> };
   programs: Programs;
   /** The changes outside programs asked for that wait for the person. */
   approvals: Approvals;
@@ -188,6 +190,15 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     available: () => browser.signBackIn.saved,
     run: () => browser.signBackIn.forget(),
   });
+
+  // They change the person's own system, so a program needs full access to run them.
+  const path = (change: () => Promise<string>) => async () => {
+    const said = await change();
+    browser.say(said);
+    return said;
+  };
+  add({ id: 'app.addToPath', title: 'Put the cadflow command line on your PATH', access: 'full', run: path(() => browser.commandLine.add()) });
+  add({ id: 'app.removeFromPath', title: 'Take the cadflow command line off your PATH', access: 'full', run: path(() => browser.commandLine.remove()) });
 
   add({ id: 'packages.resetPanels', title: 'Put panels back', available: () => browser.panels.moved(), run: () => browser.panels.reset() });
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });

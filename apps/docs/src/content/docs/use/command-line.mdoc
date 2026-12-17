@@ -11,34 +11,31 @@ The command line has your own access: it can do anything you can, and changes yo
 
 ## Put it on your PATH
 
+To put `cadflow` on your PATH, run **Put the cadflow command line on your PATH** from the palette. cadflow says where it put it. Open a new terminal, and `cadflow --help` works. To take it off again, run **Take the cadflow command line off your PATH**. Updates keep it working.
+
+On macOS both commands are also in the **cadflow** menu. You can give either a key in **Keys**, and an outside program with full access can run them too.
+
 {% tabs %}
 {% tabitem label="Windows" %}
-The installer puts `cadflow` on your PATH. Open a new terminal after installing, and `cadflow --help` works. Uninstalling cadflow takes it off again.
+The command adds the folder that holds `cadflow`, `resources\bin` in cadflow's install folder, to your account's `Path`. The rest of your PATH stays as it was.
 
-If your computer's policy blocks PowerShell scripts, the installer cannot change your PATH, and tells you so in a message with the folder to add: `resources\bin` inside cadflow's install folder, which is in `%LOCALAPPDATA%\Programs`. To add it yourself, open **Edit environment variables for your account** from the Start menu and add that folder to your `Path`. Uninstalling cannot take it off again on such a computer. The entry left behind names a folder that no longer exists, which does no harm, and you can delete it the same way.
+A terminal you open from then on finds `cadflow`. In Git Bash, type `cadflow.cmd`. A program that was already running, such as File Explorer, passes on the PATH it started with, so a terminal it opens may not. If a new terminal does not find `cadflow`, sign out of Windows and back in.
+
+Uninstalling cadflow leaves the entry on your PATH. It names a folder that no longer exists, which does no harm. To remove it, run **Take the cadflow command line off your PATH** before you uninstall, or delete it later in **Edit environment variables for your account** from the Start menu.
 {% /tabitem %}
 {% tabitem label="macOS" %}
-Add the folder that holds it to your PATH, in `~/.zshrc`:
+The command puts a link to `cadflow` in `/usr/local/bin` when it can write there, and otherwise in `~/.local/bin`, which it makes if needed. A terminal looks in `/usr/local/bin` already. If cadflow used `~/.local/bin`, it says so: add that folder to your PATH in `~/.zshrc`:
 
 ```sh
-export PATH="/Applications/cadflow.app/Contents/Resources/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
+The link names cadflow where it is, so run the command once cadflow is in your Applications folder. Started from the disk image or your Downloads folder, macOS runs a temporary copy of cadflow, and the command asks you to move cadflow first.
 {% /tabitem %}
 {% tabitem label="Linux" %}
-An AppImage keeps its files inside itself, so unpack it once and use the unpacked copy:
+The AppImage puts no `cadflow` command on your PATH. An AppImage has its files only while it runs, so a terminal could not start its command line once cadflow quits, and the command says so and changes nothing.
 
-```sh
-./cadflow-*.AppImage --appimage-extract
-mv squashfs-root ~/.local/share/cadflow
-echo 'export PATH="$HOME/.local/share/cadflow/resources/bin:$PATH"' >> ~/.bashrc
-```
-
-From then on, start cadflow from `~/.local/share/cadflow/cadflow`, so the app and its command line are the same version.
-
-{% aside type="note" %}
-The unpacked copy does not update itself. Unpack each new version the same way.
-{% /aside %}
+On Linux, run the command line from a clone of [cadflow's repository](https://github.com/UpRightUpDown/cadflow) instead. It needs the Node.js version the repository's `package.json` names. Run `npm install` once in the clone, then `npx cadflow` there talks to the cadflow you started from the AppImage. Start cadflow from the AppImage first: `cadflow launch` from a clone starts the clone's own build, which needs `npm run build`. Programs can also drive it through outside control's socket or MCP, as [Outside programs](/use/outside-programs/) says.
 {% /tabitem %}
 {% /tabs %}
 

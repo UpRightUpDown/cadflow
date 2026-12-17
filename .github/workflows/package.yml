@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - apps/desktop/electron-builder.yml
+      - apps/desktop/bin/**
       - apps/desktop/package.json
       # electron-builder, its overrides and the versions they resolve to.
       - package.json

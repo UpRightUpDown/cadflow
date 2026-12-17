@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
@@ -28,6 +29,7 @@ import { menuTemplate, withoutWindow } from './app-menu.ts';
 import { registerBrowserCommands, sayFailures } from './browser-commands.ts';
 import { keepAwake } from './awake.ts';
 import { browserSettings } from './browser-settings.ts';
+import { commandLine } from './command-line.ts';
 import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
 import { KeyInput } from './keys.ts';
@@ -469,6 +471,14 @@ const browser = {
   documentOf: (page: number) => packages.pages.documentOf(page),
   tour,
   signBackIn,
+  commandLine: commandLine({
+    launcher: app.isPackaged ? join(process.resourcesPath, 'bin', process.platform === 'win32' ? 'cadflow.cmd' : 'cadflow') : null,
+    platform: process.platform,
+    appImage: process.env.APPIMAGE !== undefined,
+    folders: ['/usr/local/bin', join(homedir(), '.local', 'bin')],
+    path: process.env.PATH ?? '',
+    key: 'Environment',
+  }),
   panels: {
     moved: () => panelPlaces.list().length > 0,
     reset: () => {

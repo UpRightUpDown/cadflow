@@ -26,6 +26,8 @@ const layout: { label: string; role?: MenuItemConstructorOptions['role']; entrie
       'outside.allowHere',
       separator,
       'app.forgetOnshapeLogin',
+      'app.addToPath',
+      'app.removeFromPath',
       separator,
       { role: 'services' },
       separator,
