@@ -2439,7 +2439,7 @@ describe("a package running another package's command", () => {
   });
 
   it('refuses a caller that started again, as a package it needs reloaded, or was turned off and on, while the command waited on its chain', async () => {
-    for (const restart of [(p: Packages) => p.reload('acme.other'), (p: Packages) => (p.turnOff('scout'), p.turnOn('scout'))]) {
+    for (const [restart, caught] of [[(p: Packages) => p.reload('acme.other'), []], [(p: Packages) => (p.turnOff('scout'), p.turnOn('scout')), 'none short']] as const) {
       const { ask, tabs, packages } = running();
       packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
       const asked = ask(1, 'shop.short', { under: 2 });
@@ -2448,8 +2448,9 @@ describe("a package running another package's command", () => {
       packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: chain.event });
       expect(await vi.waitUntil(() => tabs[0]!.last('proceeded'))).toMatchObject({ chain: chain.chain, error: { code: 'revoked' } });
       expect(tabs[0]!.sent.filter((m) => m.type === 'run')).toEqual([]);
-      // A handler that catches the refusal and answers does not turn it into the command's result.
-      packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: [] });
+      // A handler that catches the refusal and answers does not turn it into the command's result,
+      // nor, when its answer does not fit, into that answer's failure.
+      packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: caught as never });
       expect(await asked).toMatchObject({ error: { code: 'revoked' } });
     }
   });
