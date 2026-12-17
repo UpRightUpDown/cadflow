@@ -1551,9 +1551,8 @@ export interface EventMap extends PackageEvents {
    * new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. A dialog with no
    * rows is not told. To add a row of your own to it, use `screen.dialogRow`, which cadflow places
    * and checks. cadflow checks each dialog that opens and tells it only once it is as cadflow
-   * expects. If one never is, or stops being so, the
-   * event stops coming and the person is told once that part of cadflow is off; Onshape's dialog
-   * stays open and works as before.
+   * expects. If one never is, or stops being so, the event stops coming and the person is told
+   * once that part of cadflow is off; Onshape's dialog stays open and works as before.
    */
   'dialog.opened': OpenDialog;
 }
