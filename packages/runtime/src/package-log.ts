@@ -1,12 +1,12 @@
 import type { z } from 'zod';
 import type { PackageLogEntry, packagesLog } from '@cadflow/contracts/package-dev';
+import { waitForMore } from './operations.ts';
 
 type ReadArgs = Omit<z.output<typeof packagesLog.args>, 'id'>;
 
 // Entries kept per package, in memory: a pointer handler can run every frame, so this is a window,
 // not a history. Failures also go to cadflow's log, which keeps them.
 const keptPerPackage = 500;
-const longestWait = 25_000;
 // A value longer than this as JSON is kept as the start of its text.
 const longestValue = 4000;
 
@@ -37,18 +37,7 @@ export class PackageLog {
   async read(pkg: string, args: ReadArgs): Promise<{ entries: PackageLogEntry[]; next: number }> {
     const answer = this.#match(pkg, args);
     if (answer.entries.length > 0 || !args.wait) return answer;
-    await new Promise<void>((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        this.#waiters.delete(check);
-        resolve();
-      };
-      const check = () => {
-        if (this.#match(pkg, args).entries.length > 0) done();
-      };
-      const timer = setTimeout(done, longestWait);
-      this.#waiters.add(check);
-    });
+    await waitForMore(this.#waiters, () => this.#match(pkg, args).entries.length > 0);
     return this.#match(pkg, args);
   }
 

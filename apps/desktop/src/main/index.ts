@@ -17,7 +17,7 @@ import { forkHost } from '@cadflow/runtime/host-process';
 import { watchFiles, writeWhole } from '@cadflow/runtime/jsonc-file';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Log } from '@cadflow/runtime/log';
-import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { afterAnswer, OperationError, Operations } from '@cadflow/runtime/operations';
 import { OutsideEvents } from '@cadflow/runtime/outside-events';
 import { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { Packages } from '@cadflow/runtime/packages';
@@ -454,7 +454,8 @@ function openWindow(): ShellWindow {
 const browser = {
   shell: () => shell ?? openWindow(),
   log,
-  quit: () => app.quit(),
+  // An outside program that asked hears its answer before cadflow starts closing.
+  quit: () => afterAnswer(() => app.quit()),
   commands,
   settings,
   keymap,
@@ -647,7 +648,7 @@ app.on('will-quit', (event) => {
   packageWatcher?.close();
   packages.closeWatchers();
   packages.hosts.stopAll();
-  // A program waiting for the next event is answered now, so closing does not wait on it.
+  // A program waiting for the next event is answered now, before outside control closes.
   outsideEvents.close();
   void Promise.allSettled([control?.close(), session.defaultSession.cookies.flushStore()]).then(async () => {
     await log.close();

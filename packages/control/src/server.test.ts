@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import { controlFile } from '@cadflow/contracts/control';
 import { defineOperation } from '@cadflow/contracts/operation';
-import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { afterAnswer, OperationError, Operations, waitForMore } from '@cadflow/runtime/operations';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { Programs } from './programs.ts';
 import { startControlServer, type ControlServer } from './server.ts';
@@ -169,26 +169,89 @@ describe('the control server', () => {
     expect(controlFile.parse(JSON.parse(readFileSync(join(userFolder, 'control.json'), 'utf8')))).toEqual(file);
   });
 
-  it('answers a call still running before it closes, as app.quit does', async () => {
+  it('closes at once, and a call still running ends with the connection', async () => {
     const { server, userFolder, operations } = await start();
-    let finish: ((answer: { text: string }) => void) | undefined;
-    const reply = new Promise<{ text: string }>((done) => (finish = done));
     const started = new Promise<void>((resolve) => {
-      operations.handle(slow, () => (resolve(), reply));
+      operations.handle(slow, () => (resolve(), new Promise<never>(() => {})));
+    });
+    const client = await ControlClient.connect(userFolder);
+    const answer = client.call(slow, { text: 'never' });
+    await started;
+    await server.close();
+    await expect(answer).rejects.toMatchObject({ code: 'closed' });
+  });
+
+  it('answers a read woken as it closes, as a follower gets the last log line', async () => {
+    const { server, userFolder, operations } = await start();
+    const waiters = new Set<() => void>();
+    let last = '';
+    operations.handle(slow, async () => {
+      await waitForMore(waiters, () => last !== '');
+      return { text: last };
+    });
+    const client = await ControlClient.connect(userFolder);
+    const answer = client.call(slow, { text: 'follow' });
+    await vi.waitFor(() => expect(waiters.size).toBe(1));
+    // As cadflow's closing writes its last line, then closes outside control in the same turn.
+    last = 'cadflow is closing.';
+    for (const wake of waiters) wake();
+    const closing = server.close();
+    expect(await answer).toEqual({ text: 'cadflow is closing.' });
+    await closing;
+  });
+
+  it('closes even when a woken read is batched over MCP with a call that never answers', async () => {
+    const { server, file, operations } = await start();
+    const waiters = new Set<() => void>();
+    let last = '';
+    operations.handle(slow, async () => {
+      await waitForMore(waiters, () => last !== '');
+      return { text: last };
+    });
+    operations.handle({ ...slow, name: 'test.hang' }, () => new Promise<never>(() => {}));
+    const call = (id: number, name: string) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: { text: 'x' } } });
+    const batch = fetch(`http://127.0.0.1:${file.port}/mcp`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${file.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify([call(1, 'test.slow'), call(2, 'test.hang')]),
+    }).catch(() => 'cut');
+    await vi.waitFor(() => expect(waiters.size).toBe(1));
+    last = 'cadflow is closing.';
+    for (const wake of waiters) wake();
+    await server.close();
+    expect(await batch).toBe('cut');
+  });
+
+  it('starts closing for a call, as app.quit does, only once its answer has gone out', async () => {
+    const { server, userFolder, operations } = await start();
+    let closeStarted = false;
+    let finish = () => {};
+    const handled = new Promise<void>((resolve) => {
+      operations.handle(slow, async ({ text }) => {
+        afterAnswer(() => {
+          closeStarted = true;
+          void server.close();
+        });
+        resolve();
+        await new Promise<void>((done) => (finish = done));
+        return { text };
+      });
     });
     const client = await ControlClient.connect(userFolder);
     const answer = client.call(slow, { text: 'bye' });
-    await started;
-    const closing = server.close();
-    finish?.({ text: 'bye' });
+    await handled;
+    expect(closeStarted).toBe(false);
+    finish();
     expect(await answer).toEqual({ text: 'bye' });
-    await closing;
+    await client.closed;
+    expect(closeStarted).toBe(true);
+    expect(existsSync(join(userFolder, 'control.json'))).toBe(false);
   });
 
   it('answers a call that starts closing it, over JSON-RPC and MCP', async () => {
     const closing = async () => {
       const started = await start();
-      started.operations.handle(slow, ({ text }) => (void started.server.close(), { text }));
+      started.operations.handle(slow, ({ text }) => (afterAnswer(() => void started.server.close()), { text }));
       return started;
     };
     const { userFolder } = await closing();
