@@ -643,7 +643,7 @@ export class Packages {
       if (isCallError(answer.error.code)) throw new OperationError(answer.error.code, answer.error.message);
       return { error: answer.error };
     }
-    return this.#callInTab(id, args);
+    return this.#callInTab(id, args, owner.id);
   }
 
   /** The packages that run and that the person lets outside programs call and hear. */
@@ -656,15 +656,10 @@ export class Packages {
     return this.outsideIds().flatMap((id) => (this.#find(id)?.entry.manifest?.events ?? []).map((e) => e.id));
   }
 
-  async #callInTab(id: string, args: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
-    // A tab just opened may not have loaded cadflow's code yet, and the call waits for it. It is
-    // for that tab, so it does not go to another one switched to meanwhile.
-    const tab = this.pages.activeId();
-    const loading = this.pages.loaded(tab);
-    if (loading) {
-      await loading;
-      if (this.pages.activeId() !== tab) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-    }
+  async #callInTab(id: string, args: Record<string, unknown>, pkg: string | null = null): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+    // A tab just opened may not have loaded cadflow's code yet, nor started the package.
+    const starting = this.pages.ready(pkg);
+    if (starting) await starting;
     if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
     try {
       const value = await this.pages.callFunction(id, args as never);
@@ -773,6 +768,7 @@ ${code}
       throw new OperationError('invalid-args', `${(error as Error).message}${line > 1 ? ` (line ${line - 1} of the code)` : ''}`);
     }
     if (!this.#active.has(id)) throw new OperationError('package-off', `${name} is not running: ${this.#on.includes(id) ? 'it is waiting or cannot be used' : 'it is off'}.`);
+    await this.pages.ready(id, false, page);
     return this.pages.evaluate(page, id, code);
   }
 
@@ -1158,6 +1154,14 @@ ${code}
     return this.pages.target(this.#pageOf(tab));
   }
 
+  // A command in a tab waits for its package to start there and for Onshape to open the document,
+  // which says the place it can run in. A command answers only the errors commands.run lists.
+  #commandReady(pkg: string, page: number | undefined): Promise<void> | null {
+    return this.pages.ready(pkg, true, page)?.catch((error: unknown) => {
+      throw error instanceof OperationError && error.code !== 'failed' ? new OperationError('not-available', error.message) : error;
+    }) ?? null;
+  }
+
   #addCommands(p: Installed): void {
     const m = p.entry.manifest!;
     const removes: (() => void)[] = [];
@@ -1175,6 +1179,7 @@ ${code}
               : {
                   inTab: true,
                   available: ({ tab }: Asked) => this.pages.canRun(p.id, c.places, this.#pageOf(tab)),
+                  ready: ({ tab }: Asked) => this.#commandReady(p.id, this.#pageOf(tab)),
                   capture: (asked: Asked) => this.#aim(asked),
                   run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
                 }),
@@ -1191,6 +1196,7 @@ ${code}
             ...(c.keys ? { keys: c.keys } : {}),
             inTab: true,
             available: ({ tab }: Asked) => this.pages.canRun(p.id, ['onshape'], this.#pageOf(tab)) && this.pages.panelOpen(p.id, c.panel, this.#pageOf(tab)) === c.open,
+            ready: ({ tab }: Asked) => this.#commandReady(p.id, this.#pageOf(tab)),
             capture: (asked: Asked) => this.#aim(asked),
             run: (args: JsonObject, at: unknown) => this.pages.run(p.id, c.id, args, at as PageTarget | null),
           }),

@@ -51,7 +51,7 @@ export const packagesLog = defineOperation({
 export const packagesEval = defineOperation({
   name: 'packages.eval',
   description:
-    "Run code in a tab as the package's page code, and answer what it returns. The code is the body of an async function: it reaches the package's `cadflow`, can await, and answers with `return`, such as `return await cadflow.partStudio.features()`. The answer must turn into JSON. Without a tab, the tab on screen.",
+    "Run code in a tab as the package's page code, and answer what it returns. The code is the body of an async function: it reaches the package's `cadflow`, can await, and answers with `return`, such as `return await cadflow.partStudio.features()`. The answer must turn into JSON. Without a tab, the tab on screen. The code runs once the package has started in the tab.",
   access: 'full',
   args: z.object({
     id: z.string().describe('The package the code runs as'),
@@ -65,7 +65,7 @@ export const packagesEval = defineOperation({
   errors: {
     ...packageNotFound,
     ...tabNotFound,
-    'package-off': 'The package is off, or has not started in the tab.',
+    'package-off': 'The package is off, or did not start in the tab.',
     'not-available': 'No tab is open, or the tab has no page yet or is not an Onshape document.',
     'invalid-args': 'The code does not parse. The message says where.',
     failed: 'Its answer could not be turned into JSON, the package stopped first, or it did not finish within 60 seconds.',
