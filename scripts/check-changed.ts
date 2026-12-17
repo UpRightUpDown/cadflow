@@ -23,7 +23,7 @@ ok = npm('run', 'check:budget') && ok;
 ok = npm('run', 'check:prose') && ok;
 // The site takes a build, so it is checked only when something it is made from changed: its own
 // files, the sources of its package reference, the design tokens or the icon.
-const siteSources = ['apps/docs/', 'packages/api/cadflow.d.ts', 'packages/contracts/src/', 'scripts/docs.ts', 'scripts/api-', 'packages/ui/src/tokens.css', 'build/icon.png', 'scripts/check-site.ts'];
+const siteSources = ['apps/docs/', 'packages/api/', 'packages/contracts/src/', 'scripts/docs.ts', 'scripts/api-', 'packages/ui/src/tokens.css', 'build/icon.png', 'scripts/check-site.ts'];
 if (changed.some((file) => siteSources.some((source) => file.startsWith(source)))) ok = npm('run', 'check:site') && ok;
 ok = npm('run', 'check:unused') && ok;
 

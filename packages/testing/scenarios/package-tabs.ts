@@ -1,18 +1,20 @@
 // A package's own tab, with no Onshape sign-in. Acme parts opens its parts browser by its show
 // command, which the palette offers: a page from its folder, in a tab beside the others, that reads the
-// parts list through its host function and its folder setting. The page's network request and the
-// script written inside it are refused. Running the command again brings the same tab back on
-// screen. Moved to a window of its own, it leaves the strip, comes back in its window after a
-// restart, goes back to the strip, and its close command closes it. Moved to a window again and
+// parts list through its host function and its folder setting. The page's network request, the
+// script written inside it and settings.get, which a tab replaces with settings.read, are refused.
+// With the folder setting changed, the reloaded tab reads the new folder. Running the command again
+// brings the same tab back on screen. Moved to a window of its own, it leaves the strip, comes back
+// in its window after a restart, goes back to the strip, and its close command closes it. Moved to a window again and
 // started with the package off, it does not come back; turned on, its command opens it in its
-// window; turning the package off closes it, in its window or in the strip.
+// window; turning the package off closes it, in its window or in the strip, and so does the
+// package breaking or its folder going.
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
-import { commandsRun, shellShow } from '@cadflow/contracts/shell';
+import { commandsRun, settingsSet, shellShow } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
 import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
@@ -21,6 +23,8 @@ import { poll } from '../src/poll.ts';
 
 const parts = mkdtempSync(join(tmpdir(), 'cadflow-parts-'));
 writeFileSync(join(parts, 'parts.csv'), 'bolt,4\nnut,8\nwasher,2\n');
+const otherParts = mkdtempSync(join(tmpdir(), 'cadflow-other-parts-'));
+writeFileSync(join(otherParts, 'parts.csv'), 'gear,1\nshaft,3\n');
 const address = 'cadflow-package://acme.parts/tabs/browser.html';
 // Tabs come back at start, as they do for a person, so the restart below can show it.
 const settings = `${JSON.stringify({ 'tabs.restore': true, 'tabs.home': 'https://example.com/', 'acme.parts.folder': parts })}\n`;
@@ -46,9 +50,15 @@ try {
   const mark = await logMark(client);
   await client.call(commandsRun, { id: 'acme.parts.browser.show' });
   saw(`${await logLine(client, 'acme.parts browser: showed', mark)}`);
+  const read = await logLine(client, 'acme.parts browser: read the folder setting', mark);
+  assert.match(read, new RegExp(`${basename(parts)}$`));
+  saw(`${read}`);
   const network = await logLine(client, 'acme.parts browser: the network', mark);
   assert.match(network, /refused/);
   saw(`${network}`);
+  const get = await logLine(client, 'acme.parts browser: settings.get', mark);
+  assert.match(get, /refused with not-available: .*cadflow\.settings\.read/);
+  saw(`${get}`);
   const inline = await logLine(client, 'acme.parts browser: the inline script', mark);
   assert.match(inline, /did not run/);
   saw(`${inline}`);
@@ -59,6 +69,21 @@ try {
   assert.equal(browser.active, true);
   await first.screenshot('parts-browser');
   saw(`the tab "${browser.title}" opened at ${browser.url}`);
+
+  // The folder setting changed, the reloaded tab reads the new folder.
+  await client.call(settingsSet, { id: 'acme.parts.folder', value: otherParts });
+  const changed = await logMark(client);
+  await client.call(commandsRun, { id: 'page.reload' });
+  const reread = await logLine(client, 'acme.parts browser: read the folder setting', changed);
+  assert.match(reread, new RegExp(`${basename(otherParts)}$`));
+  saw(`${reread}`);
+  const relisted = await logLine(client, 'acme.parts browser: showed', changed);
+  assert.match(relisted, /showed 2 parts$/);
+  saw(`${relisted}`);
+  await first.screenshot('parts-browser-other-folder');
+  await client.call(settingsSet, { id: 'acme.parts.folder', value: parts });
+  await client.call(commandsRun, { id: 'page.reload' });
+  await titled(client, 'Parts browser (3 parts)');
 
   // Run again from another tab, it brings the same tab back rather than open a second.
   await client.call(tabsSwitch, { id: page.id });
@@ -138,6 +163,27 @@ try {
   assert.deepEqual((await tabs(client)).map((tab) => tab.id), others);
   await third.windowShot('package-off');
   saw('in the strip, its tab closed with the package and the other tabs stayed');
+
+  // A package that breaks stops, and so does one whose folder goes: each takes its tab with it.
+  const folder = join(third.userFolder, 'packages', 'acme.parts');
+  const manifest = join(folder, 'manifest.json');
+  const working = readFileSync(manifest, 'utf8');
+  const shown = () => poll('the parts browser to open', () => client.call(commandsRun, { id: 'acme.parts.browser.show' }), 20_000);
+  const closed = (why: string) => poll(`the parts browser to close as ${why}`, async () => (await browserTabs(client)).length === 0, 20_000);
+  await client.call(packagesTurnOn, { id: 'acme.parts' });
+  await shown();
+  assert.equal((await browserTabs(client)).length, 1);
+  writeFileSync(manifest, '{ "id": "acme.parts" }');
+  await closed('its manifest breaks');
+  await third.windowShot('package-broken');
+  saw('its manifest broken, the package stopped and its tab closed');
+  writeFileSync(manifest, working);
+  await shown();
+  assert.equal((await browserTabs(client)).length, 1);
+  rmSync(folder, { recursive: true, maxRetries: 5, retryDelay: 50 });
+  await closed('its folder goes');
+  await third.windowShot('package-removed');
+  saw('its folder removed, the package stopped and its tab closed');
 } finally {
   await third.quit();
 }

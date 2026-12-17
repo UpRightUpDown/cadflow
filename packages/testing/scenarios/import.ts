@@ -5,10 +5,9 @@
 // Studio when asked. An outside program imports one file through functions.call.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { elementAddress, elementIdOf } from '@cadflow/toolkit/onshape-address';
 import { saw } from '../src/evidence.ts';
-import { parseAddress } from '../src/scratch-branch.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -23,15 +22,9 @@ type Failed = { code: string; message: string };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
 const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const importing = async (file: { name: string; data: string }, options: Record<string, unknown> = {}) => (await evaluate(`return await cadflow.document.import(${JSON.stringify(file)}, ${JSON.stringify(options)});`)) as Imported & Failed;
-const tabAddress = (elementId: string) => document.replace(/\/e\/[0-9a-f]{24}/, `/e/${elementId}`);
+const tabAddress = (elementId: string) => elementAddress(document, elementId)!;
 const named = (tabs: Tab[]) => tabs.map((t) => `${t.name} (${t.type})`).join(', ');
-// Opens a tab of the document and answers once the package runs in it and the toolkit is ready.
-const open = async (url: string) => {
-  const mark = await logMark(client);
-  await client.call(tabsOpen, { url });
-  await logLine(client, 'acme.views: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
-};
+const open = (url: string) => client.call(tabsOpen, { url });
 const volume = async (parts?: string[]) => ((await evaluate(`return await cadflow.partStudio.massProperties(${JSON.stringify(parts)});`)) as { volume: number }).volume;
 
 // A binary STL of a cube with sides of one unit: an 80-byte header, the triangle count, 50 bytes each.
@@ -94,7 +87,7 @@ try {
   // An Assembly comes back as an Assembly, or combined into one Part Studio when asked. It has two
   // instances: Onshape makes the file of a one-instance assembly into a Part Studio alone.
   await open(assembly);
-  const from = parseAddress(document).element;
+  const from = elementIdOf(document)!;
   await evaluate(`return await cadflow.assembly.change([{ insert: { from: '${from}', part: '${part.id}' } }, { insert: { from: '${from}', part: '${part.id}', at: [100, 0, 0] } }]);`);
   const whole = (await evaluate("return await cadflow.assembly.export({ format: 'step' });")) as { name: string; data: string };
   const kept = await importing({ name: 'Import assembly.step', data: whole.data });

@@ -6,14 +6,15 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { documentId, startSignedIn } from './onshape-session.ts';
+import { documentIdOf } from '@cadflow/toolkit/onshape-address';
+import { startSignedIn } from './onshape-session.ts';
 
 const { values } = parseArgs({ options: { 'user-folder': { type: 'string' }, url: { type: 'string' } } });
 if (!values['user-folder'] || !values.url) {
   console.error('Say which empty folder to run on with --user-folder <folder>, and which Onshape document to open with --url <address>.');
   process.exit(2);
 }
-if (!documentId(values.url)) {
+if (!documentIdOf(values.url)) {
   console.error(`${values.url} is not an Onshape document. Give --url the address of one, as https://cad.onshape.com/documents/… is.`);
   process.exit(2);
 }

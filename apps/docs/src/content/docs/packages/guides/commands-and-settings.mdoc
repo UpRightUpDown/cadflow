@@ -61,9 +61,13 @@ cadflow.commands.handle('acme.count', async () => {
 });
 ```
 
-A command runs in the [active tab](/glossary/), even when several panes are visible, or in the tab an outside program named, which may be out of sight. If the current space is empty, no document is in the tab, the document has not opened yet, or your package has not started in it, the command does not run and outside control gets `not-available`. If the tab is not one of the command's places, it gets `wrong-place`, and while your package is off, `package-off`.
+A command runs in the [active tab](/glossary/), even when several panes are visible, or in the tab an outside program named, which may be out of sight. If the current space is empty or no document is in the tab, the command does not run and outside control gets `not-available`; a named tab that is not open gets `tab-not-found`. While the document is still opening or your package is still starting, a key or the palette says the command cannot run yet, and an outside program's call waits. That call gets `not-available` if your package fails to start, or if it named no tab and another tab comes on screen first. If the tab is not one of the command's places, it gets `wrong-place`, and while your package is off, `package-off`.
 
-A command in page code has 60 seconds to answer. If the handler has not returned by then, the command fails with `failed`, and the message says it did not finish within 60 seconds. cadflow does not stop the handler, and drops what it returns later. Time spent waiting on the person does not count. That is while your package holds the keyboard and pointer, as `screen.pick`, `screen.ask` and `screen.takeInput` do, while your host shows a `files.pick` dialog, and while the person decides on an outside program's change. A handler that waits that long on anything else still fails.
+A command in page code has no time limit. It runs until its handler returns or throws, or until one of these ends it:
+
+- The person runs **Stop what is running**. When no change of the model or task of a host can be stopped, it ends the newest command or function that has run for more than a moment in the tab on screen, which fails with `canceled`. To end one in another tab, the person brings that tab on screen first. cadflow does not stop the handler, and drops what it returns later.
+- Its tab closes, loads again or stops working. The command fails with `failed`.
+- Your package stops, as when the person turns it off. The command fails with `package-off`.
 
 ## Declare its arguments and answer
 
@@ -84,7 +88,7 @@ A command can say what it takes and what it answers, with the same types as a fu
 }
 ```
 
-cadflow fills in the defaults and checks the arguments before your handler runs, and checks the answer before the caller gets it, so your handler never sees arguments the manifest does not allow. The caller gets `missing-args` for a required field with no default that it left out, `invalid-args` for one that does not fit, and `invalid-result` when your handler, or a package wrapping the command, answers something `result` does not allow. Each error names the fields in `fields`. A command without `args` or `result` takes any object and answers any JSON, unchecked.
+cadflow fills in the defaults and checks the arguments before your handler runs, and checks the answer before the caller gets it, so your handler never sees arguments the manifest does not allow. The caller gets `missing-args` for a required field with no default that it left out, `invalid-args` for one that does not fit, and `invalid-result` when your handler, or a package wrapping the command, answers something `result` does not allow. Each error's message names the fields, and outside control and the shell also get them in `fields`. A command without `args` or `result` takes any object and answers any JSON, unchecked.
 
 The palette asks for the arguments with a form made from `args`: the simplest box for each field's type, its `description` under it, and its default as the box's hint. It shows what the command answers. The menu does not offer a command with a required field that has no default, and a key runs one only with a preset that gives that field: cadflow refuses a manifest that suggests keys for such a command, and a binding whose preset leaves the field out. `commands.describe` tells an outside program, or another package's developer, what a command takes and answers, its defaults and why it cannot run now, even while your package is off.
 
@@ -112,7 +116,7 @@ Give settings that belong together the same `section`, and they sit under that h
 
 ## Read a setting
 
-Read a setting with `cadflow.settings.get`. It answers the person's value, or the manifest's default. Your package sees only its own settings, and never reads or writes the settings files itself.
+Read a setting with `cadflow.settings.get`. It answers the person's value, or the manifest's default. In your package's own tab, `await cadflow.settings.read` instead. Your package sees only its own settings, and never reads or writes the settings files itself.
 
 ```ts
 cadflow.commands.handle('acme.count', async () => {
@@ -158,4 +162,4 @@ Read it each time you use it, rather than keeping a copy: no event follows a cha
 
 ## When the package stops
 
-When the person turns the package off, its commands, bindings and settings go at once, and every tab its code ran in loads again to stop that code. When the package's files change, as after a rebuild, its code stops and starts again in each tab, and the document stays open. cadflow ends the timers, animation frames, event listeners and mutation observers your page code started when it stops, so you need not clean them up.
+When the person turns the package off, its commands, bindings and settings go at once, and its code stops in each tab. When the package's files change, as after a rebuild, its code stops and starts again in each tab. Either way the document stays open. cadflow ends the timers, animation frames, event listeners and mutation observers your page code started when it stops, so you need not clean them up. Anything else it started, such as a WebSocket or a `ResizeObserver`, and elements it added to Onshape's page itself, stay until the tab loads again.

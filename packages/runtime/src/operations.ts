@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { z } from 'zod';
 import { allows, type Access, type OperationDefinition } from '@cadflow/contracts/operation';
 import type { FieldProblem } from '@cadflow/contracts/value-type';
@@ -26,6 +27,54 @@ export class OperationError extends Error {
 export function failureOf(error: unknown, what: string): { code: string; message: string } {
   return error instanceof OperationError ? { code: error.code, message: error.message } : { code: 'failed', message: `${what} failed inside cadflow.` };
 }
+
+// When the answer of the outside call that is running has gone out, followed through the main
+// process's own asynchronous code as the programs it runs for are.
+const answers = new AsyncLocalStorage<Promise<unknown>>();
+
+/** Runs a call whose answer has gone out once `sent` settles. What it starts with afterAnswer waits for that. */
+export const answering = <T>(sent: Promise<unknown>, work: () => T): T => answers.run(sent, work);
+
+/**
+ * Runs work that closes the connection a call came by, such as quitting cadflow, once the call's
+ * answer has gone out, so its caller hears it first. With no outside call running, it runs now.
+ */
+export function afterAnswer(work: () => void): void {
+  const sent = answers.getStore();
+  if (sent) void sent.then(work, work);
+  else work();
+}
+
+// The answers of reads that have stopped waiting and are on their way out.
+const coming = new Set<Promise<unknown>>();
+
+/**
+ * For a read asked to wait: settles once `ready` holds when one of `waiters` is called, or after
+ * 25 seconds. From then its call's answer is on its way, and answersComing waits for it.
+ */
+export function waitForMore(waiters: Set<() => void>, ready: () => boolean): Promise<void> {
+  const sent = answers.getStore();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      waiters.delete(check);
+      if (sent) {
+        coming.add(sent);
+        const gone = () => coming.delete(sent);
+        void sent.then(gone, gone);
+      }
+      resolve();
+    };
+    const check = () => {
+      if (ready()) done();
+    };
+    const timer = setTimeout(done, 25_000);
+    waiters.add(check);
+  });
+}
+
+/** Settles once every read that has stopped waiting has its answer out. Each settles as its answer is written. */
+export const answersComing = (): Promise<unknown> => Promise.allSettled(coming);
 
 interface Caller {
   access: Access;

@@ -32,7 +32,7 @@ Run `npx cadflow screenshot --out <file>.png`, then open the file with your imag
 
 ## Hover, keys and focus
 
-Outside control sends no pointer or keys. To check them, write a scenario (below): start the app with `launchApp()`, get the page with `findPage` from `packages/testing/src/devtools.ts`, and send real input with `move`, `press`, `drag`, `key` and `typeText` from `packages/testing/src/input.ts`. A target is a point or a selector, found inside closed shadow roots too. The window stays off screen, as every launch's does.
+Outside control sends no pointer or keys. To check them, write a scenario (below): start the app with `launchApp()`, get the page with `findPage` from `packages/testing/src/devtools.ts`, and send real input with `move`, `press`, `drag`, `key` and `typeText` from `packages/testing/src/input.ts`. A target is a point or a selector, found inside closed shadow roots too. The window stays off screen, as every launch's does. Every scenario runs from source: an installed cadflow (`CADFLOW_APP`) never opens DevTools.
 
 ## Close it
 
@@ -40,7 +40,7 @@ Run `npx cadflow quit`. It closes the app by its window, the way a person would.
 
 ## Scenarios
 
-To keep a check, write a scenario in `packages/testing/scenarios/` with `launchApp()`, or `launchOnshape()` for one in Onshape, from `packages/testing/src/launcher.ts`, and run it with `npm run scenario -- <name>`. A scenario waits on answers and events, with `poll` from `packages/testing/src/poll.ts` or `logLine` from `packages/testing/src/logs.ts`, never on sleeps. What a test needs the app itself to do differently, such as answer a file dialog, goes in `launchApp({ test })`, which reaches the app in its one test-run variable, `CADFLOW_TEST_RUN`; `launchApp({ theme })` pictures the shell light or dark.
+To keep a check, write a scenario in `packages/testing/scenarios/` with `launchApp()`, or `launchOnshape()` for one in Onshape, from `packages/testing/src/launcher.ts`, and run it with `npm run scenario -- <name>`. A scenario waits on answers and events, with `poll` from `packages/testing/src/poll.ts` or `logLine` from `packages/testing/src/logs.ts`, never on sleeps. What a test needs the app itself to do differently, such as work against a stand-in for GitHub, goes in `launchApp({ test })`, which reaches the app in its one test-run variable, `CADFLOW_TEST_RUN`; `launchApp({ theme })` pictures the shell light or dark.
 
 Print what proves the scenario's point with `saw('<what it saw>')` from `packages/testing/src/evidence.ts`. Wrap a step that moves in `app.record('<name>', () => ...)` to get a GIF of it.
 

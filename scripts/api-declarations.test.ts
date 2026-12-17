@@ -1,4 +1,4 @@
-import { createContext, runInContext } from 'node:vm';
+import { runInContext } from 'node:vm';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { Cadflow, FunctionMap } from '@cadflow/api/cadflow.d.ts';
 // Imported, not read from disk, so a change to the api file runs this file's tests.
@@ -6,6 +6,7 @@ import declarations from '@cadflow/api/cadflow.d.ts?raw';
 import { callErrors, hostCallErrors, packageCallErrors } from '@cadflow/contracts/package';
 import { startHost } from '@cadflow/runtime/host-runtime';
 import { startPage } from '@cadflow/runtime/page-runtime';
+import { fakeWorld } from '@cadflow/runtime/world-fake';
 import { onshapeToolkit } from '@cadflow/toolkit/onshape-toolkit';
 import { apiFunctions, apiProblems, readDeclarations, tag } from './api-declarations.ts';
 
@@ -163,7 +164,7 @@ describe('the cadflow object a package gets', () => {
       onMessage: (fn) => (listener = fn as never),
       toolkit: (() => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, watch: () => null })) as never,
       world: async (_id, _name, api, scripts) => {
-        context = createContext({ __cadflowRaw: api });
+        context = fakeWorld(api);
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
       },
       run: async () => {},
@@ -192,7 +193,7 @@ describe('FunctionMap', () => {
   // functions.call types a toolkit function by its entry here; one left out answers Json unseen.
   it('has an entry for each toolkit function the api documents', async () => {
     // The toolkit a tab runs, on an empty page: it answers unknown-function for a name not its own.
-    const { toolkit } = onshapeToolkit({});
+    const { toolkit } = onshapeToolkit({ addEventListener: () => {} });
     const served: string[] = [];
     for (const { path } of apiFunctions(readDeclarations(declarations))) {
       const name = path.slice('cadflow.'.length);

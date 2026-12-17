@@ -5,17 +5,37 @@
 
 const failure = (error) => ({ code: error.code, message: error.message });
 
+// The Part Studio's variables: its Variable features, read as any feature is. One that measures or
+// reads a table has no expression of its own, so it is left out.
+async function variables() {
+  const found = [];
+  for (const { id, type } of await cadflow.partStudio.features()) {
+    if (type !== 'assignVariable') continue;
+    const { custom, parameters } = await cadflow.partStudio.feature(id);
+    if (custom || parameters.mode !== 'ASSIGNED') continue;
+    const kind = String(parameters.variableType).toLowerCase();
+    found.push({ name: parameters.name, type: kind, expression: parameters[`${kind}Value`], description: parameters.description ?? '', feature: id });
+  }
+  return found;
+}
+
+async function width() {
+  const found = (await variables()).find((variable) => variable.name === 'width');
+  if (!found) throw Object.assign(new Error('This Part Studio has no #width.'), { code: 'not-found' });
+  return found;
+}
+
 cadflow.commands.handle('acme.variables.width', async () => {
   const extrude = (await cadflow.partStudio.features()).find((feature) => feature.type === 'extrude');
   if (!extrude) throw Object.assign(new Error('Add an extrude first.'), { code: 'no-extrude' });
   const { refs } = await cadflow.partStudio.change([
-    { addVariable: { name: 'width', expression: '40 mm', ref: 'width' } },
+    { add: { type: 'assignVariable', ref: 'width', parameters: { name: 'width', lengthValue: '40 mm' } } },
     { move: 'width', after: null },
     { edit: extrude.id, parameters: { depth: '#width' } },
-    { setVariable: 'width', expression: '60 mm' },
+    { edit: 'width', parameters: { lengthValue: '60 mm' } },
   ]);
   cadflow.log(`${extrude.name} now follows #width, set by ${refs.width}.`);
-  return { extrude: extrude.id, variable: refs.width, variables: await cadflow.partStudio.variables() };
+  return { extrude: extrude.id, variable: refs.width, variables: await variables() };
 });
 
 // The first extrude stops following #width, taking the depth an outside program gives, and #width
@@ -23,26 +43,28 @@ cadflow.commands.handle('acme.variables.width', async () => {
 cadflow.commands.handle('acme.variables.unwidth', async (args) => {
   if (typeof args.depth !== 'string') throw Object.assign(new Error('Give the depth to put back, such as "25 mm".'), { code: 'invalid-args' });
   const extrude = (await cadflow.partStudio.features()).find((feature) => feature.type === 'extrude');
-  const width = (await cadflow.partStudio.variables()).find((variable) => variable.name === 'width');
-  if (extrude && width) await cadflow.partStudio.change([{ edit: extrude.id, parameters: { depth: args.depth } }, { deleteVariable: 'width' }]);
-  return { variables: await cadflow.partStudio.variables() };
+  const found = (await variables()).find((variable) => variable.name === 'width');
+  if (extrude && found) await cadflow.partStudio.change([{ edit: extrude.id, parameters: { depth: args.depth } }, { delete: found.feature }]);
+  return { variables: await variables() };
 });
 
 // Sets #width to the expression an outside program gives, or 50 mm.
 cadflow.commands.handle('acme.variables.set', async (args) => {
   const expression = typeof args.expression === 'string' ? args.expression : '50 mm';
   try {
-    await cadflow.partStudio.change([{ setVariable: 'width', expression }]);
+    const found = await width();
+    await cadflow.partStudio.change([{ edit: found.feature, parameters: { [`${found.type}Value`]: expression } }]);
   } catch (error) {
     return failure(error);
   }
-  return { variables: await cadflow.partStudio.variables() };
+  return { variables: await variables() };
 });
 
 // Onshape cannot read this expression, so it refuses the step and cadflow answers with its message.
 cadflow.commands.handle('acme.variables.typo', async () => {
   try {
-    await cadflow.partStudio.change([{ setVariable: 'width', expression: '60 mm +' }]);
+    const found = await width();
+    await cadflow.partStudio.change([{ edit: found.feature, parameters: { [`${found.type}Value`]: '60 mm +' } }]);
     return { code: 'none', message: 'Onshape took it.' };
   } catch (error) {
     return failure(error);
@@ -50,11 +72,11 @@ cadflow.commands.handle('acme.variables.typo', async () => {
 });
 
 cadflow.commands.handle('acme.variables.list', async () => {
-  const variables = await cadflow.partStudio.variables();
+  const found = await variables();
   const { inputs, values } = await cadflow.partStudio.configuration();
   const features = (await cadflow.partStudio.features()).length;
-  cadflow.notify(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
-  return { variables, inputs, values, features };
+  cadflow.notify(found.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
+  return { variables: found, inputs, values, features };
 });
 
 cadflow.commands.handle('acme.variables.next', async () => {

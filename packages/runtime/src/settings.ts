@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { getNodeValue } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/operations';
-import { reservedIds, settingValueOf, type ManifestSetting } from '@cadflow/contracts/package';
+import { reservedIds, settingLimits, settingValueOf, type ManifestSetting } from '@cadflow/contracts/package';
 import { sameValue, type SettingInfo, type SettingValue } from '@cadflow/contracts/shell';
 import { JsoncFile } from './jsonc-file.ts';
 import { formatKeys, parseKeys } from './keys.ts';
@@ -16,7 +16,10 @@ export type SettingDefinition = ManifestSetting & {
   check?: (value: string) => boolean;
 };
 
-/** Where secret settings are kept, sealed with the system's key store, apart from settings.json. */
+/**
+ * Where secret settings are kept, sealed with the system's key store, apart from settings.json.
+ * While the saved secrets cannot be opened, every method throws, saying why.
+ */
 export interface SecretStore {
   read(id: string): string | null;
   has(id: string): boolean;
@@ -185,7 +188,7 @@ export class Settings {
   set(id: string, value: SettingValue): SettingInfo {
     const definition = this.#definition(id);
     // A secret's value is never written into an error, which may be shown or logged.
-    if (!fits(definition, value)) throw new OperationError('invalid-value', definition.type === 'secret' ? `A secret is a text of up to 4000 characters.` : `${JSON.stringify(value)} is not a value ${id} takes.`);
+    if (!fits(definition, value)) throw new OperationError('invalid-value', definition.type === 'secret' ? `A secret is a text of up to ${settingLimits.secret} characters.` : `${JSON.stringify(value)} is not a value ${id} takes.`);
     if (definition.type === 'secret') this.#seal(id, value === '' ? null : (value as string));
     else this.#save([id], normal(definition, value));
     return this.#info(definition);
@@ -217,7 +220,11 @@ export class Settings {
   /** A secret setting's value, or null while none is kept. Only the main process reads it, for the package it belongs to. */
   secret(id: string): string | null {
     if (this.#definitions.get(id)?.type !== 'secret') throw new OperationError('setting-not-found', `There is no secret setting named ${id}.`);
-    return this.#keeps(id) ? (this.#secrets?.read(id) ?? null) : null;
+    try {
+      return this.#keeps(id) ? (this.#secrets?.read(id) ?? null) : null;
+    } catch (error) {
+      throw new OperationError('not-available', error instanceof Error ? error.message : String(error));
+    }
   }
 
   // A secret is kept for its setting only when the package that declares it is the one it was given
@@ -226,10 +233,19 @@ export class Settings {
     return this.#secrets?.ownedBy(this.#definitions.get(id)?.package ?? null).includes(id) ?? false;
   }
 
+  // While the saved secrets cannot be opened, the Settings screen shows each one unset, and setting one says why.
+  #shownKept(id: string): boolean {
+    try {
+      return this.#keeps(id);
+    } catch {
+      return false;
+    }
+  }
+
   #seal(id: string, value: string | null): void {
     if (!this.#secrets) throw new OperationError('not-saved', 'cadflow keeps no secrets here.');
-    if (value === null && !this.#secrets.has(id)) return;
     try {
+      if (value === null && !this.#secrets.has(id)) return;
       this.#secrets.write(id, value, this.#definitions.get(id)?.package ?? null);
     } catch (error) {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
@@ -280,7 +296,7 @@ export class Settings {
     // Keys waited on are compared with keys as they are answered, in the same spelling.
     const target = definition.when && this.#definitions.get(definition.when.setting);
     const when = definition.when && target?.type === 'key' && typeof definition.when.is === 'string' ? { ...definition.when, is: normal(target, definition.when.is) as string } : definition.when;
-    if (definition.type === 'secret') return { ...shown, ...(when ? { when } : {}), default: '', value: '', changed: this.#keeps(definition.id) };
+    if (definition.type === 'secret') return { ...shown, ...(when ? { when } : {}), default: '', value: '', changed: this.#shownKept(definition.id) };
     const value = this.get(definition.id);
     const fallback = normal(definition, definition.default);
     return { ...shown, ...(when ? { when } : {}), default: fallback, value, changed: !sameValue(value, fallback) };

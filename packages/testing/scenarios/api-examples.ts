@@ -6,22 +6,22 @@
 // only in a package's own tab runs in a tab of acme's own, moved to a window so the Part Studio
 // stays on screen for the commands it runs. Examples of the Variable Studio run in one the run adds
 // to its branch, and examples of the Assembly run in the scratch document's Assembly after the rest.
-// acme has a parts folder, as the examples expect. An example that waits on the person, as a pick does, is skipped:
-// only the person can answer it. A file dialog is the exception: the run answers it (test.picks), as
-// nothing outside can click in a system dialog. npm run check:docs type-checks every example,
-// these too, without Onshape.
+// acme has a parts folder, as the examples expect. An example that waits on the person, as a pick
+// or a file dialog does, is skipped: only the person can answer it. npm run check:docs type-checks
+// every example, these too, without Onshape.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { acmeManifest } from '@cadflow/api/acme.ts';
 import { tabsClose, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
-import { acmeManifest } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
+import { elementAddress, workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
 import { findPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
-import { poll } from '../src/poll.ts';
+import { poll, Stop } from '../src/poll.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -55,6 +55,7 @@ const manifest = {
     { id: 'acme.tidy', title: 'Delete the features the run added', places: ['partStudio'] },
     { id: 'acme.addStudio', title: 'Add a Variable Studio', places: ['partStudio'] },
     { id: 'acme.studioVariables', title: 'List the variables of the Variable Studio', places: ['variableStudio'] },
+    { id: 'acme.studioStep', title: 'Undo, redo and refuse a step in the Variable Studio', places: ['variableStudio'] },
     { id: 'acme.place', title: 'Say the place on screen', places: ['onshape'] },
     { id: 'acme.workspace', title: 'Say the open workspace', places: ['onshape'] },
     { id: 'acme.goHome', title: "Go back to the run's workspace and delete what examples branched", places: ['onshape'] },
@@ -84,6 +85,28 @@ cadflow.commands.handle('acme.goHome', async (args) => {
   return { left };
 });
 cadflow.commands.handle('acme.studioVariables', async () => (await cadflow.variableStudio.variables()).map((v) => '#' + v.name + ' = ' + v.expression));
+// One step of several table edits, which one undo takes back and one redo puts back, then steps
+// Onshape takes but cannot build, which cadflow takes back: a variable set to what is not there,
+// and a delete of a variable another uses. It deletes what it added.
+cadflow.commands.handle('acme.studioStep', async () => {
+  const read = async () => (await cadflow.variableStudio.variables()).map((v) => '#' + v.name + ' = ' + v.expression);
+  const before = await read();
+  const { added } = await cadflow.variableStudio.change([{ add: { name: 'roundTrip', expression: '3 deg', type: 'angle' } }, { set: 'roundTrip', expression: '4 deg' }]);
+  const changed = await read();
+  const { entries } = await cadflow.onshape.undo();
+  const undone = await read();
+  await cadflow.onshape.redo();
+  const redone = await read();
+  const refused = await cadflow.variableStudio.change([{ set: 'roundTrip', expression: '#noSuchVariable * 2' }]).then(() => null, (error) => error.code);
+  const after = await read();
+  const { added: more } = await cadflow.variableStudio.change([{ add: { name: 'base', expression: '2 mm' } }, { add: { name: 'uses', expression: '#base * 2' } }]);
+  const withUse = await read();
+  const deleteRefused = await cadflow.variableStudio.change([{ delete: 'base' }]).then(() => null, (error) => error.code);
+  const afterDelete = await read();
+  const there = new Set((await cadflow.variableStudio.variables()).map((v) => v.name));
+  await cadflow.variableStudio.change([...added, ...more].toReversed().filter((name) => there.has(name)).map((name) => ({ delete: name })));
+  return { before, changed, entries, undone, redone, refused, after, withUse, deleteRefused, afterDelete, left: await read() };
+});
 cadflow.commands.handle('acme.assemblyItems', async () => {
   const tree = await cadflow.assembly.tree();
   return [...tree.mates, ...tree.connectors, ...tree.instances].map((item) => item.id);
@@ -99,14 +122,11 @@ const page = [tidy, ...examples.flatMap((example, index) => (example.host || exa
 // The examples of host code run in acme's host, as commands in the app place.
 const host = examples.flatMap((example, index) => (example.host ? [handler(example, index)] : [])).join('\n\n');
 
-// acme's parts folder, as the person would choose it, and its parts.csv, which the files.pick
-// example picks.
+// acme's parts folder, as the person would choose it, and its parts.csv, which the examples read.
 const parts = mkdtempSync(join(tmpdir(), 'cadflow-parts-'));
-const picked = join(parts, 'parts.csv');
-writeFileSync(picked, 'bolt,4\nnut,8\n');
+writeFileSync(join(parts, 'parts.csv'), 'bolt,4\nnut,8\n');
 
 const app = await launchOnshape({
-  test: { picks: [picked] },
   files: {
     'packages.json': '{ "on": ["acme"] }\n',
     'packages/acme/manifest.json': JSON.stringify(manifest, null, 2),
@@ -133,14 +153,14 @@ let skipped = 0;
 // run takes things out, only in its own. This answers the workspace the tab on screen is in.
 const inOwnWorkspace = async () => {
   const landed = (await client.call(commandsRun, { id: 'acme.workspace' })).result as string;
-  assert.ok(document.includes(`/w/${landed}/`), `The tab opened the workspace ${landed}, not the run's own in ${document}.`);
+  assert.equal(landed, workspaceIdOf(document), `The tab opened the workspace ${landed}, not the run's own in ${document}.`);
   return landed;
 };
 try {
   await client.call(settingsSet, { id: 'acme.folder', value: parts });
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme: Started in a tab', mark);
+  // view.setCamera does not wait for Onshape to open the document, as a change does.
   await logLine(client, 'toolkit: The self-test found everything', mark);
   await app.untilModelDrawn('acme');
   keep = (await client.call(commandsRun, { id: 'acme.features' })).result as string[];
@@ -158,20 +178,14 @@ try {
     if (placeOf(example) === 'variableStudio' && !inStudioTab) {
       // The run's branch is deleted when it quits, and the Variable Studio with it.
       const studio = (await client.call(commandsRun, { id: 'acme.addStudio' })).result as { elementId: string; name: string };
-      const opened = await logMark(client);
-      await client.call(tabsOpen, { url: document.replace(/\/e\/[0-9a-f]{24}/, `/e/${studio.elementId}`) });
-      await logLine(client, 'acme: Started in a tab', opened);
-      await logLine(client, 'toolkit: The self-test found everything', opened);
+      await client.call(tabsOpen, { url: elementAddress(document, studio.elementId)! });
       inStudioTab = true;
       await inOwnWorkspace();
       assert.equal((await client.call(commandsRun, { id: 'acme.place' })).result, 'variableStudio');
       console.log(`  opened ${studio.name}, added to the run's branch; the place on screen is a Variable Studio`);
     }
     if (placeOf(example) === 'assembly' && !inAssemblyTab) {
-      const opened = await logMark(client);
       await client.call(tabsOpen, { url: assemblyUrl });
-      await logLine(client, 'acme: Started in a tab', opened);
-      await logLine(client, 'toolkit: The self-test found everything', opened);
       inAssemblyTab = true;
       await inOwnWorkspace();
       keepInAssembly = (await client.call(commandsRun, { id: 'acme.assemblyItems' })).result as string[];
@@ -186,18 +200,19 @@ try {
       ownTab = tab;
       console.log("  opened acme's own tab in a window of its own");
     }
-    if (/screen\.(pick|ask|takeInput)\(/.test(example.code)) {
+    if (/(screen\.(pick|ask|takeInput)|files\.pick)\(/.test(example.code)) {
       console.log(`  skipped ${example.where}: it waits on the person`);
       skipped += 1;
       continue;
     }
     const inPlace = (place: string) =>
       poll(`the tab on screen back in a ${place} before ${example.where}`, async () => {
-        try {
-          return (await client.call(commandsRun, { id: 'acme.place' })).result === place;
-        } catch {
-          return false;
-        }
+        // The command waits for Acme to start and Onshape to open the document, so not-available is
+        // a fault. A tab that loads again ends the call, which is tried again.
+        const answer = await client.call(commandsRun, { id: 'acme.place' }).catch((error: Error & { code?: string }) => {
+          throw error.code === 'not-available' ? new Stop(error.message) : error;
+        });
+        return answer.result === place;
       }, 30_000);
     const run = async (id: string) => {
       try {
@@ -228,7 +243,21 @@ try {
       await client.call(tabsSwitch, { id: before.find((tab) => tab.active)!.id });
     }
     // What the Variable Studio's examples left in it, as its table shows it.
-    if (index === lastInStudio) saw(`the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
+    if (index === lastInStudio) {
+      saw(`the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
+      const studio = (await client.call(commandsRun, { id: 'acme.studioStep' })).result as Record<'before' | 'changed' | 'entries' | 'undone' | 'redone' | 'after' | 'withUse' | 'afterDelete' | 'left', string[]> & { refused: string | null; deleteRefused: string | null };
+      // The row, its type and two expressions: four entries in Onshape's undo list, one Ctrl+Z.
+      assert.equal(studio.entries.length, 4, JSON.stringify(studio.entries));
+      assert.deepEqual(studio.changed, [...studio.before, '#roundTrip = 4 deg']);
+      assert.deepEqual(studio.undone, studio.before, 'One undo took back the whole step.');
+      assert.deepEqual(studio.redone, studio.changed, 'One redo put it back.');
+      assert.equal(studio.refused, 'rejected');
+      assert.deepEqual(studio.after, studio.changed, 'The step Onshape could not build was taken back.');
+      assert.equal(studio.deleteRefused, 'rejected');
+      assert.deepEqual(studio.afterDelete, studio.withUse, 'The delete of a variable another uses was taken back.');
+      assert.deepEqual(studio.left, studio.before);
+      saw(`a Variable Studio step undid as one: ${JSON.stringify(studio.entries)}; a variable it could not build, and a delete of a variable another uses, were refused and taken back`);
+    }
   }
   // The setting.changed examples only registered listeners: a change to a setting calls them.
   const changed = await logMark(client);

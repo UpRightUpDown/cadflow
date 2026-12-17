@@ -6,7 +6,7 @@ dist/
 *.tsbuildinfo
 # Astro writes its types and caches here.
 .astro/
-# The docs site makes these from packages/api/cadflow.d.ts and the contracts when it builds.
+# The docs site makes these from packages/api and the contracts when it builds.
 apps/docs/src/content/docs/packages/reference/
 apps/docs/src/content/docs/packages/types/
 apps/docs/public/packages/

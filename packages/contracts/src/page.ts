@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { pagePlace } from './operations.ts';
-import { eventKinds, toolkitCheck, type Manifest } from './package.ts';
+import { eventKinds, settingLimits, toolkitCheck, type Manifest } from './package.ts';
 import type { WatchedOutside } from './events.ts';
 import type { SettingValue } from './shell.ts';
 
@@ -141,10 +141,10 @@ export type TopRowItem = z.infer<typeof topRowItem>;
  * checks that it is the package's own to ask, such as one of its own settings.
  */
 export const packageRequest = z.discriminatedUnion('name', [
-  z.strictObject({ name: z.literal('settings.set'), id: z.string().max(200), value: z.union([z.boolean(), z.string().max(10_000), z.number(), z.array(z.string().max(500)).max(200)]) }),
+  z.strictObject({ name: z.literal('settings.set'), id: z.string().max(200), value: z.union([z.boolean(), z.string().max(10_000), z.number(), z.array(z.string().max(settingLimits.listText)).max(settingLimits.listTexts)]) }),
   z.strictObject({ name: z.literal('tabs.open'), url: z.string().max(4000) }),
   z.strictObject({ name: z.literal('secrets.get'), id: z.string().max(200) }),
-  z.strictObject({ name: z.literal('secrets.set'), id: z.string().max(200), value: z.string().max(4000).nullable() }),
+  z.strictObject({ name: z.literal('secrets.set'), id: z.string().max(200), value: z.string().max(settingLimits.secret).nullable() }),
 ]);
 export type PackageRequest = z.infer<typeof packageRequest>;
 const pixels = z.number().int().min(0).max(100_000);
@@ -256,8 +256,6 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('unask'), ask: z.number().int() }),
   // Whether the page waits for Onshape to open the document, holding the calls that need it.
   z.object({ type: z.literal('opening'), waits: z.boolean() }),
-  // The package that holds the keyboard and pointer in this tab, as for a pick or a question, or null once none does.
-  z.object({ type: z.literal('input'), package: packageField.nullable() }),
   // The panels of a package open in this tab, after each one opens or closes.
   z.object({ type: z.literal('panels'), package: packageField, open: z.array(z.string().max(200)).max(20) }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
@@ -266,7 +264,7 @@ export const pageMessage = z.discriminatedUnion('type', [
   // The person pressed Cancel on a progress note of a package's host.
   z.object({ type: z.literal('cancelHostTask'), id: z.string().max(100) }),
   // How far the step of changes running in this page has got, or null once it ends.
-  z.object({ type: z.literal('step'), step: z.object({ package: packageField, place: z.enum(['partStudio', 'assembly']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
+  z.object({ type: z.literal('step'), step: z.object({ package: packageField, place: z.enum(['partStudio', 'assembly', 'variableStudio']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;

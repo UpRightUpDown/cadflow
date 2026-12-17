@@ -242,7 +242,6 @@ const bootstrap = `'use strict';
         import: pageOnlyAsync('document.import'),
         info: pageOnlyAsync('document.info'),
         name: pageOnlyAsync('document.name'),
-        setUnits: pageOnlyAsync('document.setUnits'),
         switchWorkspace: pageOnlyAsync('document.switchWorkspace'),
         tabs: pageOnlyAsync('document.tabs'),
         units: pageOnlyAsync('document.units'),
@@ -307,14 +306,12 @@ const bootstrap = `'use strict';
         partGeometry: pageOnlyAsync('partStudio.partGeometry'),
         parts: pageOnlyAsync('partStudio.parts'),
         sketch: pageOnlyAsync('partStudio.sketch'),
-        variables: pageOnlyAsync('partStudio.variables'),
       }),
       programs: freeze({
         run: (name, args, options) => ask('run', { name: S(name), args: args === undefined ? [] : args, ...(options && options.input !== undefined ? { input: S(options.input) } : {}) }),
       }),
       screen: freeze({
         ask: pageOnlyAsync('screen.ask'),
-        css: pageOnly('screen.css'),
         dialogRow: pageOnly('screen.dialogRow'),
         menu: pageOnly('screen.menu'),
         panel: pageOnly('screen.panel'),
@@ -340,15 +337,14 @@ const bootstrap = `'use strict';
           if (!Object.hasOwn(settings, id)) throw fail('setting-not-found', start.id + ' has no setting named ' + S(id) + '.');
           return settings[id];
         },
+        read: () => P.reject(fail('not-available', "cadflow.settings.read works in your package's own tab, not in the host.")),
         set: (id, value) => ask('service', { request: { name: 'settings.set', id: S(id), value } }),
       }),
       tabs: freeze({
         open: (url) => ask('service', { request: { name: 'tabs.open', url: S(url) } }),
       }),
       variableStudio: freeze({
-        addVariable: pageOnlyAsync('variableStudio.addVariable'),
-        deleteVariable: pageOnlyAsync('variableStudio.deleteVariable'),
-        setVariable: pageOnlyAsync('variableStudio.setVariable'),
+        change: pageOnlyAsync('variableStudio.change'),
         variables: pageOnlyAsync('variableStudio.variables'),
       }),
       view: freeze({

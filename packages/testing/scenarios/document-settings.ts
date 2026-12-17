@@ -1,13 +1,11 @@
-// The document's units and workspaces on the scratch document. A package sets the length unit to
-// another one and back, and a unit Onshape does not offer is refused. It lists the workspaces, opens
-// Main by its name and the run's branch again by its name, and a workspace the document does not
-// have is refused before anything opens. Opening Main makes it the account's workspace for the
+// The document's units and workspaces on the scratch document. A package reads the units, lists
+// the workspaces, opens Main by its name and the run's branch again by its name, and a workspace
+// the document does not have is refused before anything opens. Opening Main makes it the account's workspace for the
 // document for a moment; every run opens the scratch document by its branch's address, so none lands there.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views'],
@@ -22,19 +20,11 @@ type Units = { length: string; angle: string; mass: string };
 const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, 'acme.views: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
 
-  const start = (await evaluate('return await cadflow.document.units();')) as Units;
-  saw(`units at the start: ${JSON.stringify(start)}`);
-  const other = start.length === 'millimeter' ? 'inch' : 'millimeter';
-  assert.deepEqual(await evaluate(`return await cadflow.document.setUnits({ length: '${other}' });`), { ...start, length: other });
-  assert.deepEqual(await evaluate('return await cadflow.document.units();'), { ...start, length: other }, 'The units read back as set.');
-  assert.deepEqual(await evaluate(`return await cadflow.document.setUnits({ length: '${start.length}' });`), start);
-  assert.equal(((await evaluate("return await cadflow.document.setUnits({ length: 'furlong' });")) as { code: string }).code, 'invalid-args');
-  saw(`length set to ${other} and back to ${start.length}; furlong refused`);
+  const units = (await evaluate('return await cadflow.document.units();')) as Units;
+  assert.ok(units.length && units.angle && units.mass, JSON.stringify(units));
+  saw(`units: ${JSON.stringify(units)}`);
 
   const { workspaceId } = (await evaluate('return await cadflow.document.info();')) as { workspaceId: string };
   const workspaces = (await evaluate('return await cadflow.document.workspaces();')) as { id: string; name: string }[];

@@ -9,7 +9,7 @@ import { programsApprove, programsDecline, programsList, programsRevoke } from '
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage } from '../src/devtools.ts';
+import { findPage, isOverlayPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { button, press } from '../src/input.ts';
 import { poll } from '../src/poll.ts';
@@ -27,7 +27,11 @@ const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknow
 for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({ theme });
   const { client, userFolder } = app;
-  const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
+  // A run that cannot reach the overlay still closes its app.
+  const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', isOverlayPage).catch(async (error: unknown) => {
+    await app.quit().catch(() => undefined);
+    throw error;
+  });
   try {
     await client.call(tabsOpen, { url: 'https://example.com/' });
     const { port } = readControlFile(userFolder)!;

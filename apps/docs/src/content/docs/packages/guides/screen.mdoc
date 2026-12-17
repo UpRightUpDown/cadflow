@@ -118,19 +118,7 @@ const row = cadflow.screen.dialogRow({ feature: 'extrude', after: 'depth' }, (di
 );
 ```
 
-`screen.css` restyles Onshape's own dialogs and controls with a stylesheet of yours, in place of the one you gave before. Empty text takes it away, and it goes when your package is turned off. Name a dialog's parts with cadflow's names, `:--dialog(extrude)`, `:--dialog-title`, `:--row(depth)` and `:--label`, and cadflow puts them as Onshape names them:
-
-```ts
-cadflow.screen.css(':--dialog(extrude) :--row(depth) :--label { font-weight: 600; }');
-```
-
-cadflow checks each feature dialog that opens. If one is not as it expects, your rows and any stylesheet that uses cadflow's names go, `dialog.opened` stops, and the person is told once that part of cadflow is off; Onshape's dialog works as before.
-
-Your code shares Onshape's page, so it can also change a dialog itself, after `dialog.opened` tells you one opened, and your stylesheet can name anything else in Onshape's page.
-
-{% aside type="caution" title="Onshape's own names" %}
-Those names are Onshape's: cadflow does not check them, and Onshape changes them without notice. A selector that no longer matches does nothing, and one that matches something else changes that instead. Keep each rule narrow, look for what you change before you change it, and never hide what the person needs to work, such as a dialog's buttons.
-{% /aside %}
+cadflow checks each feature dialog that opens. If one is not as it expects, your rows go, `dialog.opened` stops, and the person is told once that part of cadflow is off; Onshape's dialog works as before.
 
 ## Lay out your interface
 
@@ -156,7 +144,7 @@ cadflow.notify('Copied.');
 
 ## When a component fails
 
-If one of your components throws while it draws, your interface turns off in that tab: everything you showed, your dialog rows, toolbar section, menu entries, top-row item and stylesheet go, and input is given back. The person sees one message naming your package, and your commands and Onshape carry on. The failure, with its place in your source, is in your package's log. Reloading the tab brings your interface back.
+If one of your components throws while it draws, your interface turns off in that tab: everything you showed, your dialog rows, toolbar section, menu entries and top-row item go, and input is given back. The person sees one message naming your package, and your commands and Onshape carry on. The failure, with its place in your source, is in your package's log. Reloading the tab brings your interface back.
 
 ## Write JSX
 

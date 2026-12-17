@@ -14,6 +14,7 @@ describe('importProblem', () => {
     expect(importProblem(file('apps/desktop'), '@cadflow/control/server')).toBeNull();
     expect(importProblem(file('packages/control'), '@cadflow/runtime/commands')).toBeNull();
     expect(importProblem(file('packages/testing'), '@cadflow/control/client')).toBeNull();
+    expect(importProblem(file('packages/testing'), '@cadflow/api/acme.ts')).toBeNull();
   });
 
   it('stops a layer reaching up', () => {
@@ -21,6 +22,12 @@ describe('importProblem', () => {
       /toolkit may not import from runtime/,
     );
     expect(importProblem(file('packages/runtime'), '@cadflow/control/server')).toMatch(/runtime may not/);
+  });
+
+  it("lets testing read Onshape's addresses from the toolkit, and nothing else there", () => {
+    expect(importProblem(file('packages/testing'), '@cadflow/toolkit/onshape-address')).toBeNull();
+    expect(importProblem(file('packages/testing'), '@cadflow/toolkit/selection')).toMatch(/testing may not import from toolkit/);
+    expect(importProblem(file('packages/control'), '@cadflow/toolkit/onshape-address')).toMatch(/control may not/);
   });
 
   it('stops a layer reaching past its neighbor', () => {
@@ -41,7 +48,7 @@ describe('importProblem', () => {
     expect(importProblem(file('packages/runtime'), '../../control')).toMatch(/by its package name/);
   });
 
-  it('keeps the app out of the api and the docs site, which only the build scripts read', () => {
+  it('keeps the app out of the api and the docs site, which only the build scripts and scenarios read', () => {
     expect(importProblem(file('apps/desktop'), '@cadflow/api/cadflow.d.ts?raw')).toMatch(/desktop may not import from api/);
     expect(importProblem(file('apps/desktop'), '../../docs/src/plain-markdown')).toMatch(/by its package name/);
     expect(importProblem(file('apps/desktop'), '@cadflow/docs/plain-markdown')).toMatch(/desktop may not import from docs/);

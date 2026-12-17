@@ -12,7 +12,6 @@ import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { key, move, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
-import { logLine, logMark } from '../src/logs.ts';
 import { whileRunning } from '../src/running.ts';
 
 // Found by the guide's name alone: readSources finds the guides wherever the docs keep them.
@@ -46,10 +45,7 @@ const shows = (selector: string) =>
 const drawn = () => app.drawn(id);
 
 try {
-  const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
-  await logLine(client, `${id}: Started in a tab`, mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
 
   // A block well away from what the branch starts with, so nothing stands over its top face.
   const top: [number, number, number] = [1000, 1000, 100];
@@ -74,8 +70,7 @@ try {
     const rounding = client.call(commandsRun, { id: command });
     rounding.catch(() => {});
     await whileRunning(shows(slot(7)), rounding, 'its prompt showed');
-    // The label by the pointer draws only once the pick knows the face under it and its filter
-    // took it; a click before then is not a pick.
+    // The label by the pointer draws once the pick knows the face under it and its filter took it.
     await move(tab, at);
     await whileRunning(shows(slot(2)), rounding, 'it labeled the face under the pointer');
     await drawn();

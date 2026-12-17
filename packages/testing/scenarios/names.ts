@@ -7,6 +7,7 @@
 // with not-found and what is there.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { documentIdOf } from '@cadflow/toolkit/onshape-address';
 import { saw } from '../src/evidence.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -22,12 +23,7 @@ const { client } = app;
 // Runs code in Acme views' world and answers what it returns, or the code and message of the error it threw.
 const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const change = async (place: 'partStudio' | 'assembly', changes: unknown[], options?: unknown) => evaluate(`await cadflow.${place}.change(${JSON.stringify(changes)}${options ? `, ${JSON.stringify(options)}` : ''}); return 'done';`);
-const open = async (url: string) => {
-  const mark = await logMark(client);
-  await client.call(tabsOpen, { url });
-  await logLine(client, 'acme.views: Started in a tab', mark);
-  await logLine(client, 'toolkit: The self-test found everything', mark);
-};
+const open = (url: string) => client.call(tabsOpen, { url });
 type Feature = { id: string; name: string; state: string };
 type Part = { id: string; name: string; color: string | null; hidden: boolean };
 type Named = { id: string; name: string; hidden: boolean };
@@ -145,7 +141,7 @@ try {
   const tabs = (await evaluate('return await cadflow.document.tabs();')) as { elementId: string; name: string; type: string }[];
   const studioTab = named(tabs, studio);
   assert.deepEqual([studioTab.type, named(tabs, ((await evaluate('return await cadflow.document.info();')) as { elementName: string }).elementName).type], ['partStudio', 'assembly']);
-  const documentId = /\/documents\/(\w+)/.exec(assembly)![1]!;
+  const documentId = documentIdOf(assembly)!;
   const from = { documentId, versionId: app.startVersion, elementId: studioTab.elementId };
   assert.equal(await change('assembly', [{ insert: { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' }, ref: 'old', at: [0, 0, 120] } }]), 'done');
   type Source = { documentId: string; versionId: string; elementId: string; tab: string | null; partId: string };
@@ -166,7 +162,10 @@ try {
   const away = (await change('partStudio', [{ part: 'Names part', name: 'Names part from afar' }], { tab: studio })) as { code: string; message: string };
   assert.equal(away.code, 'wrong-place');
   assert.match(away.message, /not on screen/);
+  const reopened = await logMark(client);
   await open(document);
+  // view.setCamera does not wait for Onshape to open the document, as a change does.
+  await logLine(client, 'toolkit: The self-test found everything', reopened);
   // A tab just opened lists no parts until Onshape has drawn its model.
   await app.untilModelDrawn('acme.views');
   named(await parts(), 'Names part');

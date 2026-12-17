@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { ipcMain, net, protocol, session, type IpcMainEvent, type IpcMainInvokeEvent, type Session } from 'electron';
+import { ipcMain, net, session, type CustomScheme, type IpcMainInvokeEvent, type Session } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { packageTabCall, packageTabScheme, readPackageTabUrl, type PackageTabAnswer } from '@cadflow/contracts/package-tab';
 import type { Packages } from '@cadflow/runtime/packages';
@@ -21,10 +21,8 @@ const packageTabPolicy = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-/** Before the app is ready: a package tab's address is a secure origin of its own, as https is. */
-export function registerPackageTabScheme(): void {
-  protocol.registerSchemesAsPrivileged([{ scheme: packageTabScheme, privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-}
+/** A package tab's address is a secure origin of its own, as https is. */
+export const packageTabSchemeEntry: CustomScheme = { scheme: packageTabScheme, privileges: { standard: true, secure: true, supportFetchAPI: true } };
 
 const refused = (code: string, message: string): PackageTabAnswer => ({ error: { code, message } });
 
@@ -50,21 +48,13 @@ export function startPackageTabs(packages: Packages): Session {
   });
 
   // The package is the one the asking page's address names, never one the message names.
-  const packageOf = (event: IpcMainEvent | IpcMainInvokeEvent) => (event.sender.session === tabs ? readPackageTabUrl(event.senderFrame?.url ?? '')?.id : undefined);
+  const packageOf = (event: IpcMainInvokeEvent) => (event.sender.session === tabs ? readPackageTabUrl(event.senderFrame?.url ?? '')?.id : undefined);
   ipcMain.handle(channels.packageTab, (event, value: unknown) => {
     const id = packageOf(event);
     if (!id) return refused('not-available', 'Only a package tab can ask this.');
     const call = packageTabCall.safeParse(value);
     if (!call.success) return refused('invalid-args', call.error.issues[0]?.message ?? 'The call is not one cadflow knows.');
     return packages.tabCall(id, call.data);
-  });
-  ipcMain.on(channels.packageTabSetting, (event, setting: unknown) => {
-    const id = packageOf(event);
-    if (!id || typeof setting !== 'string') {
-      event.returnValue = refused('not-available', 'Only a package tab can ask this.');
-      return;
-    }
-    event.returnValue = packages.tabCall(id, { type: 'setting', id: setting });
   });
   return tabs;
 }

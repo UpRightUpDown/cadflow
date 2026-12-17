@@ -4,17 +4,23 @@ import { dirname, relative, resolve } from 'node:path';
 // The layers. Each workspace may import only the ones listed: the layer below it and the
 // shared packages. apps/desktop calls the runtime directly; outside control calls the runtime,
 // never the toolkit. apps/docs/src/content/docs/contribute/internals/architecture/index.mdoc explains why. api is the types developers
-// use and docs is the site: only the build scripts read them.
+// use and docs is the site: only the build scripts read them, and the scenarios, which run the api's examples.
 const allowed: Record<string, readonly string[]> = {
   desktop: ['control', 'runtime', 'contracts', 'ui'],
   docs: ['ui'],
   control: ['runtime', 'contracts', 'ui'],
   runtime: ['toolkit', 'contracts', 'ui'],
   toolkit: ['contracts', 'ui'],
-  testing: ['control', 'contracts'],
+  testing: ['control', 'contracts', 'api'],
   ui: ['contracts'],
   contracts: [],
   api: [],
+};
+
+// Single modules a workspace may import from a layer it may not otherwise reach. The scenarios
+// read and build Onshape addresses with the toolkit's own reading of them, so there is one.
+const allowedModules: Record<string, readonly string[]> = {
+  testing: ['@cadflow/toolkit/onshape-address'],
 };
 
 // The workspace a file belongs to, from its path relative to the repo root, so a folder named
@@ -54,6 +60,6 @@ export function importProblem(file: string, source: string, root: string): strin
 
   const target = /^@cadflow\/([^/]+)/.exec(source)?.[1];
   if (target === undefined || target === from) return null;
-  if (allowed[from]?.includes(target)) return null;
+  if (allowed[from]?.includes(target) || allowedModules[from]?.includes(source)) return null;
   return `${from} may not import from ${target}: a layer imports only the layer below it and the shared packages`;
 }

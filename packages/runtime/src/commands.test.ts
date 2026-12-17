@@ -150,6 +150,12 @@ describe('Commands', () => {
     expect([commands.access('packages.turnOn'), commands.access('tabs.new')]).toEqual(['full', 'act']);
   });
 
+  it("lists where a command sits in macOS's menu bar, for the menu to be built from", () => {
+    const commands = new Commands();
+    commands.register({ id: 'tabs.new', title: 'New tab', menu: { in: 'file.tabs', opensWindow: true }, run: () => {} });
+    expect(commands.list([])).toEqual([{ id: 'tabs.new', title: 'New tab', keys: [], available: true, menu: { in: 'file.tabs', opensWindow: true } }]);
+  });
+
   it('does not offer a command that cannot run now to the chain', async () => {
     const commands = new Commands();
     let chained = 0;

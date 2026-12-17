@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineOperation } from '@cadflow/contracts/operation';
 import { programsNow } from './on-behalf.ts';
-import { OperationError, Operations } from './operations.ts';
+import { afterAnswer, answering, OperationError, Operations } from './operations.ts';
 
 const echo = defineOperation({
   name: 'test.echo',
@@ -99,6 +99,27 @@ describe('Operations', () => {
     const operations = new Operations();
     operations.handle(echo, ({ text }) => ({ text }));
     expect(() => operations.handle(echo, ({ text }) => ({ text }))).toThrow(/already/);
+  });
+});
+
+describe('afterAnswer', () => {
+  it("waits for the running call's answer to go out, through the call's own awaits", async () => {
+    let sent = () => {};
+    const ran: string[] = [];
+    await answering(new Promise<void>((resolve) => (sent = resolve)), async () => {
+      await Promise.resolve();
+      afterAnswer(() => ran.push('closing'));
+    });
+    expect(ran).toEqual([]);
+    sent();
+    await Promise.resolve();
+    expect(ran).toEqual(['closing']);
+  });
+
+  it('runs at once with no call running', () => {
+    const ran: string[] = [];
+    afterAnswer(() => ran.push('closing'));
+    expect(ran).toEqual(['closing']);
   });
 });
 

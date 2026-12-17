@@ -29,13 +29,14 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
   const hosts = new Map<string, string>();
   let input: ((event: DomInput) => boolean) | null = null;
   const toolbars: Record<string, unknown[]> = {};
-  const styles: Record<string, string> = {};
   const runs: ((command: string) => void)[] = [];
   const dialogs: { watcher: ((event: DialogEvent) => void) | null; open: Extract<DialogEvent, { type: 'opened' }> | null; placed: { dialog: string; id: string; after: string | null }[] } = { watcher: null, open: null, placed: [] };
   const sent: PageMessage[] = [];
   const watched: string[] = [];
   // Where each floating panel was put last, from a corner of the view, or null for its corner's stack.
   const floats = new Map<string, PanelPlace | null>();
+  // What laid out the layer, in order: the page's layout or the toolkit's placing.
+  const layers: string[] = [];
   let next = 1;
   const dom: PageDom = {
     host: (slot) => {
@@ -44,7 +45,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
       return id;
     },
     remove: (id) => hosts.delete(id),
-    layout: () => {},
+    layout: () => void layers.push('layout'),
     at: () => {},
     float: (id, box) => floats.set(id, box),
     theme: () => {},
@@ -69,10 +70,6 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
       return { value: undefined };
     },
     menu: () => ({ value: undefined }),
-    css: (owner, text) => {
-      styles[owner] = text;
-      return { value: undefined };
-    },
     // Onshape's feature dialogs: who watches them, the one open, and where rows were put.
     dialogs: (fn) => {
       dialogs.watcher = fn;
@@ -85,15 +82,25 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
       return true;
     },
     dialogForget: (id) => void (dialogs.placed = dialogs.placed.filter((placed) => placed.id !== id)),
+    layer: () => void layers.push('layer'),
   };
   const working: { programs: string[] } = { programs: [] };
-  const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message), atWork: () => working.programs });
+  const screen = new PageScreen({ dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message), atWork: () => working.programs });
   const event = (kind: DomInput['kind'], more: Partial<DomInput> = {}) =>
     input?.({ kind, key: '', code: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, x: 100, y: 100, button: 0, buttons: 0, onHost: false, ...more }) ?? false;
-  return { screen, hosts, toolbars, styles, runs, sent, event, floats, dialogs, watched, working };
+  return { screen, hosts, toolbars, runs, sent, event, floats, dialogs, watched, working, layers };
 }
 
 describe('PageScreen', () => {
+  it("gives a package's new run its interface back after the last run's failed", () => {
+    const { screen } = page();
+    const first = screen.raw(pkg('acme.a'), () => true);
+    first.failed('it broke', '');
+    expect(first.place({ place: 'panel', id: 'acme.a.float' })).toMatchObject({ error: { code: 'screen-off' } });
+    const second = screen.raw(pkg('acme.a'), () => true);
+    expect(second.place({ place: 'panel', id: 'acme.a.float' })).toMatchObject({ value: expect.any(String) });
+  });
+
   describe('floating panels the person moves', () => {
     const id = (answer: unknown) => (answer as { value: string }).value;
 
@@ -171,6 +178,12 @@ describe('PageScreen', () => {
     return { raw, declared, shown: () => host !== null };
   }
 
+  it('has the toolkit place its layer after each layout, which puts back a layer Onshape took away', () => {
+    const { screen, layers } = page();
+    screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.float' });
+    expect(layers.slice(-2)).toEqual(['layout', 'layer']);
+  });
+
   it('shows and closes a declared panel by its commands, as its own code and close button do, and says which are open', () => {
     const { screen, hosts, sent } = page();
     const closed: string[] = [];
@@ -234,23 +247,20 @@ describe('PageScreen', () => {
   });
 
   it('lets one package hold the keyboard and pointer at a time, and Esc gives them back', () => {
-    const { screen, event, sent } = page();
-    const holders = () => sent.filter((m) => m.type === 'input');
+    const { screen, event } = page();
     const told: ScreenInput[] = [];
     const a = screen.raw(pkg('acme.a'), () => true);
     const b = screen.raw(pkg('acme.b'), () => true);
     expect(a.take((e) => told.push(e))).toEqual({ value: undefined });
     expect(b.take(() => {})).toEqual({ error: { code: 'busy', message: 'acme.a holds the keyboard and pointer. Esc gives them back.' } });
-    // The main process hears who holds them, so that package's commands wait on the person meanwhile.
-    expect(holders()).toEqual([{ type: 'input', package: 'acme.a' }]);
-
+    // The package hears at once what is under the pointer, before the pointer moves.
+    expect(told).toEqual([{ type: 'over', id: 'JHK' }]);
     // Keys reach the package and are kept from Onshape.
     expect(event('keydown', { key: 'r', code: 'KeyR' })).toBe(true);
-    expect(told).toEqual([{ type: 'key', key: 'r', code: 'KeyR', shift: false, ctrl: false, alt: false, meta: false, repeat: false }]);
+    expect(told.at(-1)).toEqual({ type: 'key', key: 'r', code: 'KeyR', shift: false, ctrl: false, alt: false, meta: false, repeat: false });
 
     expect(event('keydown', { key: 'Escape' })).toBe(true);
     expect(told.at(-1)).toEqual({ type: 'end' });
-    expect(holders().at(-1)).toEqual({ type: 'input', package: null });
     // Onshape gets its keys again, and the other package may take input.
     expect(event('keydown', { key: 'r' })).toBe(false);
     expect(b.take(() => {})).toEqual({ value: undefined });
@@ -310,36 +320,7 @@ describe('PageScreen', () => {
   });
 });
 
-describe("PageScreen, a package's stylesheet", () => {
-  it("puts a package's CSS in Onshape's page in place of its last, and takes it away when it stops", () => {
-    const { screen, styles } = page();
-    const a = screen.raw(pkg('acme.a'), () => true);
-    expect(a.css(42)).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(a.css('x'.repeat(100_001))).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(a.css('.a { color: red }')).toEqual({ value: undefined });
-    expect(a.css('.a { color: blue }')).toEqual({ value: undefined });
-    expect(styles['acme.a']).toBe('.a { color: blue }');
-    screen.stop('acme.a');
-    expect(styles['acme.a']).toBe('');
-    expect(a.css('.a { color: red }')).toEqual({ value: undefined });
-    expect(a.css('')).toEqual({ value: undefined });
-    expect(styles['acme.a']).toBe('');
-    expect(a.css(':--dialog(extrude) :--knob { color: red }')).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(a.css(':--dialog(extrude) :--label { color: red }')).toEqual({ value: undefined });
-  });
-
-  it('refuses CSS that loads from a site the manifest does not ask for, and keeps the stylesheet it had', () => {
-    const { screen, styles } = page();
-    const a = screen.raw(pkg('acme.a'), () => true);
-    expect(a.css('.a { color: red }')).toEqual({ value: undefined });
-    expect(a.css('.a { background: url(https://example.com/a.png) }')).toEqual({
-      error: { code: 'not-allowed', message: "This style loads https://example.com/a.png, and your manifest's asks.network does not name example.com." },
-    });
-    expect(styles['acme.a']).toBe('.a { color: red }');
-    const b = screen.raw({ ...pkg('acme.b'), asks: { network: ['example.com'], onshape: false, workspaces: false } }, () => true);
-    expect(b.css('.a { background: url(https://example.com/a.png) }')).toEqual({ value: undefined });
-  });
-
+describe("PageScreen, a package's dialog rows", () => {
   it("puts a package's row in each dialog it asked for as the dialog opens, and takes it away as the dialog goes or the package stops", async () => {
     const { screen, hosts, dialogs, watched } = page();
     const a = screen.raw(pkg('acme.a'), () => true);
@@ -414,7 +395,7 @@ describe('PageScreen, Esc', () => {
     const told: ScreenInput[] = [];
     screen.raw(pkg('acme.a'), () => true).take((e) => told.push(e));
     expect(event('keydown', { key: 'Escape', onHost: true })).toBe(true);
-    expect(told).toEqual([{ type: 'end' }]);
+    expect(told).toEqual([{ type: 'over', id: 'JHK' }, { type: 'end' }]);
     // A right-click straight after goes to Onshape, which opens its menu on the release.
     expect(event('mouseup', { button: 2 })).toBe(false);
     expect(event('click')).toBe(false);
@@ -423,15 +404,17 @@ describe('PageScreen, Esc', () => {
 });
 
 describe('PageScreen, council round 1', () => {
-  it('makes room for a side panel once the toolkit is ready, when it was not as the panel showed', () => {
+  it('makes room for a side panel and places its layer once the toolkit is ready, when it was not as the panel showed', () => {
     const rooms: number[] = [];
+    let placed = 0;
     let kit: OnshapeScreen | null = null;
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
-    const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
+    const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.side' });
-    kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, project: () => [], makeRoom: (width: number) => (rooms.push(width), true) } as unknown as OnshapeScreen;
+    kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, layer: () => void placed++, project: () => [], makeRoom: (width: number) => (rooms.push(width), true) } as unknown as OnshapeScreen;
     screen.toolkitReady();
     expect(rooms).toEqual([320]);
+    expect(placed).toBeGreaterThan(0);
   });
 
   it('ends a hold when the interface fails, so a pick or question waiting on the person ends too', () => {
@@ -440,13 +423,13 @@ describe('PageScreen, council round 1', () => {
     const a = screen.raw(pkg('acme.a'), () => true);
     a.take((e) => told.push(e));
     a.failed('Broke', '');
-    expect(told).toEqual([{ type: 'end' }]);
+    expect(told).toEqual([{ type: 'over', id: 'JHK' }, { type: 'end' }]);
   });
 
   it('takes the pointer only where there is a 3D view, and the keyboard alone anywhere', () => {
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
-    const kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null } as unknown as OnshapeScreen;
-    const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
+    const kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, hovered: () => null, layer: () => {} } as unknown as OnshapeScreen;
+    const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     const a = screen.raw(pkg('acme.a'), () => true);
     expect(a.take(() => {})).toMatchObject({ error: { code: 'wrong-place' } });
     expect(a.take(() => {}, false)).toEqual({ value: undefined });
@@ -456,15 +439,15 @@ describe('PageScreen, council round 1', () => {
     let element = 'ps1';
     const shown: boolean[] = [];
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: (_id: string, _x: number, _y: number, on: boolean) => shown.push(on), float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
-    const kit = { rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: null }), theme: () => 'light', watch: () => null, project: (points: number[][]) => points.map(() => ({ x: 10, y: 10 })), makeRoom: () => true } as unknown as OnshapeScreen;
-    const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {}, element: () => element });
+    const kit = { rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: null }), theme: () => 'light', watch: () => null, hovered: () => null, layer: () => {}, project: (points: number[][]) => points.map(() => ({ x: 10, y: 10 })), makeRoom: () => true } as unknown as OnshapeScreen;
+    const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {}, element: () => element });
     const told: ScreenInput[] = [];
     const a = screen.raw(pkg('acme.a'), () => true);
     a.place({ place: 'point', at: [0, 0, 0] });
     a.take((e) => told.push(e));
     element = 'ps2';
     screen.placeChanged();
-    expect(told).toEqual([{ type: 'end' }]);
+    expect(told).toEqual([{ type: 'over', id: null }, { type: 'end' }]);
     expect(shown.at(0)).toBe(true);
     expect(shown.at(-1)).toBe(false);
   });

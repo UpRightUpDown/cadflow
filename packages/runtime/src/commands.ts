@@ -1,6 +1,6 @@
 import type { CommandEvent, CommandSource, JsonObject } from '@cadflow/contracts/page';
 import type { Access } from '@cadflow/contracts/operation';
-import type { Binding, CommandInfo } from '@cadflow/contracts/shell';
+import type { Binding, CommandInfo, MenuPlace } from '@cadflow/contracts/shell';
 import { fieldsText, filledArgs, problemsWith, type ValueType } from '@cadflow/contracts/value-type';
 import type { SuggestedBinding } from './bindings.ts';
 import type { Outcome } from './chain.ts';
@@ -20,6 +20,12 @@ interface CommandSpec {
   /** Why it cannot run now, asked only when it cannot. Without it, the reason is not-available. */
   unavailable?: (asked: Asked) => Unavailable | undefined;
   /**
+   * What an outside program's run waits for, however long that takes, as a package's command waits
+   * for its package to start in the tab it was asked for, which may have just opened. Null when
+   * nothing is under way. The person sees the tab, and a key they press there runs now or says it cannot.
+   */
+  ready?: (asked: Asked) => Promise<void> | null;
+  /**
    * What it acts on, taken when it is asked for, such as the tab on screen or the tab named. Its
    * chain may take a while, and the person may switch tabs meanwhile; the command still acts on what they meant.
    */
@@ -32,8 +38,8 @@ interface CommandSpec {
    */
   person?: boolean;
   /**
-   * Runs with no command.running chain, so no package can stop it or change what it acts on: a
-   * package must not keep itself on or turn another on. Packages still hear command.finished.
+   * Runs with no command.running chain, so no package can stop it or change what it acts on, as a
+   * package must not keep itself on or hold Stop what is running. Packages still hear command.finished.
    */
   unchained?: boolean;
   /** What it must be given. The palette and keys do not offer one of cadflow's own commands that takes something; for a package's, the palette asks and a key needs a preset. */
@@ -48,6 +54,8 @@ interface CommandSpec {
   defaults?: Readonly<Record<string, string | number | boolean>>;
   /** What it answers. Without it, any JSON, unchecked. */
   result?: ValueType;
+  /** Where it sits in macOS's menu bar, for one of cadflow's own. */
+  menu?: MenuPlace;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
   run: (args: JsonObject, captured: unknown) => unknown;
 }
@@ -177,6 +185,7 @@ export class Commands {
       ...(spec.package ? { package: spec.package } : {}),
       ...(spec.takes ? { takes: spec.takes } : {}),
       ...(spec.accepts ? { accepts: spec.accepts } : {}),
+      ...(spec.menu ? { menu: spec.menu } : {}),
     }));
   }
 
@@ -248,6 +257,18 @@ export class Commands {
     if (options.tab !== undefined && !spec.inTab) throw refuse(new OperationError('not-in-tab', `${spec.title} does not run in a tab, so it cannot be given one.`));
     const tab = options.tab === undefined ? {} : { tab: options.tab };
     const asked: Asked = { args: options.args ?? {}, ...tab };
+    const ready = options.source === 'outside' ? spec.ready?.(asked) : null;
+    if (ready) {
+      try {
+        await ready;
+      } catch (error) {
+        this.#tell({ ...done, error: failureOf(error, id) }, error);
+        throw error;
+      }
+      // Its package may have reloaded or stopped during that wait: the call starts over with what
+      // the command is now.
+      return this.#run(id, options);
+    }
     if (!(spec.available?.(asked) ?? true)) {
       const { code, message } = whyNot(spec, asked);
       throw refuse(new OperationError(code, message));
