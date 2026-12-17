@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { getNodeValue } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/operations';
-import { reservedIds, settingValueOf, type ManifestSetting } from '@cadflow/contracts/package';
+import { reservedIds, settingLimits, settingValueOf, type ManifestSetting } from '@cadflow/contracts/package';
 import { sameValue, type SettingInfo, type SettingValue } from '@cadflow/contracts/shell';
 import { JsoncFile } from './jsonc-file.ts';
 import { formatKeys, parseKeys } from './keys.ts';
@@ -185,7 +185,7 @@ export class Settings {
   set(id: string, value: SettingValue): SettingInfo {
     const definition = this.#definition(id);
     // A secret's value is never written into an error, which may be shown or logged.
-    if (!fits(definition, value)) throw new OperationError('invalid-value', definition.type === 'secret' ? `A secret is a text of up to 4000 characters.` : `${JSON.stringify(value)} is not a value ${id} takes.`);
+    if (!fits(definition, value)) throw new OperationError('invalid-value', definition.type === 'secret' ? `A secret is a text of up to ${settingLimits.secret} characters.` : `${JSON.stringify(value)} is not a value ${id} takes.`);
     if (definition.type === 'secret') this.#seal(id, value === '' ? null : (value as string));
     else this.#save([id], normal(definition, value));
     return this.#info(definition);

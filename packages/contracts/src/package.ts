@@ -120,6 +120,9 @@ const option = z
   .describe('One choice');
 const options = z.array(option).min(1).max(50).describe('The choices, in the order shown');
 
+/** The longest text in a list setting, the most texts the list holds, and the longest secret. */
+export const settingLimits = { listText: 500, listTexts: 200, secret: 4000 } as const;
+
 // What a value of each type may be, whatever the setting. settingValueOf narrows it to a setting's
 // options or limits.
 const valueOfType = {
@@ -131,9 +134,9 @@ const valueOfType = {
   // Any spelling: the runtime reads keys, and writes them short before it keeps or compares them.
   key: z.string(),
   color: z.string().regex(/^#[0-9a-f]{6}$/, 'Write a color as # and six hex digits in lowercase, such as #e0792f'),
-  list: z.array(z.string().min(1).max(500).describe('One text')).max(200),
+  list: z.array(z.string().min(1).max(settingLimits.listText).describe('One text')).max(settingLimits.listTexts),
   folder: z.string().max(1000),
-  secret: z.string().max(4000),
+  secret: z.string().max(settingLimits.secret),
 };
 
 /**
