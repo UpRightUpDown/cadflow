@@ -22,7 +22,8 @@ import { buildPackage } from '@cadflow/control/build';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, pressButton, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, type Page } from '../src/devtools.ts';
+import { button, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -49,8 +50,8 @@ async function pair(userFolder: string, overlay: Page, client: ControlClient): P
   const out: string[] = [];
   const err: string[] = [];
   const pairing = main(['pair', 'Shop report', '--access', 'act', '--user-folder', userFolder], { out: (t) => out.push(t), err: (t) => err.push(t) });
-  await waitFor('the request to pair', async () => (await client.call(programsList, {})).waiting);
-  await pressButton(overlay, 'Pair');
+  await poll('the request to pair', async () => (await client.call(programsList, {})).waiting);
+  await press(overlay, button('Pair'));
   assert.equal(await pairing, 0, err.join(''));
   return out.join('').trim();
 }
@@ -123,7 +124,7 @@ try {
     return (await Promise.all(nodeIds.map(async (nodeId) => ((await page.send('DOM.describeNode', { nodeId, depth: -1, pierce: true })) as { node: DomNode }).node))).map(textOf);
   };
   const screens = async () => (await hosts()).join('\n');
-  const panelSays = (text: string) => waitFor(`the panel to say "${text}"`, async () => (await screens()).includes(text), 20_000);
+  const panelSays = (text: string) => poll(`the panel to say "${text}"`, async () => (await screens()).includes(text), 20_000);
   await app.runCommand('shop.short-edges.show');
   await panelSays('3 of 4 edges are shorter than 2 mm.');
   await panelSays('1 selected item is not an edge, so it was left out.');
@@ -136,7 +137,7 @@ try {
   // and this changes only this page, never the account's choice.
   const theme = await page.read<string>('document.body.dataset.osTheme');
   const other = theme === 'dark' ? 'light' : 'dark';
-  const themed = (name: string) => waitFor(`the panel to take the ${name} theme`, () => page.read<boolean>(`[...document.querySelectorAll('[data-cadflow-screen]')].every((host) => host.getAttribute('data-theme') === ${JSON.stringify(name)})`), 10_000);
+  const themed = (name: string) => poll(`the panel to take the ${name} theme`, () => page.read<boolean>(`[...document.querySelectorAll('[data-cadflow-screen]')].every((host) => host.getAttribute('data-theme') === ${JSON.stringify(name)})`), 10_000);
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(other)}`);
   await themed(other);
   await app.drawn('shop');
@@ -163,7 +164,7 @@ try {
   };
   const fromPalette = async (command = 'shop.short-edges', search = 'Find short edges') => {
     await client.call(shellShow, { screen: 'palette', search });
-    await waitFor('the palette', () => overlay.read<boolean>(`!!document.querySelector('[cmdk-item][data-value="${command}"]')`));
+    await poll('the palette', () => overlay.read<boolean>(`!!document.querySelector('[cmdk-item][data-value="${command}"]')`));
     for (const type of ['keyDown', 'keyUp']) await overlay.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
     return finished(command);
   };
@@ -172,7 +173,7 @@ try {
   console.log(`  the palette with only a face selected: ${noEdges.error?.code}: ${noEdges.error?.message}`);
   // The person reads why, in the shell's notice.
   const shell = await findPage(profile, 'the shell page', (url) => /index\.html#?$/.test(url));
-  await waitFor('the notice', () => shell.read<boolean>(`document.body.innerText.includes('Select edges, then run it again.')`), 10_000);
+  await poll('the notice', () => shell.read<boolean>(`document.body.innerText.includes('Select edges, then run it again.')`), 10_000);
   await app.windowShot('ts-short-edges-palette-no-edges');
   shell.close();
   await call('cadflow.selection.set', { ids: [e031.id, e05.id, e19.id, e2.id, face.id] });
@@ -199,7 +200,7 @@ try {
   assert.deepEqual([rounded.source, rounded.error], ['shell', undefined]);
   const [newest] = (await client.call(proposalsList, {})).proposals;
   assert.ok(newest, 'The palette made a proposal.');
-  assert.deepEqual([newest.title, [...(newest.fillet?.edges ?? [])].sort()], ['Fillet 4 edges at 1 mm', [e031.id, e05.id, e19.id, e2.id].sort()]);
+  assert.deepEqual([newest.title, (newest.fillet?.edges ?? []).toSorted()], ['Fillet 4 edges at 1 mm', [e031.id, e05.id, e19.id, e2.id].toSorted()]);
   assert.equal(await features(), start, 'A proposal from the palette adds no feature.');
   console.log(`  the palette proposed ${newest.title} on the four selected edges, and the features are as they were`);
 
