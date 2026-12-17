@@ -27,7 +27,11 @@ const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknow
 for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({ theme });
   const { client, userFolder } = app;
-  const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', isOverlayPage);
+  // A run that cannot reach the overlay still closes its app.
+  const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', isOverlayPage).catch(async (error: unknown) => {
+    await app.quit().catch(() => undefined);
+    throw error;
+  });
   try {
     await client.call(tabsOpen, { url: 'https://example.com/' });
     const { port } = readControlFile(userFolder)!;
