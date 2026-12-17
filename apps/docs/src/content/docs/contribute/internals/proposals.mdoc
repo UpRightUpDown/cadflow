@@ -1,0 +1,34 @@
+---
+title: "Proposals"
+description: "Why a package's proposal is data that cadflow checks and never applies, and what applying one would have to prove."
+---
+
+A proposal is a change to the model that a package suggests and cadflow keeps as data. It crosses three layers. Page code asks for it, the main process checks and keeps it, and outside control reads it. None of them sends anything to Onshape for it.
+
+## What binds a proposal to the model
+
+Page code sends only the edges and the radius. The main process does every check in the tab the package asked from: it reads the model's observation, which holds the document, workspace, tab of the document, configuration and microversion, checks that each id is an edge of a part, and reads the observation again. It keeps the proposal only if the two reads match, so the edges belong to the model it names. None of this is left to the page runtime, because package code can reach the page's service directly and send any edges it likes.
+
+`proposals.check` reads the proposal's own page again, whether or not that tab is on screen. It never reads the tab on screen in its place, so a proposal can't pass against another document. Any change to the microversion makes the proposal stale, even one that leaves the edges as they were. The microversion is the document's, so an edit in any tab of the workspace counts, by anyone. Onshape keeps an edge's id across many edits, so the edges alone can't show that the model is the one the proposal was checked against.
+
+A stale proposal stays stale, so only a lasting change makes one: a new microversion, a closed tab, or a package that went off or was read again. The main process marks a package's proposals stale as it goes off, so turning it off and on again between checks can't hide the change. A tab that shows another tab of the document, another configuration or another page is only out of view: the check answers `not-available` and leaves the proposal as it was, and it passes again once the tab shows the same model.
+
+The main process keeps the newest proposals in memory, up to a limit, and loses them when cadflow closes. A paired program sees the proposals made in a tab while any of its calls ran there, as cadflow already counts a change made then as the program's. That can include one the person or another program caused at the same moment, since cadflow can't follow which call led to which proposal through a package's code. The reads that check a proposal are cadflow's own, so a program checking its proposals doesn't make that tab's other proposals its own. A proposal a program may not see answers `proposal-not-found`, so its id tells the program nothing. The control file's token is the person's and sees them all.
+
+## Why cadflow does not apply a proposal
+
+Onshape's page adds a feature with a message that names the tab of the document and the new feature. It carries no microversion and no other condition that Onshape checks. Onshape adds the feature to whatever the model is when the message arrives.
+
+Read two edges, change the depth of the extrude they belong to, then add a fillet on the edges read before: Onshape adds it with no warning. A collaborator's edit can land in the same way, between cadflow's last check and Onshape's add. cadflow has no way to refuse that edit at the moment Onshape applies the fillet, so it can't promise that the fillet lands on the model the proposal was checked against. `proposals.apply` therefore checks the proposal and refuses every time: `stale` when it no longer matches, `unsupported` when it does. It never sends the fillet and never retries.
+
+Applying stays unsupported until cadflow can show all three of these on the scratch document:
+
+- **Refusal at the point of application.** Onshape, or cadflow in the same turn as the add, refuses the fillet when the model changed after the check.
+- **Attribution.** The feature that appeared is the one cadflow sent. A step's `added` ids and its undo entry, `Insert feature : Fillet (<package>)`, show this for a package's own `partStudio.change`.
+- **The undo boundary.** One undo takes the fillet back only while it is on top of Onshape's undo list. A later edit by anyone is undone first, so cadflow has to say what Ctrl+Z would take back at the time it reports success.
+
+A package can still add a fillet itself with `partStudio.change`, as the person's own work under the same rules as any step. That is a change the package makes, not a proposal that cadflow applies.
+
+## Why proposing is not a reach
+
+A manifest's `proposes` lists the kinds a package proposes. It is not one of the reaches the person approves, because a proposal changes nothing, and page code that can propose can already change the model with `partStudio.change`. A reach for it would add a line to every update screen without guarding anything.

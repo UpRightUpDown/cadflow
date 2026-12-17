@@ -4199,6 +4199,62 @@ export interface ScreenTools {
   dialogRow(options: { feature?: string | string[]; after?: string }, draw: (dialog: OpenDialog) => ScreenNode): DialogRow;
 }
 
+/**
+ * Changes to the model your package proposes as data. A proposal changes nothing: cadflow keeps it,
+ * with the model it was made against, so outside programs, and the person through outside control,
+ * can read it, check it against the model and discard it with the `proposals` operations. cadflow
+ * does not apply one: the person applies it in Onshape. List each kind your code proposes in your manifest's `proposes`.
+ */
+export interface ProposeTools {
+  /**
+   * Proposes rounding edges of the Part Studio on screen with one fillet of one radius. cadflow reads
+   * the model, checks that each id is an edge of a part there, reads the model again, and keeps the
+   * proposal if the model did not change meanwhile. Nothing is sent to Onshape, and the
+   * model and the selection stay as they are. Answers the proposal, as `proposals.get` answers it.
+   * @places partStudio
+   * @throws not-allowed Your manifest's `proposes` does not list `fillet`.
+   * @throws invalid-args There are no edges or more than 500, an edge is given twice or is not an edge of a part in the Part Studio, or the radius is not above zero in mm, cm, m, in, ft or yd. The message names which.
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws stale The model changed while cadflow checked the edges. Propose it again.
+   * @throws not-available Onshape's page has changed and cadflow cannot read the model or its geometry.
+   * @throws failed The 3D view did not catch up with the model in time.
+   * @throws canceled The person ran Stop what is running before cadflow had checked the edges.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * cadflow.commands.handle('acme.round', async () => {
+   *   const edges = (await cadflow.selection.items()).filter((item) => item.kind === 'edge').map((item) => item.id);
+   *   if (edges.length === 0) return cadflow.notify('Select the edges to round first.');
+   *   const proposal = await cadflow.propose.fillet({ edges, radius: { value: 2, unit: 'mm' } });
+   *   cadflow.notify(`${proposal.title}. Apply it with Onshape's Fillet.`);
+   * });
+   */
+  fillet(fillet: { edges: string[]; radius: Length }): Promise<Proposal>;
+}
+
+/** A change to the model a package proposed, as cadflow keeps it. It says what the change would do, never that it was made. */
+export interface Proposal {
+  /** The id cadflow gave it, which the `proposals` operations take. */
+  id: string;
+  /** What kind of change it is. */
+  kind: 'fillet';
+  /** What it would do, in words, such as `Fillet 3 edges at 2 mm`. */
+  title: string;
+  /** The package that proposed it, as it was then. */
+  package: { id: string; name: string; version: string };
+  /** The model it was made against, as `model.observation` reads it, and cadflow's tab it was proposed in. */
+  target: Observation & { tab: number };
+  /** The edges to round, by Onshape's ids, and the radius. */
+  fillet: { edges: string[]; radius: Length };
+  /** `proposed` while it matched the model when cadflow last checked; `stale` once anything in its document changed, in any tab, its tab closed, or its package went off or changed; `discarded` once someone discarded it. */
+  state: 'proposed' | 'stale' | 'discarded';
+  /** Why it is stale or discarded. */
+  reason?: string;
+  /** When it was proposed, as an ISO time. */
+  made: string;
+  /** When cadflow last checked it against the model, as an ISO time. */
+  checked: string;
+}
+
 /** The system's clipboard, for a copy button. cadflow writes to it and never reads it. */
 export interface Clipboard {
   /**
@@ -4257,6 +4313,8 @@ export interface Cadflow {
   readonly lengths: Lengths;
   /** Run Onshape's own commands. */
   readonly onshape: OnshapeTools;
+  /** Propose changes to the model as data, which cadflow keeps for the person and outside programs to check, and which change nothing. */
+  readonly propose: ProposeTools;
   /** Show your interface: React, cadflow's components and icons, in places on screen, with ready-made messages, a pick and input over the view. In page code, and `progress` in host code too. */
   readonly screen: ScreenTools;
   /** Read and write files, in host code. */

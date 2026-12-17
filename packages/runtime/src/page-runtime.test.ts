@@ -2179,6 +2179,52 @@ describe('startPage', () => {
     });
   });
 
+  describe('proposing a fillet', () => {
+    // The toolkit calls the page makes for a proposal: none, since the main process reads the model.
+    function partStudio() {
+      const asked: string[] = [];
+      const page = tab({
+        call: (name: string) => {
+          asked.push(name);
+          return { error: { code: 'unknown-function', message: name } };
+        },
+      });
+      const run = async (code: string, proposes: PagePackage['proposes'] = ['fillet']) => {
+        await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`, 1, { proposes })]));
+        return () => page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>;
+      };
+      return { page, asked, run };
+    }
+
+    it('asks the main process to check and keep it, with only the edges and the radius', async () => {
+      const { page, asked, run } = partStudio();
+      // A length with toJSON goes as its plain form.
+      const out = await run("return await cadflow.propose.fillet({ edges: ['E1', 'E2'], radius: { value: 2, unit: 'mm', toJSON() { return { value: this.value, unit: this.unit }; } } });");
+      const service = await vi.waitUntil(() => page.of('service')[0]);
+      expect(service.request).toEqual({ name: 'proposals.fillet', edges: ['E1', 'E2'], radius: { value: 2, unit: 'mm' } });
+      await page.send({ type: 'answer', call: service.call, value: { id: 'p1', state: 'proposed' } });
+      expect(await out()).toEqual({ id: 'p1', state: 'proposed' });
+      expect(asked).toEqual([]);
+    });
+
+    it('refuses before asking the main process: a package that does not propose fillets, and bad arguments', async () => {
+      const tries = async (code: string, proposes?: PagePackage['proposes']) => {
+        const { page, run } = partStudio();
+        const out = await run(codeOf(code), proposes);
+        const answer = (await out()) as { code: string; message: string };
+        expect(page.of('service')).toEqual([]);
+        return answer;
+      };
+      const fillet = (edges: string, radius = "{ value: 2, unit: 'mm' }") => `cadflow.propose.fillet({ edges: ${edges}, radius: ${radius} })`;
+      expect(await tries(fillet("['E1']"), [])).toMatchObject({ code: 'not-allowed', message: expect.stringContaining('proposes') });
+      expect(await tries(fillet("['E1']", "{ value: 0, unit: 'mm' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('radius') });
+      expect(await tries(fillet("['E1']", "{ value: 2, unit: 'furlong' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('radius.unit') });
+      expect(await tries(fillet("['E1']", "{ value: 1e308, unit: 'm' }"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('millimeters') });
+      expect(await tries(fillet('[]'))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('at least one edge') });
+      expect(await tries(fillet("['E1', 'E1']"))).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('each edge once') });
+    });
+  });
+
   describe("asking cadflow for its services", () => {
     // Runs `code` in package acme.a and answers the promise it set as globalThis.out.
     async function asking(code: string) {

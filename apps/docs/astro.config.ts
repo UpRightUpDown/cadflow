@@ -49,6 +49,7 @@ export default defineConfig({
               { label: 'Architecture', collapsed: true, items: [{ autogenerate: { directory: 'contribute/internals/architecture' } }] },
               { label: "Onshape's page", collapsed: true, items: [{ autogenerate: { directory: 'contribute/internals/onshape' } }] },
               { slug: 'contribute/internals/control' },
+              { slug: 'contribute/internals/proposals' },
               { slug: 'contribute/internals/screen' },
               { slug: 'contribute/internals/testing' },
               { slug: 'contribute/internals/release' },

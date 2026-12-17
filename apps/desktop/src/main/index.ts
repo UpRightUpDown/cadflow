@@ -171,6 +171,7 @@ const packages = new Packages({
     },
     tabs: () => shell?.tabs.list().map((tab) => tab.id) ?? [],
     pageOf: (tab) => tabContents(tab)?.id ?? null,
+    tabOf,
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
