@@ -2577,6 +2577,25 @@ describe('reads of the model', () => {
     expect(watching.filter((w) => w.startsWith('stop'))).toHaveLength(4);
   });
 
+  it('tells nothing of a live read stopped in the same turn it started', async () => {
+    const page = tab({ watch: () => () => {} });
+    await page.send(
+      packages([
+        pkg(
+          'acme.a',
+          `globalThis.states = [];
+           globalThis.live = cadflow.live(() => new Promise(() => {}), (state) => states.push(state.status));
+           live.start();
+           live.stop();`,
+        ),
+      ]),
+    );
+    await page.settle();
+    const world = page.worlds[0]!.context as { states: string[]; live: { state: { status: string } } };
+    expect(world.live.state.status).toBe('stopped');
+    expect(world.states).toEqual([]);
+  });
+
   it('holds a stale read until the change it saw is told, keeping the last answer, and tells it only if none comes', async () => {
     const told = new Map<string, (data: unknown) => void>();
     const page = tab({ watch: (kind, fn) => (told.set(kind, fn), () => {}) });

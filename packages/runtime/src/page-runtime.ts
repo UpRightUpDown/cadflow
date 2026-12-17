@@ -382,8 +382,9 @@ const bootstrap = `(() => {
     let reading = false;
     let state = Object.freeze({ status: 'stopped' });
     let holding = null;
-    // A failing onState is the package's own error, reported as any it leaves uncaught.
-    const tell = (next) => { state = Object.freeze(next); const told = state; void Promise.resolve().then(() => onState(told)); };
+    // A failing onState is the package's own error, reported as any it leaves uncaught. A state
+    // told just before a stop is not passed on after it.
+    const tell = (next) => { state = Object.freeze(next); const told = state; void Promise.resolve().then(() => { if (stops) onState(told); }); };
     const run = () => {
       if (!stops || reading) return;
       reading = true;

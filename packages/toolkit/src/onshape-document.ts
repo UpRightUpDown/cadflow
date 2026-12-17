@@ -776,6 +776,7 @@ export function documentKit(world: PageWorld): void {
       const measured = answer.measurements ?? [];
       const found = measured.find((m) => m.measurementType === 10 && Number.isFinite(m.value));
       if (found) answers.push({ edge, length: { value: mm(found.value), unit: 'mm' } });
+      else if (answer.error === undefined && measured.length === 0) answers.push({ edge, error: { code: 'failed', message: `Onshape gave no answer for ${edge.id}.` } });
       else if (answer.error !== 0 || measured.length > 0) answers.push({ edge, error: { code: 'not-an-edge', message: `${edge.id} is not an edge: Onshape measures no length of it.` } });
       else answers.push({ edge, error: { code: 'not-found', message: `Onshape has no edge ${edge.id}${assembly ? ` on ${edge.path!.join(' > ')}` : ''}.` } });
     }
