@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { eventsRead } from '@cadflow/contracts/events';
 import { commandsRun, shellShow } from '@cadflow/contracts/shell';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage, onOnshape } from '../src/devtools.ts';
+import { findPage, isOverlayPage, onOnshape } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { poll } from '../src/poll.ts';
 import { launchOnshape } from '../src/launcher.ts';
@@ -28,7 +28,7 @@ async function mcp(method: string, params: Record<string, unknown>) {
   return answer.result;
 }
 
-const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
+const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', isOverlayPage);
 try {
   const mark = await logMark(client);
   await onOnshape(

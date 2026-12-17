@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { appQuit, tabsClose, tabsOpen } from '@cadflow/contracts/operations';
 import type { ControlClient } from '@cadflow/control/client';
 import { launch } from '@cadflow/control/launch';
+import { shellPage } from '@cadflow/contracts/shell-page';
 import type { TestRun } from '@cadflow/contracts/test-run';
 import { poll, Stop } from './poll.ts';
 
@@ -23,7 +24,7 @@ export async function startWithDevtools(options: { userFolder: string; profile: 
   // A restart on the same profile must read the port this start writes, not the last one's.
   rmSync(join(profile, 'DevToolsActivePort'), { force: true });
   const show = options.show ?? env.CADFLOW_SHOW_WINDOW === '1';
-  const { client, child } = await launch({ userFolder, profile, detached: options.detached ?? false, show, test: options.test, env, args: ['--remote-debugging-port=0', ...(options.args ?? [])] });
+  const { client, child } = await launch({ userFolder, profile, detached: options.detached ?? false, show, test: { ...options.test, devTools: true }, env, args: ['--remote-debugging-port=0', ...(options.args ?? [])] });
   if (!child) {
     await client.close();
     throw new Error(`cadflow already runs on ${userFolder}. Start on an empty folder.`);
@@ -63,6 +64,19 @@ async function pages(port: number): Promise<Target[]> {
   const answer = await fetch(`http://127.0.0.1:${port}/json/list`);
   return ((await answer.json()) as Target[]).filter((target) => target.type === 'page');
 }
+
+// The built shell's page and what follows its #, which tells the window's page from the overlay's.
+function shellRole(url: string): string | null {
+  const at = url.indexOf('#');
+  const [page, role] = at < 0 ? [url, ''] : [url.slice(0, at), url.slice(at + 1)];
+  return page === shellPage ? role : null;
+}
+
+/** Whether a page's address is the shell's own page in the window, for `findPage`. */
+export const isShellPage = (url: string): boolean => shellRole(url) === '';
+
+/** Whether a page's address is the shell's overlay, for `findPage`. */
+export const isOverlayPage = (url: string): boolean => shellRole(url) === 'overlay';
 
 /** One page, driven through DevTools. */
 export class Page {

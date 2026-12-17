@@ -1,9 +1,31 @@
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isAbsolute, join, relative } from 'node:path';
+import { shellPage, shellScheme } from '@cadflow/contracts/shell-page';
 
-/** The address of cadflow's own shell page: the dev server in development, else the built file. */
-export function shellPageUrl(devServer: string | undefined, outDir: string): string {
-  return devServer ?? pathToFileURL(join(outDir, '../renderer/index.html')).href;
+/** The session the shell's pages live in. Only it serves `shellScheme`, so no tab's page can load them. */
+export const shellPartition = 'cadflow-shell';
+
+/** The address of cadflow's own shell page: the dev server in development, else the built page. */
+export function shellPageUrl(devServer: string | undefined): string {
+  return devServer ?? shellPage;
+}
+
+/**
+ * The file under `root`, the built shell's folder, that a `shellScheme` address names, or null for
+ * any other address, including one that climbs out of `root`.
+ */
+export function shellFile(root: string, url: string): string | null {
+  if (!URL.canParse(url)) return null;
+  const { protocol, host, pathname } = new URL(url);
+  if (protocol !== `${shellScheme}:` || host !== new URL(shellPage).host) return null;
+  let path: string;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  const file = join(root, path);
+  const inside = relative(root, file);
+  return inside === '' || inside.startsWith('..') || isAbsolute(inside) ? null : file;
 }
 
 /**
@@ -11,9 +33,11 @@ export function shellPageUrl(devServer: string | undefined, outDir: string): str
  * operations: the shell's pages carry a bridge with full access, so a page that got into one some
  * other way, such as a link dropped on it, must be refused.
  */
-export function isShellPage(url: string, page: string): boolean {
+export function isOwnPage(url: string, page: string): boolean {
   if (!URL.canParse(url) || !URL.canParse(page)) return false;
   const [a, b] = [new URL(url), new URL(page)];
-  if (b.protocol === 'file:') return a.protocol === 'file:' && a.pathname === b.pathname;
-  return a.origin === b.origin;
+  // Whole addresses, not origins: a scheme such as cadflow-shell or data has the origin "null".
+  a.hash = '';
+  b.hash = '';
+  return a.href === b.href;
 }

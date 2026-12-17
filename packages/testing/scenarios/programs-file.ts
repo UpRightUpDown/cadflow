@@ -10,7 +10,7 @@ import { shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { findPage } from '../src/devtools.ts';
+import { findPage, isOverlayPage, isShellPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { button, press } from '../src/input.ts';
 import { poll } from '../src/poll.ts';
@@ -29,8 +29,8 @@ for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({ theme });
   const { client, userFolder } = app;
   const profile = join(app.run, 'profile');
-  const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('#overlay'));
-  const shell = await findPage(profile, 'the shell page', (url) => url.startsWith('file:') && !url.endsWith('#overlay'));
+  const overlay = await findPage(profile, 'the overlay page', isOverlayPage);
+  const shell = await findPage(profile, 'the shell page', isShellPage);
   const file = join(userFolder, 'programs.json');
   try {
     await client.call(tabsOpen, { url: 'https://example.com/' });

@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
@@ -35,8 +35,9 @@ import { registerBrowserOperations } from './operations.ts';
 import { registerRuns } from './runs.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
-import { registerPackageTabScheme, startPackageTabs } from './package-tabs.ts';
+import { packageTabSchemeEntry, startPackageTabs } from './package-tabs.ts';
 import { offScreenBounds, readSessionFile } from './session-state.ts';
+import { serveShellPages, shellSchemeEntry } from './shell-pages.ts';
 import { ShellWindow } from './shell-window.ts';
 import { tabOf } from './tabs.ts';
 import { tabEvents } from './tab-events.ts';
@@ -65,6 +66,11 @@ const testRun = (() => {
 // start never does.
 let unseen = testRun.hidden === true;
 if (testRun.theme) nativeTheme.themeSource = testRun.theme;
+// DevTools reach every page, the Onshape session among them, so an installed cadflow opens them
+// only for a test run that asks, to drive its pages through them. A run from source is a developer's.
+const devTools = !app.isPackaged || testRun.devTools === true;
+const ignoredSwitches = devTools ? [] : ['remote-debugging-port', 'remote-debugging-pipe'].filter((name) => app.commandLine.hasSwitch(name));
+for (const name of ignoredSwitches) app.commandLine.removeSwitch(name);
 // One cadflow per profile: a second start would share its cookies and session file. It hands
 // over to the first, which comes to the front, unless it is an unseen run, which only ends.
 if (!app.requestSingleInstanceLock({ hidden: unseen })) {
@@ -76,7 +82,8 @@ if (!app.requestSingleInstanceLock({ hidden: unseen })) {
 // Set once the first window is up.
 let started = false;
 
-registerPackageTabScheme();
+// Electron takes these once, before the app is ready.
+protocol.registerSchemesAsPrivileged([packageTabSchemeEntry, shellSchemeEntry]);
 
 const folder = userFolder(process.env, app.getPath('home'));
 // Asked before the log is written there: a user folder with nothing in it has not seen the tour.
@@ -104,6 +111,7 @@ app.on('quit', () => {
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
 if (held instanceof Error) log.write('warn', 'cadflow', `cadflow could not hold the user folder, so another cadflow could open it too: ${held.message}`);
+for (const name of ignoredSwitches) log.write('warn', 'cadflow', `--${name} was ignored: an installed cadflow opens DevTools only for a test run that asks for them.`);
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.
@@ -588,6 +596,7 @@ let control: ControlServer | null = null;
 
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
+  serveShellPages(join(import.meta.dirname, '../renderer'));
   startPackageTabs(packages);
   keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
   openWindow();

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { commandsRun } from '@cadflow/contracts/shell';
-import { findPage, type Page } from '../src/devtools.ts';
+import { findPage, isOverlayPage, isShellPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { poll } from '../src/poll.ts';
 import { launchApp, launchOnshape } from '../src/launcher.ts';
@@ -65,7 +65,7 @@ for (let i = 0; i < 5; i++) {
   const before = Date.now();
   const app = await launchApp();
   try {
-    const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => /index\.html#?$/.test(url));
+    const shell = await findPage(join(app.run, 'profile'), 'the shell page', isShellPage);
     // The page can be found while it is still loading, which ends a read sent to it; the paint is
     // kept in the page's timeline, so reading again loses nothing.
     const painted = await poll('the shell to draw', () => within('the shell to draw', shell.read<number>(`new Promise((done) => new PerformanceObserver((list) => {
@@ -87,7 +87,7 @@ try {
 
   // Palette: from its command to the frame that shows its search box. The first opening is the
   // slowest, as the overlay's code warms up.
-  const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('index.html#overlay'));
+  const overlay = await findPage(profile, 'the overlay page', isOverlayPage);
   const palette: number[] = [];
   for (let i = 0; i < 9; i++) {
     await armDrawn(overlay, 'the last palette to close', `!document.querySelector('[cmdk-input]')`, `document.querySelector('[cmdk-input]')`);

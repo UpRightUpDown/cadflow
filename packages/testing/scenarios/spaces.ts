@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { currentSpace, panes } from '@cadflow/contracts/layout';
 import { layoutGet, tabsList, tabsOpen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
-import { findPage } from '../src/devtools.ts';
+import { findPage, isShellPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
@@ -44,7 +44,7 @@ try {
       const width = async () => (await app.client.call(tabsScreenshot, { id: notes })).width;
       const splitWidth = await width();
       // The shell draws once its state arrives: wait for a row for each tab before the picture.
-      const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => url.startsWith('file:') && !url.endsWith('#overlay'));
+      const shell = await findPage(join(app.run, 'profile'), 'the shell page', isShellPage);
       try {
         await poll('a sidebar row for each tab', () => shell.read<boolean>("document.querySelectorAll('[data-row]').length === 4"));
       } finally {
