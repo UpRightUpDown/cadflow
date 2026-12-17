@@ -49,7 +49,7 @@ A `Length` is plain data, `{ value, unit }`, the same in page code, host code an
 ```ts
 cadflow.commands.handle('acme.short', async () => {
   const read = await cadflow.selection.edgeLengths();
-  const under = cadflow.lengths.parse(String(cadflow.settings.get('acme.under')), { positive: true });
+  const under = cadflow.lengths.parse('2 mm', { positive: true });
   const short = read.edges.filter((e) => 'length' in e && cadflow.lengths.compare(e.length, under) < 0);
   if (read.edges.length === 0) return cadflow.notify('Select edges to measure them.');
   cadflow.notify(`${short.length} of ${read.edges.length} edges are shorter than ${under.value} ${under.unit}${read.complete ? '' : ', and some could not be measured'}.`);

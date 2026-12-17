@@ -2,8 +2,8 @@
 // before it builds, and `--app` prints what the app's build puts into docs.read. `--app`, and `--site`
 // with `--inputs`, print the files the docs are made from, so a dev server makes them again when one
 // changes. `--check` (npm run check:docs) fails when an API item has no doc comment or example, when
-// an example does not type-check against packages/api/cadflow.d.ts, is not plain JavaScript or shows a
-// panel acme does not declare, or when the docs cannot be made. The examples run against Onshape in
+// an example does not type-check against packages/api/cadflow.d.ts, is not plain JavaScript or names a
+// panel or setting its package does not declare, or when the docs cannot be made. The examples run against Onshape in
 // the api-examples scenario.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -75,18 +75,38 @@ function exampleProblems(examples: Example[]): string[] {
     }
   }
   const code = examples.filter((e) => e.lang === 'ts');
+  // The panels and settings an example may name: acme's, and those of a manifest its guide shows.
+  const named = [
+    { kind: 'panel', calls: /\.screen\.panel\(/g, ids: /\.screen\.panel\(\s*'([^']+)'/g },
+    { kind: 'setting', calls: /\.settings\.(?:get|set)\(/g, ids: /\.settings\.(?:get|set)\(\s*'([^']+)'/g },
+  ] as const;
+  const fileOf = (where: string) => where.split(', line ')[0];
+  const declared = (where: string, kind: 'panel' | 'setting'): Set<string> => {
+    const listed = (manifest: { panels?: { id: string }[]; settings?: { id: string }[] }) => (kind === 'panel' ? manifest.panels : manifest.settings) ?? [];
+    const ids = new Set(listed(acmeManifest).map((item) => item.id));
+    for (const shown of examples.filter((e) => e.schema === 'manifest' && fileOf(e.where) === fileOf(where))) {
+      try {
+        for (const item of listed(JSON.parse(shown.code) as Parameters<typeof listed>[0])) ids.add(item.id);
+      } catch {
+        // A manifest that is not JSON is refused below.
+      }
+    }
+    return ids;
+  };
   for (const example of code) {
     try {
       AsyncFunction(example.code);
     } catch (error) {
       problems.push(`${example.where}: the example is not plain JavaScript, so page code cannot run it: ${(error as Error).message}`);
     }
-    // cadflow refuses a panel its package's manifest does not declare, so the example would fail as it runs.
-    // An id the check cannot read is refused too, so none goes unchecked.
-    const ids = [...example.code.matchAll(/\.screen\.panel\(\s*'([^']+)'/g)].map((m) => m[1]!);
-    if (ids.length !== [...example.code.matchAll(/\.screen\.panel\(/g)].length) problems.push(`${example.where}: name each panel the example shows in single quotes, so the check can find it among acme's panels.`);
-    for (const id of ids) {
-      if (!acmeManifest.panels.some((panel) => panel.id === id)) problems.push(`${example.where}: ${id} is not one of acme's panels in packages/api/acme.ts, so cadflow refuses it as the example runs.`);
+    // cadflow refuses a panel or setting its package's manifest does not declare, so the example would
+    // fail as it runs. An id the check cannot read is refused too, so none goes unchecked.
+    for (const { kind, calls, ids } of named) {
+      const found = [...example.code.matchAll(ids)].map((m) => m[1]!);
+      if (found.length !== [...example.code.matchAll(calls)].length) problems.push(`${example.where}: name each ${kind} the example uses in single quotes, so the check can find it in its manifest.`);
+      for (const id of found) {
+        if (!declared(example.where, kind).has(id)) problems.push(`${example.where}: ${id} is not one of acme's ${kind}s in packages/api/acme.ts or of a manifest its guide shows, so cadflow refuses it as the example runs.`);
+      }
     }
   }
   for (const example of examples.filter(isJson)) {
