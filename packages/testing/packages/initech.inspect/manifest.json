@@ -1,12 +1,12 @@
 {
-  // An example package that runs another package's command. Its host code runs Acme edges' Find
+  // An example package that runs another package's command. Its host code runs Acme typed's Find
   // short edges, which its needs list, so the person sees that line before turning it on.
   "id": "initech.inspect",
   "name": "Initech inspect",
   "version": "1.0.0",
   "developer": "Initech",
-  "description": "Inspects a part's edges with Acme edges' Find short edges.",
+  "description": "Inspects a part's edges with Acme typed's Find short edges.",
   "host": "host.js",
-  "needs": [{ "id": "acme.edges", "optional": true, "commands": ["acme.edges.short"] }],
+  "needs": [{ "id": "acme.typed", "optional": true, "commands": ["acme.typed.short"] }],
   "commands": [{ "id": "initech.inspect.edges", "title": "Inspect edges", "places": ["app"] }]
 }
