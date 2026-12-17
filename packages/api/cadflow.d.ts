@@ -1375,7 +1375,7 @@ export interface Commands {
   /**
    * Gives cadflow the code to run for one of your package's commands. cadflow runs it when the
    * person presses the command's key or picks it in the palette, when an outside program runs it,
-   * or when a package's code runs it with `commands.run`: page code in the tab on screen, the tab an outside program named, or the tab the calling package's code runs in; host code in your host. The code gets the command's arguments: those its caller gave,
+   * or when a package's code runs it with `commands.run`: page code in the active tab, the tab its caller named, or the tab the calling package's code runs in; host code in your host. The code gets the command's arguments: those its caller gave,
    * as changed by any package on the way, or an empty object, and who ran it. When the manifest gives the command
    * `args`, cadflow fills in its `defaults` and checks the arguments first, so the code gets only
    * arguments that fit. What the code returns, as JSON, is the command's answer to outside control;
@@ -1582,9 +1582,9 @@ export interface CommandFinishedEvent {
  * rest happened already, and each handler is told.
  */
 export interface EventMap extends PackageEvents {
-  /** Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen, or the tab an outside program named. The commands that manage packages, such as `packages.turnOff`, skip it, so no package can stop one; and so do those only the person runs. */
+  /** Before: a command is about to run, asked for by a key, the shell, an outside program or a package's code. Runs in the active tab, or the tab its caller named, or, from a package's page code, that code's tab. The commands that manage packages, such as `packages.turnOff`, skip it, so no package can stop one; and so do those only the person runs. */
   'command.running': CommandEvent;
-  /** After: a command finished, with its result or its error. Told in the tab on screen, or the tab an outside program named, for every command but those only the person runs. */
+  /** After: a command finished, with its result or its error. Told in the tab it ran in: the active tab, the tab its caller named, or a package's page code's tab, for every command but those only the person runs. */
   'command.finished': CommandFinishedEvent;
   /** Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. */
   'tab.closing': { tab: number };

@@ -2496,9 +2496,8 @@ describe("a package running another package's command", () => {
       keymap,
       log: () => {},
       onChange: () => {},
-      toolkitFail: [],
       hosts: { spawn: () => new FakeHostProcess() },
-      desktop: { openTab: async () => 0, tabs: () => [101, 102], pageOf: (tab) => tab - 100, awake: () => () => {}, alert: () => {}, play: () => {} },
+      desktop: { openTab: async () => 0, tabs: () => [101, 102], pageOf: (tab) => tab - 100, awake: () => () => {} },
     });
     packages.load();
     return { commands, packages };

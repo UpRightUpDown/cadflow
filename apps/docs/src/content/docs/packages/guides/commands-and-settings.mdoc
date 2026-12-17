@@ -61,7 +61,7 @@ cadflow.commands.handle('acme.count', async () => {
 });
 ```
 
-A command runs in the [active tab](/glossary/), even when several panes are visible, or in the tab an outside program named, which may be out of sight. If the current space is empty, no document is in the tab, the document has not opened yet, or your package has not started in it, the command does not run and outside control gets `not-available`; a named tab that is not open gets `tab-not-found`. If the tab is not one of the command's places, it gets `wrong-place`, and while your package is off, `package-off`.
+A command runs in the [active tab](/glossary/), even when several panes are visible, or in the tab an outside program or another package's code named, which may be out of sight. Run from another package's page code, it runs in that code's tab. If the current space is empty, no document is in the tab, the document has not opened yet, or your package has not started in it, the command does not run and outside control gets `not-available`; a named tab that is not open gets `tab-not-found`. If the tab is not one of the command's places, it gets `wrong-place`, and while your package is off, `package-off`.
 
 A command in page code has 60 seconds to answer. If the handler has not returned by then, the command fails with `failed`, and the message says it did not finish within 60 seconds. cadflow does not stop the handler, and drops what it returns later. Time spent waiting on the person does not count. That is while your package holds the keyboard and pointer, as `screen.pick`, `screen.ask` and `screen.takeInput` do, while your host shows a `files.pick` dialog, and while the person decides on an outside program's change. A handler that waits that long on anything else still fails.
 
