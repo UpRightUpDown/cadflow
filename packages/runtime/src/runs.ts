@@ -143,7 +143,7 @@ export class Runs {
       .run(id, { ...(args ? { args } : {}), ...(tab === undefined ? {} : { tab }), source: caller.via === 'shell' ? 'shell' : 'outside', starting })
       .then(
         ({ value, stoppedBy }) => this.#end(run, refused && !stoppedBy ? { status: 'failed', error: this.#failure(refused, id) } : stoppedBy ? { status: 'stopped', stoppedBy, ...(value === undefined ? {} : { result: value as never }) } : { status: 'done', ...(value === undefined ? {} : { result: value as never }) }),
-        (error: unknown) => this.#end(run, { status: 'failed', error: this.#failure(error, id) }),
+        (error: unknown) => this.#end(run, { status: 'failed', error: this.#failure(refused ?? error, id) }),
       )
       .finally(() => {
         const left = (this.#inFlight.get(owner) ?? 1) - 1;

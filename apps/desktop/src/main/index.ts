@@ -526,7 +526,7 @@ packages.ownTabs = {
   isOpen: (url) => shell?.tabs.find(url) !== undefined,
 };
 registerBrowserOperations(operations, browser);
-registerRuns(operations, { commands, programs, log, tabOpen, off: (id) => packages.describeCommand(id)?.unavailable });
+registerRuns(operations, { commands, programs, log, tabOpen, off: (id) => packages.describeCommand(id)?.unavailable ?? packages.unusableOwner(id) });
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
 operations.handle(shellNotify, ({ text }) => {

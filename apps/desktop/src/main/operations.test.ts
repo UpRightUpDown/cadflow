@@ -76,6 +76,14 @@ describe('registerBrowserOperations', () => {
     proceed();
     await expect(still).resolves.toEqual({ result: 'went' });
     expect(ran).toEqual(['ran']);
+    // A handler's answer that the command's result does not allow does not hide the refusal.
+    commands.register({ id: 'acme.count', title: 'Count', result: { type: 'number' }, run: () => (ran.push('counted'), 1) });
+    const typed = operations.call(commandsRun.name, { id: 'acme.count' }, program);
+    await settle();
+    paired.delete('p1');
+    proceed();
+    await expect(typed).rejects.toMatchObject({ code: 'not-allowed' });
+    expect(ran).toEqual(['ran']);
   });
 
   it('turns a package off through its command, so outside control and the Packages screen run the same one', async () => {

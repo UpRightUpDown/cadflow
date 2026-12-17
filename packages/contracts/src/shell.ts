@@ -247,7 +247,8 @@ export const commandsRun = defineOperation({
     'not-allowed': "Only the person can run this command, from a key or the palette, or the program lost the access it needs before the command's code started.",
     refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.',
     failed: 'The command ran and failed. The message says why.',
-  },});
+  },
+});
 
 export const settingsList = defineOperation({
   name: 'settings.list',

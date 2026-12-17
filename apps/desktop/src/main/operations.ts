@@ -159,6 +159,8 @@ export function registerBrowserOperations(
       if (program !== undefined && !programs.allows(program, needed)) throw (refused = new OperationError('not-allowed', `The program no longer has ${needed} access, so ${id} did not start.`));
     };
     const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller), starting, ...(tab === undefined ? {} : { tab }) }).catch((error: unknown) => {
+      // The refusal stands over what the chain did next, such as an answer its result does not allow.
+      if (refused) throw refused;
       // A command whose package is installed but not on, or went off while its chain ran, says so.
       // So does one whose package cannot be used, whose manifest cadflow could not read.
       const off = error instanceof OperationError && error.code === 'command-not-found' ? (packages.describeCommand(id)?.unavailable ?? packages.unusableOwner(id)) : undefined;

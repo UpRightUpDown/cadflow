@@ -620,6 +620,9 @@ describe('Packages', () => {
       // A tab with no page yet, and one whose page is gone, are no page: never the tab on screen.
       await expect(commands.run('acme.views.turn', { source: 'outside', tab: 3 })).rejects.toMatchObject({ code: 'not-available' });
       await expect(commands.run('acme.views.turn', { source: 'outside', tab: 103 })).rejects.toMatchObject({ code: 'not-available' });
+      // Why it cannot run is the tab named's: a Part Studio command in an Assembly there is in the wrong place.
+      packages.pages.receive(1, { type: 'place', place: 'assembly' });
+      await expect(commands.run('acme.views.count', { source: 'outside', tab: 101 })).rejects.toMatchObject({ code: 'wrong-place', message: 'Count features works in Part Studios, not in the tab named.' });
     });
 
     it('keeps the tab named awake until the command finishes, though a handler answered without waiting for it', async () => {

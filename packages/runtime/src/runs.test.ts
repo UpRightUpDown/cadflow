@@ -210,6 +210,20 @@ describe('Runs', () => {
     expect(await runs.get(run.id, program('p1'))).toMatchObject({ status: 'failed', error: { code: 'not-allowed' } });
   });
 
+  it("keeps a run's lost access as its failure when a handler answers what its command's result does not allow", async () => {
+    const { commands, runs, ran, chains, hold, paired } = setUp();
+    commands.register({ id: 'acme.count', title: 'Count', result: { type: 'number' }, run: () => (ran.push({ args: {}, tab: undefined, programs: [] }), 1) });
+    hold();
+    const { run } = runs.start({ id: 'acme.count' }, program('p1'));
+    paired.delete('p1');
+    await expect(chains[0]!.proceed()).rejects.toMatchObject({ code: 'not-allowed' });
+    chains[0]!.answer({ value: 'swallowed' });
+    await settle();
+    expect(ran).toEqual([]);
+    paired.set('p1', 'act');
+    expect(await runs.get(run.id, program('p1'))).toMatchObject({ status: 'failed', error: { code: 'not-allowed' } });
+  });
+
   it('does not answer a read that waited while its program was lowered with what the run made at act', async () => {
     const { runs, release, paired } = setUp();
     const { run } = runs.start({ id: 'acme.slow' }, program('p1'));
