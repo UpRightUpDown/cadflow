@@ -250,3 +250,13 @@ describe('a typed command', () => {
     expect(problems(typed({ args: under, defaults: { strict: 'yes' } }))).toEqual([expect.stringMatching(/^commands\.0\.defaults\.strict: The default does not fit strict: /)]);
   });
 });
+
+describe("a manifest that runs another package's commands", () => {
+  const scout = (need: object) => ({ id: 'scout', name: 'Scout', version: '1.0.0', developer: 'Scout', page: 'page.js', needs: [{ id: 'shop', ...need }] });
+  const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
+
+  it("lists them in the need for their package, each once and each that package's", () => {
+    expect(problems(scout({ commands: ['shop.short', 'shop.tally'] }))).toEqual([]);
+    expect(problems(scout({ commands: ['acme.turn', 'shop.short', 'shop.short'] }))).toEqual(['needs.0.commands.0: acme.turn is not a command of shop. Start it with shop.', 'needs.0.commands.2: shop.short is listed twice']);
+  });
+});

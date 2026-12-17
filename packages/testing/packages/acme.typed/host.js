@@ -1,6 +1,9 @@
 // Acme typed's host code. The arguments arrive checked, with their defaults filled in.
 
-cadflow.commands.handle('acme.typed.short', ({ lengths, under, strict }) => lengths.filter((length) => (strict ? length < under : length <= under)));
+cadflow.commands.handle('acme.typed.short', ({ lengths, under, strict }, info) => {
+  if (info.package) console.log(`${info.package} ran Find short edges.`);
+  return lengths.filter((length) => (strict ? length < under : length <= under));
+});
 
 // Answers text where its manifest promises numbers, so a scenario can show cadflow refuse it.
 cadflow.commands.handle('acme.typed.sloppy', ({ lengths }) => lengths.map(String));

@@ -470,9 +470,23 @@ const manifestNeed = z
       .boolean()
       .default(false)
       .describe('Whether your package also works without it. A required package is turned on first, and your package does not run without it'),
+    commands: z
+      .array(ownId.describe("A command's id, such as acme.edges.short"))
+      .max(50)
+      .optional()
+      .describe("The commands of this package your code runs with cadflow.commands.run, by id. The person sees each before turning your package on, and a release that runs more waits for them to agree"),
   })
   .strict()
-  .meta({ description: 'A package whose functions your code calls or whose events it hears', examples: [{ id: 'acme' }, { id: 'globex', optional: true }] });
+  .superRefine((need, context) => {
+    for (const [index, command] of (need.commands ?? []).entries()) {
+      if (!command.startsWith(`${need.id}.`)) context.addIssue({ code: 'custom', path: ['commands', index], message: `${command} is not a command of ${need.id}. Start it with ${need.id}.` });
+      if (need.commands!.indexOf(command) !== index) context.addIssue({ code: 'custom', path: ['commands', index], message: `${command} is listed twice` });
+    }
+  })
+  .meta({
+    description: 'A package whose functions your code calls, whose events it hears or whose commands it runs',
+    examples: [{ id: 'acme' }, { id: 'globex', optional: true }, { id: 'acme.edges', commands: ['acme.edges.short'] }],
+  });
 
 const manifestTab = z
   .object({

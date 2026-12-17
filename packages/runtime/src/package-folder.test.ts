@@ -169,6 +169,11 @@ describe('reachesOf', () => {
     expect(manifest.safeParse({ ...base, host: 'host.js', asks: { workspaces: true } }).error?.issues).toEqual([expect.objectContaining({ path: ['asks', 'workspaces'] })]);
   });
 
+  it("names each command of another package it runs, so a release that runs one more waits for you", () => {
+    const m = manifest.parse({ ...base, page: 'page.js', needs: [{ id: 'shop', commands: ['shop.short'] }] });
+    expect(reachesOf(m)).toEqual([expect.objectContaining({ kind: 'pages' }), { kind: 'command:shop:shop.short', text: 'The command shop.short of shop, which it runs as you would from the palette.' }]);
+  });
+
   it('asks for no folder when there is no host to read it', () => {
     const m = manifest.parse({ ...base, page: 'page.js', settings: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }] });
     expect(reachesOf(m).map((reach) => reach.kind)).toEqual(['pages']);

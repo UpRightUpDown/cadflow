@@ -1078,9 +1078,22 @@ describe('startPage', () => {
       expect(out).toEqual(['not-available', 'not-available', 'not-available', 'not-available']);
     });
 
-    it("runs no commands in page code, which only a package's own tab does", async () => {
-      const { out } = await from(`try { await cadflow.commands.run('globex.b.go'); return 'ran'; } catch (e) { return e.code + ': ' + e.message; }`);
-      expect(out).toMatch(/^not-available: .*own tab/);
+    it("runs another package's command through the main process, and tells the command's code who ran it", async () => {
+      const page = tab();
+      await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', (args, info) => info.package ?? 'the person');"), pkg('globex.b', "globalThis.out = cadflow.commands.run('acme.a.go', { n: 1 });", 1, needsA)]));
+      const asked = page.of('commandCall')[0]!;
+      expect(asked).toEqual({ type: 'commandCall', call: expect.any(Number), package: 'globex.b', revision: 1, command: 'acme.a.go', args: { n: 1 } });
+      await page.send({ type: 'answer', call: asked.call, value: { result: 'ran' } });
+      expect(await (page.worlds.find((w) => w.name === 'globex.b')?.context.out as Promise<unknown>)).toEqual({ result: 'ran' });
+      await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {}, from: 'globex.b' });
+      await page.send({ type: 'run', call: 2, package: 'acme.a', command: 'acme.a.go', args: {} });
+      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: 'globex.b' }, { type: 'result', call: 2, value: 'the person' }]);
+    });
+
+    it('refuses a tab from page code, which runs a command in its own tab', async () => {
+      const { page, out } = await from(codeOf("cadflow.commands.run('acme.a.go', {}, { tab: 101 })"));
+      expect(out).toEqual({ code: 'invalid-args', message: 'Page code runs a command in its own tab, so it takes no tab.' });
+      expect(page.of('commandCall')).toEqual([]);
     });
 
     it("reads no setting with settings.read in page code, which only a package's own tab does", async () => {
