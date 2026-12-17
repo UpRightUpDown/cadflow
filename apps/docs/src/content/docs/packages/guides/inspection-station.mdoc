@@ -55,4 +55,4 @@ If contact with cadflow ends while a command runs, the station shows the command
 
 ## Build a program like it
 
-The station is built on `@cadflow/client`, which pairs, finds cadflow's port in `port.json`, and calls operations with their answers checked against cadflow's contracts. The station's main process, in `apps/station/src/main/station.ts`, shows the whole flow: pair for one connection, read `runs.list` for cadflow's start, then follow a run with `runs.start` and `runs.get`. `@cadflow/client` is part of the checkout and is not published on npm.
+The station is built on `@cadflow/client`, which pairs, finds cadflow's port in `port.json`, and calls operations with their answers checked against cadflow's contracts. The station's main process, in `apps/station/src/main/station.ts`, shows the whole flow: pair for one connection, then follow a run with `runs.start` and `runs.get`. `@cadflow/client` is part of the checkout and is not published on npm.

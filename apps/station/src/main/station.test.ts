@@ -39,8 +39,6 @@ async function withRunGoing(start: 'running' | 'never' | ReturnType<Answer>, get
   const starts: unknown[] = [];
   const answer: Answer = (method, params) => {
     switch (method) {
-      case 'runs.list':
-        return { result: { start: 'start-1', runs: [] } };
       case 'events.read':
         return (params as { wait?: boolean }).wait ? 'never' : { result: { events: [], next: 0 } };
       case 'tabs.list':
@@ -79,7 +77,7 @@ describe('Station', () => {
     const { cadflow, station, starts, ready } = await withRunGoing(start);
     void station.request({ type: 'run', tool: short.id, target: 'cadflow', args: { lengths: [1] } });
     await until('the run to start', () => starts.length === 1 && station.state.run?.status === (start === 'never' ? 'starting' : 'running'));
-    expect(starts[0]).toEqual({ id: short.id, args: { lengths: [1] }, requestId: expect.any(String), start: 'start-1' });
+    expect(starts[0]).toEqual({ id: short.id, args: { lengths: [1] } });
 
     cadflow.cut();
     await until('the station to see contact end', () => station.state.contact.kind === 'ready');

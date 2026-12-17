@@ -24,7 +24,7 @@ export function resultShape(value: Json | undefined): ResultShape {
     const rows = value.filter((row): row is Record<string, Json> => typeof row === 'object' && row !== null && !Array.isArray(row));
     if (rows.length === value.length && rows.every((row) => Object.values(row).every(plain))) {
       const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-      return { kind: 'table', columns, rows: rows.map((row) => columns.map((column) => (row[column] ?? null) as Cell)) };
+      return { kind: 'table', columns, rows: rows.map((row) => columns.map((column) => (Object.hasOwn(row, column) ? row[column] : null) as Cell)) };
     }
   }
   return { kind: 'json', text: JSON.stringify(value, null, 2) };

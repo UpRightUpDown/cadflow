@@ -35,7 +35,7 @@ function startStation(userFolder: string, theme: 'light' | 'dark') {
     stdio: 'ignore',
   });
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  return { folder, exited, running: () => child.exitCode === null && child.signalCode === null };
+  return { folder, exited, running: () => child.exitCode === null && child.signalCode === null, stop: () => child.kill() };
 }
 
 const text = (page: Page) => page.read<string>('document.body.innerText');
@@ -73,12 +73,21 @@ for (const theme of ['light', 'dark'] as const) {
   let app = await launchApp({ packages: ['acme.typed'], theme });
   const { userFolder, run } = app;
   const station = startStation(userFolder, theme);
-  let overlay = await findPage(join(run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
-  // Matched by its title, which it has only once it has parsed past its <title>: read from the
-  // moment its target appeared, the station took 17 to 25 s to load.
-  // Chromium writes the station's DevTools port file, port then address, a moment after it starts.
-  await poll("the station's DevTools", async () => readFileSync(join(station.folder, 'DevToolsActivePort'), 'utf8').split('\n').filter(Boolean).length >= 2);
-  const page = await findPage(station.folder, 'the station', (url, title) => url.endsWith('index.html') && title === 'Inspection station');
+  let overlay: Page;
+  let page: Page;
+  try {
+    overlay = await findPage(join(run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
+    // Chromium writes the station's DevTools port file, port then address, a moment after it starts.
+    await poll("the station's DevTools", async () => readFileSync(join(station.folder, 'DevToolsActivePort'), 'utf8').split('\n').filter(Boolean).length >= 2);
+    // Matched by its title, which it has only once it has parsed past its <title>: read from the
+    // moment its target appeared, the station took 17 to 25 s to load.
+    page = await findPage(station.folder, 'the station', (url, title) => url.endsWith('index.html') && title === 'Inspection station');
+  } catch (error) {
+    // With no page to close its window by, the station is stopped; it keeps no session to lose.
+    station.stop();
+    await app.quit();
+    throw error;
+  }
   try {
     const { tab } = await app.client.call(tabsOpen, { url: 'https://example.com/' });
     // A package with host code starts off until someone turns it on.

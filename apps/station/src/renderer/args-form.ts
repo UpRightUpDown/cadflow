@@ -35,7 +35,7 @@ export function fieldsOf(command: CommandDescription): Field[] | null {
   const required = new Set(args.required ?? []);
   // A field with a default may be left empty even when the command requires it: cadflow fills it in.
   return Object.entries(args.properties ?? {}).map(([name, type]) => {
-    const fallback = command.defaults?.[name];
+    const fallback = command.defaults && Object.hasOwn(command.defaults, name) ? command.defaults[name] : undefined;
     return { name, kind: kindOf(type), type, required: required.has(name) && fallback === undefined, fallback };
   });
 }
@@ -76,7 +76,7 @@ function valueOf(field: Field, entry: string): Json {
 export function argsOf(fields: readonly Field[], entries: Entries): Record<string, Json> {
   const args: Record<string, Json> = {};
   for (const field of fields) {
-    const entry = entries[field.name];
+    const entry = Object.hasOwn(entries, field.name) ? entries[field.name] : undefined;
     if (typeof entry === 'boolean') args[field.name] = entry;
     else if (entry !== undefined && entry.trim() !== '') args[field.name] = valueOf(field, entry);
   }

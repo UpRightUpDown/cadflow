@@ -1,11 +1,10 @@
-import { randomUUID } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
 import { CadflowError, Connection, pair, readPort } from '@cadflow/client/client';
 import { portFileName } from '@cadflow/contracts/control';
 import { eventsRead, type OutsideEventName } from '@cadflow/contracts/events';
 import type { Access } from '@cadflow/contracts/operation';
 import { tabsList } from '@cadflow/contracts/operations';
-import { runsCancel, runsGet, runsList, runsStart, type RunInfo } from '@cadflow/contracts/runs';
+import { runsCancel, runsGet, runsStart, type RunInfo } from '@cadflow/contracts/runs';
 import { commandsDescribe, commandsList, type CommandDescription } from '@cadflow/contracts/shell';
 import type { Json, RunView, StationRequest, StationState, Target, Tool } from '../shared/state.ts';
 
@@ -25,9 +24,6 @@ export class Station {
   readonly #listeners = new Set<(state: StationState) => void>();
   readonly #watcher: FSWatcher;
   #connection: Connection | null = null;
-  // The start of cadflow this connection talks to, which runs.start names so that it never runs
-  // again what an earlier start may have run.
-  #start: string | null = null;
   #state: StationState;
   // Counts each choice of target, so an answer for a target the person has since left is dropped.
   #chosen = 0;
@@ -121,7 +117,6 @@ export class Station {
   #lost(connection: Connection, how: string): void {
     if (this.#connection !== connection) return;
     this.#connection = null;
-    this.#start = null;
     const why = this.#why;
     this.#why = null;
     this.#chosen++;
@@ -144,7 +139,6 @@ export class Station {
   // that could change them, until the connection closes.
   async #follow(connection: Connection): Promise<void> {
     try {
-      this.#start = (await connection.call(runsList, {})).start;
       let { next } = await connection.call(eventsRead, { names: watched });
       await this.#refresh(connection);
       while (this.#connection === connection) {
@@ -183,7 +177,8 @@ export class Station {
     }
     this.#set({ tabs });
     if (target !== null) await this.#readTools(connection, target);
-    this.#set({ note: null });
+    // Contact may have ended while the tools were read, and its notice stays.
+    if (this.#connection === connection) this.#set({ note: null });
   }
 
   async #choose(target: Target | null): Promise<void> {
@@ -241,13 +236,8 @@ export class Station {
     this.#set({ run: { command: id, title, target, status: 'starting' } });
     let run: RunInfo;
     try {
-      ({ run } = await connection.call(runsStart, {
-        id,
-        args,
-        ...(target === 'cadflow' ? {} : { tab: target }),
-        requestId: randomUUID(),
-        ...(this.#start ? { start: this.#start } : {}),
-      }));
+      // No request id: the station never asks again, since its pairing ends with the connection.
+      ({ run } = await connection.call(runsStart, { id, args, ...(target === 'cadflow' ? {} : { tab: target }) }));
     } catch (error) {
       if (closed(error)) return;
       // Only a refusal runs.start declares, or one any operation gives before it starts, says it did
