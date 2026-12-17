@@ -17,8 +17,8 @@ The installers leave PATH alone. The person puts the `cadflow` command line on i
 
 ## Updates
 
-- **One update path.** A fix for an Onshape change is an ordinary release. An update shows as a button in the toolbar: you download it, then restart to install it, silently. cadflow looks at the feed again before downloading and before installing, so it never puts in a version that is already old. Before installing, cadflow writes down the version it expects, so the next start can say that an install did not happen.
-- **Checks follow the update setting.** Automatic checks 30 seconds after start, every hour and soon after the computer wakes, and tries a failed check once more; the other modes check once at start, only when asked, or never. A run from source never checks.
+- **One update path, as T3 Code has it.** A fix for an Onshape change is an ordinary release. A check of cadflow's own downloads the update it finds, and a button in the toolbar offers to restart and install it, silently. A check someone asked for only offers the update, and its download looks at the feed first, because electron-updater downloads what its last check found. Before installing, cadflow writes down the version it ran, so the next start can say that an install did not happen, and does not download that version again by itself.
+- **Checks run on T3 Code's schedule.** cadflow checks soon after start, every hour and soon after the computer wakes, and tries a failed check once more a little later, since a check right after waking can come before the network. One setting turns these checks off. A run from source never checks.
 - **A feed for testing.** A test run's `updateFeed` points cadflow at a feed on this computer (see [Testing](/contribute/internals/testing/#what-a-test-run-asks-of-the-app)); an update from it downloads and is checked but is never installed.
 
 ## Packaging overrides

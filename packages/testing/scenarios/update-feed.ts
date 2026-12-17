@@ -1,7 +1,7 @@
-// The update check runs 30 seconds after start against a feed on this computer and the toolbar
-// offers the update. The feed fails the first download, and cadflow offers it again; the second
-// arrives slowly, so the button's progress shows. cadflow checks its SHA-512 and offers "Restart to
-// update". A test feed's update is never installed. Takes about 40 seconds.
+// The update check runs 15 seconds after start against a feed on this computer and downloads the
+// update it finds. The feed fails that download, and the toolbar offers it again; the second arrives
+// slowly, so the button's progress shows. cadflow checks its SHA-512 and offers "Restart to update".
+// A test feed's update is never installed. Takes about 25 seconds.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
 import { saw } from '../src/evidence.ts';
 import { launchApp } from '../src/launcher.ts';
-import { logLine } from '../src/logs.ts';
+import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
 import { serveSite } from '../src/site.ts';
 
@@ -63,14 +63,12 @@ try {
   const started = Date.now();
   saw(`${await logLine(app.client, 'cadflow 9.9.9 is out', -1)} (${Math.round((Date.now() - started) / 1000)} s after the tab opened)`);
   const available = async (id: string) => (await app.client.call(commandsList, {})).commands.find((c) => c.id === id)?.available;
-  assert.equal(await available('updates.download'), true);
-  await app.windowShot('update-found');
-  await app.client.call(commandsRun, { id: 'updates.download' });
   saw(`${await logLine(app.client, 'download of cadflow 9.9.9 failed', -1)}`);
   assert.equal(await available('updates.download'), true);
   await app.windowShot('download-failed');
+  const mark = await logMark(app.client);
   const downloading = app.client.call(commandsRun, { id: 'updates.download' });
-  await logLine(app.client, 'Downloading cadflow', -1);
+  await logLine(app.client, 'Downloading cadflow', mark);
   // Part of the way through, so the button shows progress.
   await poll('part of the download', async () => served >= installer.length / 2, 10_000);
   await app.windowShot('downloading');

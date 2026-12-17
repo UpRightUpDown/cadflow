@@ -7,28 +7,19 @@ import type { Log } from '@cadflow/runtime/log';
 
 const releases = 'https://github.com/UpRightUpDown/cadflow/releases';
 // Written just before installing, so the next start can tell whether the install happened.
-const installRecord = z.object({ to: z.string() });
+const installRecord = z.object({ from: z.string(), to: z.string() });
 
 /** What a check found: an update, none, nothing because it failed, or nothing because this copy cannot update itself. */
 export type CheckResult = 'found' | 'current' | 'failed' | 'unavailable';
 
-// Whether version a comes before version b, by their numbers. Enough for cadflow's x.y.z versions.
-const older = (a: string, b: string) => {
-  const parts = (v: string) => v.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
-  const [x, y] = [parts(a), parts(b)];
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
-  return false;
-};
-
 const firstLine = (error: unknown) => (error instanceof Error ? error.message : String(error)).split('\n')[0]?.trim() ?? '';
 
 /**
- * App updates from GitHub Releases, as T3 Code does them. A check offers an update; it downloads
- * when someone asks, checked against the SHA-512 in the release's manifest, and installs silently
- * on restart. cadflow looks at the feed again before downloading and before installing, so it never
- * puts in a version that is already old. macOS installs only a signed update and cadflow's macOS
- * builds are unsigned (electron-builder.yml), so there an update opens its release page instead.
- * A check that fails on its own schedule is only logged.
+ * App updates from GitHub Releases, as T3 Code does them. A check of cadflow's own downloads what it
+ * finds, checked against the SHA-512 in the release's manifest; a check someone asked for offers it.
+ * The update installs silently when someone restarts to update. macOS installs only a signed update
+ * and cadflow's macOS builds are unsigned (electron-builder.yml), so there an update opens its
+ * release page instead. A check that fails on its own schedule is only logged.
  */
 export class Updates {
   state: UpdateState = { state: 'idle' };
@@ -38,6 +29,7 @@ export class Updates {
   readonly #testFeed: string | null;
   readonly #configDir: string;
   readonly #installsItself: boolean;
+  readonly #version: string;
   readonly #openPage: (url: string) => void;
   readonly #loadUpdater: () => Promise<AppUpdater>;
   #updater: Promise<AppUpdater> | null = null;
@@ -60,6 +52,7 @@ export class Updates {
     load?: () => Promise<AppUpdater>;
   }) {
     this.#installsItself = options.platform !== 'darwin';
+    this.#version = options.version;
     this.#openPage = options.openPage;
     this.#loadUpdater = options.load ?? (async () => (await import('electron-updater')).default.autoUpdater);
     this.#log = options.log;
@@ -67,13 +60,16 @@ export class Updates {
     this.#packaged = options.packaged;
     this.#testFeed = options.testFeed;
     this.#configDir = options.configDir;
-    this.#readInstallRecord(options.version);
+    this.#readInstallRecord();
   }
 
-  /** Looks for an update. One already on offer stays, and a check that fails says so only when `asked`. */
+  /**
+   * Looks for an update. A check someone `asked` for offers what it finds and says when it fails; any
+   * other downloads it, unless it is the update that did not install. An update on offer stays on
+   * screen while cadflow looks again.
+   */
   check({ asked = false }: { asked?: boolean } = {}): Promise<CheckResult> {
-    const { state, failed } = this.state;
-    if (state === 'available' || state === 'downloading' || state === 'ready' || (state === 'failed' && failed !== 'check')) return Promise.resolve('found');
+    if (this.state.state === 'downloading' || this.#installing) return Promise.resolve('found');
     this.#checking ??= this.#check(asked).finally(() => (this.#checking = null));
     return this.#checking;
   }
@@ -83,7 +79,7 @@ export class Updates {
     return this.#act(() => this.#download());
   }
 
-  /** Quits and installs the downloaded update, unless the feed has a newer one, which downloads instead. */
+  /** Quits and installs the downloaded update. */
   restart(): Promise<void> {
     return this.#act(() => this.#restart());
   }
@@ -99,7 +95,14 @@ export class Updates {
     if (!version || !(state === 'available' || (state === 'failed' && failed !== 'check'))) return;
     if (!this.#installsItself) return this.#openPage(`${releases}/tag/v${version}`);
     const updater = await this.#load();
-    if (updater) await this.#fetch(updater, version);
+    if (!updater) return;
+    // The button shows the download from the click on, while the feed is looked at.
+    this.#set({ state: 'downloading', version, percent: 0 });
+    // electron-updater downloads what its last check found, which can be hours old. A feed out of
+    // reach leaves that to download.
+    const newest = await this.#look(updater).catch(() => version);
+    if (!newest) return this.#set({ state: 'idle' });
+    await this.#fetch(updater, newest);
   }
 
   async #restart(): Promise<void> {
@@ -107,18 +110,11 @@ export class Updates {
     if (state !== 'ready' || !version) return;
     const updater = await this.#load();
     if (!updater) return;
-    // A feed out of reach leaves the downloaded update to install; one that no longer offers it does not.
-    const newest = await this.#look(updater).catch(() => version);
-    if (!newest) {
-      this.#log.write('info', 'updates', `The feed no longer offers cadflow ${version}, so it is not installed.`);
-      return this.#set({ state: 'idle' });
-    }
-    if (newest !== version) return this.#fetch(updater, newest);
     if (this.#testFeed) {
       this.#log.write('info', 'updates', 'An update from a test feed is never installed.');
       return;
     }
-    writeFileSync(this.#recordPath(), JSON.stringify({ to: version }));
+    writeFileSync(this.#recordPath(), JSON.stringify({ from: this.#version, to: version }));
     this.#installing = true;
     updater.quitAndInstall(true, true);
   }
@@ -126,7 +122,10 @@ export class Updates {
   async #check(asked: boolean): Promise<CheckResult> {
     const updater = await this.#load();
     if (!updater) return 'unavailable';
-    this.#set({ state: 'checking' });
+    const before = this.state;
+    // An update on offer stays on screen while cadflow looks again.
+    const offered = before.version !== undefined;
+    if (!offered) this.#set({ state: 'checking' });
     try {
       const version = await this.#look(updater);
       if (version === undefined) {
@@ -134,16 +133,23 @@ export class Updates {
         this.#set({ state: 'idle' });
         return 'unavailable';
       }
+      // A downloaded update stays when the feed has nothing newer.
       if (!version) {
+        if (before.state === 'ready') return 'found';
         this.#set({ state: 'idle' });
         return 'current';
       }
-      this.#log.write('info', 'updates', `cadflow ${version} is out.${this.#installsItself ? '' : ' Its release page has the download.'}`);
-      this.#set({ state: 'available', version, install: this.#installsItself ? 'restart' : 'download' });
+      if (!offered || before.version !== version) {
+        this.#log.write('info', 'updates', `cadflow ${version} is out.${this.#installsItself ? '' : ' Its release page has the download.'}`);
+        this.#set({ state: 'available', version, install: this.#installsItself ? 'restart' : 'download' });
+      }
+      // A check of cadflow's own downloads what is on offer, but not an update that did not install.
+      const { state, failed } = this.state;
+      if (!asked && this.#installsItself && (state === 'available' || failed === 'download')) await this.#act(() => this.#fetch(updater, version));
       return 'found';
     } catch (error) {
       this.#log.write('warn', 'updates', `The update check failed: ${firstLine(error)}`);
-      this.#set(asked ? { state: 'failed', failed: 'check' } : { state: 'idle' });
+      if (this.state.state === 'checking') this.#set(asked ? { state: 'failed', failed: 'check' } : before);
       return 'failed';
     }
   }
@@ -156,8 +162,7 @@ export class Updates {
     return result.isUpdateAvailable ? result.updateInfo.version : null;
   }
 
-  async #fetch(updater: AppUpdater, known: string): Promise<void> {
-    let version = known;
+  async #fetch(updater: AppUpdater, version: string): Promise<void> {
     this.#set({ state: 'downloading', version, percent: 0 });
     const progress = ({ percent }: { percent: number }) => {
       const whole = Math.min(100, Math.floor(percent));
@@ -165,10 +170,6 @@ export class Updates {
     };
     updater.on('download-progress', progress);
     try {
-      const newest = await this.#look(updater);
-      if (!newest) return this.#set({ state: 'idle' });
-      version = newest;
-      this.#set({ state: 'downloading', version, percent: 0 });
       this.#log.write('info', 'updates', `Downloading cadflow ${version}.`);
       await updater.downloadUpdate();
       this.#log.write('info', 'updates', `cadflow ${version} is downloaded and installs when cadflow restarts.`);
@@ -185,12 +186,12 @@ export class Updates {
     return join(this.#configDir, 'update-install.json');
   }
 
-  #readInstallRecord(running: string): void {
+  #readInstallRecord(): void {
     const path = this.#recordPath();
     try {
-      const { to } = installRecord.parse(JSON.parse(readFileSync(path, 'utf8')));
-      if (!older(running, to)) return;
-      this.#log.write('warn', 'updates', `cadflow ${to} did not install. cadflow ${running} is still running.`);
+      const { from, to } = installRecord.parse(JSON.parse(readFileSync(path, 'utf8')));
+      if (from !== this.#version) return;
+      this.#log.write('warn', 'updates', `cadflow ${to} did not install. cadflow ${from} is still running.`);
       this.state = { state: 'failed', version: to, failed: 'install' };
     } catch {
       // No record: cadflow did not just install an update.
@@ -213,7 +214,7 @@ export class Updates {
     this.#updater ??= this.#loadUpdater().then((autoUpdater) => {
       autoUpdater.logger = null;
       autoUpdater.autoDownload = false;
-      // An update installs only from restart(), which looks at the feed first and keeps the record.
+      // An update installs only from restart(), which keeps the record.
       autoUpdater.autoInstallOnAppQuit = false;
       autoUpdater.allowDowngrade = false;
       if (this.#testFeed) {

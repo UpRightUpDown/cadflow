@@ -41,7 +41,7 @@ import { tabOf } from './tabs.ts';
 import { tabEvents } from './tab-events.ts';
 import { secretStore } from './secrets.ts';
 import { Tour } from './tour.ts';
-import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
+import { UpdateSchedule } from './update-schedule.ts';
 import { Updates } from './updates.ts';
 
 app.setPath('userData', profileDir(process.env, app.getPath('appData'), app.isPackaged));
@@ -516,7 +516,7 @@ settings.onChange((ids) => {
   for (const id of ids) outsideEvents.add('setting.changed', { id, value: settings.get(id) });
   log.write('info', 'settings', `Changed: ${ids.join(', ')}.`);
   if (ids.includes('shell.hidden')) shell?.setHidden(settings.get('shell.hidden') === true);
-  if (ids.includes('updates.mode')) schedule.setMode(settings.get('updates.mode') as UpdateMode);
+  if (ids.includes('updates.automatic')) schedule.turn(settings.get('updates.automatic') === true);
 });
 keymap.onChange(fileChanged);
 settings.load();
@@ -582,7 +582,7 @@ void app.whenReady().then(async () => {
   openWindow();
   if (firstRun) tour.start();
   started = true;
-  schedule.setMode(settings.get('updates.mode') as UpdateMode);
+  schedule.turn(settings.get('updates.automatic') === true);
   try {
     control = await startControlServer({
       operations,

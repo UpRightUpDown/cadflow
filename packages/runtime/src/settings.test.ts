@@ -9,16 +9,16 @@ import { memorySecrets } from './secrets-fake.ts';
 const definitions: SettingDefinition[] = [
   { id: 'tabs.restore', title: 'Reopen tabs', description: '', group: 'Tabs', type: 'boolean', default: true },
   {
-    id: 'updates.mode',
-    title: 'Updates',
+    id: 'search.engine',
+    title: 'Search with',
     description: '',
-    group: 'Updates',
+    group: 'Address bar',
     type: 'choice',
     options: [
-      { value: 'automatic', label: 'Automatic' },
-      { value: 'off', label: 'Off' },
+      { value: 'google', label: 'Google' },
+      { value: 'bing', label: 'Bing' },
     ],
-    default: 'automatic',
+    default: 'google',
   },
 ];
 
@@ -45,52 +45,52 @@ describe('Settings', () => {
   });
 
   it('ignores a bad value, uses the rest, and names the line', () => {
-    const { settings } = settingsIn('{\n  "tabs.restore": false,\n  "updates.mode": "sometimes",\n  "tabs.such": 1\n}');
+    const { settings } = settingsIn('{\n  "tabs.restore": false,\n  "search.engine": "sometimes",\n  "tabs.such": 1\n}');
     expect(settings.get('tabs.restore')).toBe(false);
-    expect(settings.get('updates.mode')).toBe('automatic');
+    expect(settings.get('search.engine')).toBe('google');
     expect(settings.problems).toEqual([
-      { file: 'settings.json', line: 3, message: '"sometimes" is not a value updates.mode takes. Its default is in use.' },
+      { file: 'settings.json', line: 3, message: '"sometimes" is not a value search.engine takes. Its default is in use.' },
       { file: 'settings.json', line: 4, message: 'cadflow has no setting named tabs.such.' },
     ]);
   });
 
   it('reads what it can around a syntax error, and names its line', () => {
-    const { settings } = settingsIn('{\n  "tabs.restore": false\n  "updates.mode": "off"\n}');
+    const { settings } = settingsIn('{\n  "tabs.restore": false\n  "search.engine": "bing"\n}');
     expect(settings.get('tabs.restore')).toBe(false);
-    expect(settings.get('updates.mode')).toBe('off');
+    expect(settings.get('search.engine')).toBe('bing');
     expect(settings.problems).toEqual([
       { file: 'settings.json', line: 3, message: 'On this line a comma is missing. The rest of the file is in use.' },
     ]);
   });
 
   it('names a setting written twice, uses the last, and changes it only once one is gone', () => {
-    const { settings, path } = settingsIn('{\n  "updates.mode": "automatic",\n  "updates.mode": "off"\n}');
-    expect(settings.get('updates.mode')).toBe('off');
+    const { settings, path } = settingsIn('{\n  "search.engine": "google",\n  "search.engine": "bing"\n}');
+    expect(settings.get('search.engine')).toBe('bing');
     expect(settings.problems).toEqual([
-      { file: 'settings.json', line: 3, message: 'updates.mode is set more than once. The last one that fits is in use.' },
+      { file: 'settings.json', line: 3, message: 'search.engine is set more than once. The last one that fits is in use.' },
     ]);
-    expect(() => settings.set('updates.mode', 'automatic')).toThrow(expect.objectContaining({ code: 'not-saved' }));
-    expect(() => settings.reset('updates.mode')).toThrow(expect.objectContaining({ code: 'not-saved' }));
-    expect(readFileSync(path, 'utf8')).toContain('"updates.mode": "off"');
+    expect(() => settings.set('search.engine', 'google')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+    expect(() => settings.reset('search.engine')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+    expect(readFileSync(path, 'utf8')).toContain('"search.engine": "bing"');
   });
 
   it('names a setting written twice without claiming which copy is in use when one does not fit', () => {
-    const { settings } = settingsIn('{\n  "updates.mode": "off",\n  "updates.mode": 42\n}');
-    expect(settings.get('updates.mode')).toBe('off');
+    const { settings } = settingsIn('{\n  "search.engine": "bing",\n  "search.engine": 42\n}');
+    expect(settings.get('search.engine')).toBe('bing');
     expect(settings.problems.map((p) => p.message)).toEqual([
-      'updates.mode is set more than once. The last one that fits is in use.',
-      '42 is not a value updates.mode takes. It is ignored.',
+      'search.engine is set more than once. The last one that fits is in use.',
+      '42 is not a value search.engine takes. It is ignored.',
     ]);
   });
 
   it('names a setting written twice on one line, and claims a copy in use only when one fits', () => {
-    expect(settingsIn('{"updates.mode":"automatic","updates.mode":"off"}').settings.problems.map((p) => p.message)).toEqual([
-      'updates.mode is set more than once. The last one that fits is in use.',
+    expect(settingsIn('{"search.engine":"google","search.engine":"bing"}').settings.problems.map((p) => p.message)).toEqual([
+      'search.engine is set more than once. The last one that fits is in use.',
     ]);
-    expect(settingsIn('{\n  "updates.mode": 1,\n  "updates.mode": 2\n}').settings.problems.map((p) => p.message)).toEqual([
-      '1 is not a value updates.mode takes. Its default is in use.',
-      'updates.mode is set more than once.',
-      '2 is not a value updates.mode takes. Its default is in use.',
+    expect(settingsIn('{\n  "search.engine": 1,\n  "search.engine": 2\n}').settings.problems.map((p) => p.message)).toEqual([
+      '1 is not a value search.engine takes. Its default is in use.',
+      'search.engine is set more than once.',
+      '2 is not a value search.engine takes. Its default is in use.',
     ]);
     expect(settingsIn('{\n  "nope": 1,\n  "nope": 2\n}').settings.problems.map((p) => p.message)).toEqual([
       'cadflow has no setting named nope.',
@@ -106,29 +106,29 @@ describe('Settings', () => {
 
   it('resets a setting written with a trailing comma, keeping the comments around it', () => {
     for (const [text, left] of [
-      ['{"updates.mode":"off",}', '{}'],
-      ['{\n  // mine\n  "updates.mode": "off", // why\n  "tabs.restore": false\n}\n', '{\n  // mine\n  // why\n  "tabs.restore": false\n}\n'],
+      ['{"search.engine":"bing",}', '{}'],
+      ['{\n  // mine\n  "search.engine": "bing", // why\n  "tabs.restore": false\n}\n', '{\n  // mine\n  // why\n  "tabs.restore": false\n}\n'],
     ]) {
       const { settings, path } = settingsIn(text);
-      settings.reset('updates.mode');
-      expect(settings.get('updates.mode')).toBe('automatic');
+      settings.reset('search.engine');
+      expect(settings.get('search.engine')).toBe('google');
       expect(readFileSync(path, 'utf8')).toBe(left);
     }
   });
 
   it('saves a change and keeps the comments, and a reset takes the line away', () => {
-    const { settings, path } = settingsIn('{\n  // mine\n  "updates.mode": "automatic"\n}\n');
-    settings.set('updates.mode', 'off');
-    expect(readFileSync(path, 'utf8')).toBe('{\n  // mine\n  "updates.mode": "off"\n}\n');
-    expect(settings.get('updates.mode')).toBe('off');
-    settings.reset('updates.mode');
-    expect(settings.get('updates.mode')).toBe('automatic');
-    expect(readFileSync(path, 'utf8')).not.toContain('updates.mode');
+    const { settings, path } = settingsIn('{\n  // mine\n  "search.engine": "google"\n}\n');
+    settings.set('search.engine', 'bing');
+    expect(readFileSync(path, 'utf8')).toBe('{\n  // mine\n  "search.engine": "bing"\n}\n');
+    expect(settings.get('search.engine')).toBe('bing');
+    settings.reset('search.engine');
+    expect(settings.get('search.engine')).toBe('google');
+    expect(readFileSync(path, 'utf8')).not.toContain('search.engine');
   });
 
   it('refuses a value that does not fit, and an unknown setting', () => {
     const { settings } = settingsIn();
-    expect(() => settings.set('updates.mode', 'sometimes')).toThrow(expect.objectContaining({ code: 'invalid-value' }));
+    expect(() => settings.set('search.engine', 'sometimes')).toThrow(expect.objectContaining({ code: 'invalid-value' }));
     expect(() => settings.set('tabs.restore', 'yes')).toThrow(expect.objectContaining({ code: 'invalid-value' }));
     expect(() => settings.set('no.such', true)).toThrow(expect.objectContaining({ code: 'setting-not-found' }));
   });
