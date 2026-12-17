@@ -112,17 +112,17 @@ A change the model already shows, such as a rename to the name a feature has, se
 
 ## Variables
 
-`addVariable` adds a Variable feature at the end of the feature list, a length unless you give another `type`. A feature uses a variable only if its Variable feature comes before it, so move a new one first in the same step. `setVariable` sets a variable's expression and `deleteVariable` deletes its Variable feature, each by the variable's name without the `#`. `cadflow.partStudio.variables()` reads them. This command adds a block whose depth follows `#boxDepth`, then makes it deeper by setting the variable:
+A variable is a Variable feature, of type `assignVariable`, which you add, edit and delete as any other feature. Its `name` parameter is the variable's name without the `#`, and its expression goes in the parameter its `variableType` picks: `lengthValue` for a length, which it is unless you give another type, or `angleValue`, `numberValue` or `anyValue`. A feature uses a variable only if its Variable feature comes before it, so move a new one first in the same step. `cadflow.partStudio.features()` lists Variable features with the others, and `cadflow.partStudio.feature(id)` reads one's parameters. This command adds a block whose depth follows `#boxDepth`, then makes it deeper by editing the variable:
 
 ```ts
 cadflow.commands.handle('acme.drivenBlock', async () => {
   const { refs } = await cadflow.partStudio.change([
-    { addVariable: { name: 'boxDepth', expression: '10 mm', ref: 'depth' } },
+    { add: { type: 'assignVariable', ref: 'depth', parameters: { name: 'boxDepth', lengthValue: '10 mm' } } },
     { move: 'depth', after: null },
     { sketch: { on: { plane: 'top' }, ref: 'outline', entities: [{ rectangle: 'r', from: [0, 0], to: [10, 10] }] } },
     { add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'outline' }], depth: '#boxDepth' } } },
   ]);
-  await cadflow.partStudio.change([{ setVariable: 'boxDepth', expression: '25 mm' }]);
+  await cadflow.partStudio.change([{ edit: refs.depth, parameters: { lengthValue: '25 mm' } }]);
   return refs;
 });
 ```

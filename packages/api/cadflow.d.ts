@@ -366,23 +366,7 @@ export interface NewFeature {
 /** What a variable holds: a length, an angle, a plain number, or any value FeatureScript allows. */
 export type VariableType = 'length' | 'angle' | 'number' | 'any';
 
-/**
- * A variable to add with a Variable feature at the end of the feature list, as Onshape's Variable
- * tool adds one. A feature uses it only if the Variable feature comes before it: put it first with
- * `{ move: ref, after: null }` in the same step.
- */
-export interface NewVariable {
-  /** Its name, without the `#`, such as `width`. Features use it as `#width`. */
-  name: string;
-  /** Its expression, such as `'40 mm'` or `'#width / 2'`. */
-  expression: string;
-  /** What it holds. Left out, a length, as Onshape's Variable tool starts with. */
-  type?: VariableType;
-  /** A name later changes in the same step use for its Variable feature, and the answer's `refs` key. */
-  ref?: string;
-}
-
-/** A variable set with an expression: by a Variable feature in a Part Studio, or in a Variable Studio's table. */
+/** A variable of a Variable Studio, as its table lists it. */
 export interface Variable {
   /** Its name, without the `#`. */
   name: string;
@@ -392,8 +376,6 @@ export interface Variable {
   expression: string;
   /** Its description, or `''`. */
   description: string;
-  /** In a Part Studio, the id of the Variable feature that sets it. A Variable Studio's variable has none. */
-  feature?: string;
 }
 
 /**
@@ -626,10 +608,11 @@ export interface NewFolder {
  * Studio use every variable of a Variable Studio, as the variable table's Insert Variable Studio does.
  * Two Variable Studios with the same name are refused: the Part Studio tells them apart only by name.
  *
- * A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the
- * expression and `deleteVariable` deletes the Variable feature that sets it. A variable an earlier
- * change in the step adds or renames is named by its new name. A name that no Variable feature, or
- * more than one, sets is refused: set one of several with `edit` and its feature's id.
+ * A variable of the Part Studio is a Variable feature, of type `assignVariable`, added, edited and
+ * deleted as any feature is. Its `name` parameter is the variable's name without its `#`, its
+ * `variableType` what it holds, a length unless given, and the parameter that type picks, such as
+ * `lengthValue` or `numberValue`, its expression. A feature uses the variable only if the Variable
+ * feature comes before it: put it first with `{ move: ref, after: null }` in the same step.
  */
 export type Change =
   | { add: NewFeature }
@@ -644,9 +627,6 @@ export type Change =
   | PartChange
   | { folder: NewFolder }
   | { unpack: string }
-  | { addVariable: NewVariable }
-  | { setVariable: string; expression: string }
-  | { deleteVariable: string }
   | { addInput: NewInput }
   | { addOption: string; name: string }
   | { renameInput: string; name: string }
@@ -722,7 +702,7 @@ export interface Step<C> {
    * @throws failed The step has ended.
    * @example
    * await cadflow.partStudio.change(async (step) => {
-   *   const { added } = await step.change([{ addVariable: { name: 'gap', expression: '2 mm' } }]);
+   *   const { added } = await step.change([{ add: { type: 'assignVariable', parameters: { name: 'gap', lengthValue: '2 mm' } } }]);
    *   cadflow.log(`The first part added ${added.join(', ')}.`);
    * });
    */
@@ -1732,8 +1712,6 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.partStudio.partGeometry': { args: { part: string }; result: PartGeometry };
   /** The same as `cadflow.partStudio.folders()`. */
   'cadflow.partStudio.folders': { args: Record<string, never>; result: Folder[] };
-  /** The same as `cadflow.partStudio.variables()`. */
-  'cadflow.partStudio.variables': { args: Record<string, never>; result: Variable[] };
   /** The same as `cadflow.partStudio.configuration()`. */
   'cadflow.partStudio.configuration': { args: Record<string, never>; result: Configuration };
   /** The same as `cadflow.partStudio.featureTypes()`. */
@@ -2535,20 +2513,6 @@ export interface PartStudioTools {
    */
   folders(): Promise<Folder[]>;
   /**
-   * Answers the variables the Variable features of the Part Studio on screen set with an
-   * expression, in the order of the feature list. A Variable feature that measures or reads a table
-   * is left out.
-   * @places partStudio
-   * @throws wrong-place The tab on screen is not a Part Studio.
-   * @throws not-available Onshape's page has changed and cadflow cannot find the feature list.
-   * @throws failed Onshape refused the call. The message says why.
-   * @throws off Your package was turned off or stopped while its code still ran.
-   * @example
-   * const variables = await cadflow.partStudio.variables();
-   * cadflow.log(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
-   */
-  variables(): Promise<Variable[]>;
-  /**
    * Answers the configuration inputs of the Part Studio on screen, and the value each is set to in
    * the configuration it shows. A Part Studio with no inputs answers none.
    * @places partStudio
@@ -2636,7 +2600,7 @@ export interface PartStudioTools {
    * added.
    * @places partStudio
    * @throws invalid-args A change is not in a shape this function takes, a feature type is not one of Onshape's own or a parameter does not exist, an edit sets a custom feature's parameters, a value does not fit its parameter, or a sketch's font is not one Onshape offers. The message names it.
-   * @throws not-found A feature, folder, part, material, variable, configuration input or option, choice parameter's option, Variable Studio or tab is not there by the name or id given, or more than one has that name. The message lists what is there.
+   * @throws not-found A feature, folder, part, material, configuration input or option, choice parameter's option, Variable Studio or tab is not there by the name or id given, or more than one has that name. The message lists what is there.
    * @throws canceled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
    * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.

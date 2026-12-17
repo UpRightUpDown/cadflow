@@ -82,9 +82,9 @@ try {
   assert.deepEqual(((await run('acme.variables.set', { expression: '50 mm' })) as { variables: Variable[] }).variables.map((v) => v.expression), ['50 mm']);
 
   // A variable's description is its Variable feature's own parameter, read back as Onshape keeps it.
-  const describe = `const width = (await cadflow.partStudio.variables()).find((v) => v.name === 'width');
-    await cadflow.partStudio.change([{ edit: width.feature, parameters: { description: 'Across the base' } }]);
-    return (await cadflow.partStudio.variables()).find((v) => v.name === 'width').description;`;
+  const describe = `const width = (await cadflow.partStudio.features()).find((f) => f.type === 'assignVariable');
+    await cadflow.partStudio.change([{ edit: width.id, parameters: { description: 'Across the base' } }]);
+    return (await cadflow.partStudio.feature(width.id)).parameters.description;`;
   assert.equal(await app.evaluate('acme.variables', describe), 'Across the base');
   saw('#width reads back its description: Across the base');
 

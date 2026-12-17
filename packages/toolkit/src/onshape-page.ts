@@ -762,24 +762,6 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage 
         });
       },
     },
-    // A Variable feature keeps its expression in the parameter its type picks, such as lengthValue.
-    // One that measures or reads a table has no expression of its own, so it is left out.
-    'partStudio.variables': {
-      places: ['partStudio'],
-      needs: ['activeElement', 'featureList'],
-      run: () =>
-        (use('featureList') as unknown[])
-          // A custom feature can share the type, but only Onshape's own has no namespace.
-          .filter((node) => get(node, 'featureType') === 'assignVariable' && !get(node, 'namespace'))
-          .map((node) => {
-            const parameters = ((get(node, 'featureMsg') as { parameters?: unknown } | undefined)?.parameters ?? []) as { parameterId: string; value?: unknown; expression?: unknown }[];
-            const holding = (id: string) => parameters.find((p) => p.parameterId === id);
-            const type = String(holding('variableType')?.value ?? '').toLowerCase();
-            return { mode: holding('mode')?.value, name: String(holding('name')?.value ?? ''), type, expression: String(holding(`${type}Value`)?.expression ?? ''), description: String(holding('description')?.value ?? ''), feature: get(node, 'featureId') as string };
-          })
-          .filter(({ mode }) => mode === 'ASSIGNED')
-          .map(({ mode: _mode, ...variable }) => variable),
-    },
     // Each input as Onshape's configuration panel lists it, and the value the Part Studio shows it
     // in: a list's option id, a checkbox's true or false, a quantity's expression and a text's text.
     'partStudio.configuration': {

@@ -766,8 +766,6 @@ export function changesKit(world: PageWorld): void {
   interface Prepared {
     start(): Started | null | Promise<Started | null>;
     landed(): boolean | Promise<boolean>;
-    /** A feature the change leaves that must build, even if it failed before the step. */
-    mustBuild?(): string | undefined;
     /** Counts only once the model shows it, as a part's properties do: the next change reads them. */
     strict?: boolean;
     /** Whether the model shows what it was before the step, for a strict change taken back. */
@@ -1456,22 +1454,10 @@ export function changesKit(world: PageWorld): void {
     };
 
     // The Variable features as the step leaves them change by change, by feature id: those in the
-    // feature list when the step is planned, as the step's own changes add, edit and delete them.
-    // A change that names a variable finds it here, before anything is sent, so what it finds never
-    // waits on Onshape showing the changes before it.
-    const holding = (parameters: Msg[], id: string) => parameters.find((p) => p.parameterId === id)?.value;
-    const variables = new Map<string, { name: unknown; type: unknown; mode: unknown; parameters: Msg[] }>();
-    const keep = (featureId: string, parameters: Msg[]) =>
-      variables.set(featureId, { name: holding(parameters, 'name'), type: holding(parameters, 'variableType'), mode: holding(parameters, 'mode'), parameters });
+    // feature list when the step is planned, and those the step's own changes add.
+    const variables = new Set<string>();
     // Onshape's own Variable feature: a custom feature can have the same type.
-    for (const n of features()) if (n.get('featureType') === 'assignVariable' && !n.get('namespace')) keep(String(n.get('featureId')), (n.get('featureMsg') as Msg).parameters as Msg[]);
-    const variableNamed = (variable: string) => {
-      const setting = [...variables].filter(([, v]) => v.name === variable);
-      if (setting.length === 0) throw fail('not-found', `No Variable feature in this Part Studio sets #${variable}.`);
-      if (setting.length > 1) throw fail('not-found', `${setting.length} Variable features set #${variable}: ${setting.map(([featureId]) => featureId).join(', ')}. Set the one you mean with edit and its id.`);
-      const [featureId, found] = setting[0]!;
-      return { featureId, ...found };
-    };
+    for (const n of features()) if (n.get('featureType') === 'assignVariable' && !n.get('namespace')) variables.add(String(n.get('featureId')));
 
     // A part's name, material and color, each the message Onshape's own part list or dialog sends,
     // so each is one entry in its undo list.
@@ -1578,7 +1564,7 @@ export function changesKit(world: PageWorld): void {
       const featureId = String(feature.featureId);
       const made = { featureId, type };
       known.set(featureId, made);
-      if (type === 'assignVariable') keep(featureId, (feature.parameters as Msg[]).map((p) => given.find((g) => g.parameterId === p.parameterId) ?? p));
+      if (type === 'assignVariable') variables.add(featureId);
       if (ref) known.set(ref, made);
       const adding: Prepared = {
         start: () => ({
@@ -1659,11 +1645,7 @@ export function changesKit(world: PageWorld): void {
       }
       if ('edit' in change) {
         const { featureId, type } = target(change.edit);
-        // An edit can rename or retype a Variable feature, which a later change in the step names.
-        const variable = variables.get(featureId);
-        if (!variable) return editing(featureId, type, change.parameters);
-        const text = (id: string) => (change.parameters[id] && 'text' in change.parameters[id] ? change.parameters[id].text : undefined);
-        variables.set(featureId, { ...variable, name: text('name') ?? variable.name, type: text('variableType') ?? variable.type, mode: text('mode') ?? variable.mode });
+        if (!variables.has(featureId)) return editing(featureId, type, change.parameters);
         const edited = editing(featureId, type, change.parameters);
         // Shown once it holds what was asked, or once what it sets has changed, however Onshape
         // writes it.
@@ -1676,28 +1658,6 @@ export function changesKit(world: PageWorld): void {
             return edited.start();
           },
           landed: () => (edited.landed() as boolean) || asked() !== was,
-          variableOf: featureId,
-        };
-      }
-      if ('variable' in change) {
-        const { featureId, type, mode, parameters } = variableNamed(change.variable);
-        if (mode !== 'ASSIGNED') throw new RangeError(`#${change.variable} is measured or read from a table, so it has no expression to set.`);
-        const value = `${String(type).toLowerCase()}Value`;
-        if (!parameters.some((p) => p.parameterId === value)) throw shapeless();
-        // Onshape takes an expression it cannot read and leaves the Variable feature failing, so one
-        // that fails after the step was refused, even if it failed before. The feature list shows
-        // the set once the expression differs from what it was, however Onshape writes it.
-        const edited = editing(featureId, 'assignVariable', { [value]: { text: change.expression } });
-        const expression = () => ((node(featureId).get('featureMsg') as Msg).parameters as Msg[]).find((p) => p.parameterId === value)?.expression;
-        let was: unknown;
-        return {
-          ...edited,
-          start() {
-            was = expression();
-            return edited.start();
-          },
-          mustBuild: () => featureId,
-          landed: () => expression() !== was || (edited.landed() as boolean),
           variableOf: featureId,
         };
       }
@@ -1860,7 +1820,7 @@ export function changesKit(world: PageWorld): void {
       if ('addInput' in change || 'addOption' in change || 'renameInput' in change || 'deleteInput' in change || 'configuration' in change) return configuring(change);
       if ('useVariableStudio' in change) return [usingStudio(change.useVariableStudio)];
       if ('passThrough' in change) return [passing(input(change.passThrough), target(change.to).featureId)];
-      const featureId = 'deleteVariable' in change ? variableNamed(change.deleteVariable).featureId : target(change.delete).featureId;
+      const featureId = target(change.delete).featureId;
       const deleted = deleting(featureId);
       return variables.delete(featureId) ? { ...deleted, variableOf: featureId } : deleted;
     });
@@ -4115,9 +4075,7 @@ export function changesKit(world: PageWorld): void {
       if (kind === 'partStudio') prepared = prepare(next as PlannedChange[], elementId, by, known, nextInserts, nextMaterials, kept);
       progress(offset, offset + prepared.length);
       }
-      // A variable set to what it already held sends nothing, and must build all the same.
-      const mustBuild = new Set(all.map((pending) => pending.mustBuild?.()).filter((id) => id !== undefined));
-      const failingAfter = [...failingNow()].filter((id) => !failingBefore.has(id) || mustBuild.has(id)).map(nameOf);
+      const failingAfter = [...failingNow()].filter((id) => !failingBefore.has(id)).map(nameOf);
       if (failingAfter.length > 0) {
         const why = failingAfter.map(([name, message]) => `${name}: ${message || 'it fails to build.'}`).join(' ');
         throw fail('rejected', `Onshape could not build the result. ${why}`);

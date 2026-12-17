@@ -307,7 +307,6 @@ const bootstrap = `'use strict';
         partGeometry: pageOnlyAsync('partStudio.partGeometry'),
         parts: pageOnlyAsync('partStudio.parts'),
         sketch: pageOnlyAsync('partStudio.sketch'),
-        variables: pageOnlyAsync('partStudio.variables'),
       }),
       programs: freeze({
         run: (name, args, options) => ask('run', { name: S(name), args: args === undefined ? [] : args, ...(options && options.input !== undefined ? { input: S(options.input) } : {}) }),
