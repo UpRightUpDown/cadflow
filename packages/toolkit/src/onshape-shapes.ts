@@ -537,12 +537,14 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
         const turn = ++turns;
         return shownOrLater('view.updateShapes', owner, () => {
           const group = owned(args, owner);
-          if (group.shaped > turn) return;
           const before = { shapes: group.shapes, frame: group.frame, shaped: group.shaped, moved: group.moved };
-          const next = planned(args);
-          // Without a frame, or moved since it was asked for, it stays where it is.
+          // Without a frame, or moved since it was asked for, it stays where it is; changed since, it
+          // keeps its newer shapes.
           const placed = args.frame !== undefined && group.moved < turn;
-          Object.assign(group, { shapes: next.shapes, frame: placed ? next.frame : group.frame, shaped: turn, moved: placed ? turn : group.moved });
+          const shaped = group.shaped < turn;
+          if (!placed && !shaped) return;
+          const next = shaped ? planned(args) : { shapes: group.shapes, frame: frameOf(args.frame) };
+          Object.assign(group, { shapes: shaped ? next.shapes : group.shapes, frame: placed ? next.frame : group.frame, shaped: shaped ? turn : group.shaped, moved: placed ? turn : group.moved });
           try {
             show(group, use('scene') as Scene);
           } catch (error) {

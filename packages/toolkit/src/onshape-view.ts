@@ -96,9 +96,12 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   // The renderer's own names, among them its section planes.
   const graphicsNames = () => (btTs()?.graphics as Any | undefined)?.camera as Any | undefined;
 
-  const elementNow = (): unknown => {
+  // The tab on screen in its workspace, as the same tab in another workspace has the same id.
+  const tabNow = (): string | null => {
     try {
-      return documentModel().getActiveElement()?.get('elementId') ?? null;
+      const model = documentModel();
+      const element = model.getActiveElement()?.get('elementId');
+      return element == null ? null : `${String(model.get('workspaceId'))}:${String(element)}`;
     } catch {
       return null;
     }
@@ -418,12 +421,12 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   }
   async function showNamedView(args: Any): Promise<void> {
     if (typeof args.name !== 'string') throw new RangeError('Give showNamedView the name of one of the named views, as namedViews() lists them.');
-    const tab = elementNow();
+    const tab = tabNow();
     const views = await namedViews();
     const view = Object.hasOwn(views, args.name) ? views[args.name]! : undefined;
     if (!view) throw fail('not-found', `This tab has no named view ${args.name}. Its named views are ${Object.keys(views).join(', ') || 'none'}.`);
     // A named view is one tab's, so it never turns another tab that showed while it was read.
-    if (elementNow() !== tab) throw fail('wrong-place', 'The tab on screen changed before Onshape drew it, so view.showNamedView did nothing.');
+    if (tabNow() !== tab) throw fail('wrong-place', 'The tab on screen changed before Onshape drew it, so view.showNamedView did nothing.');
     await untilDrawn('view.showNamedView');
     await stopped();
     const viewer = use('viewCamera') as Viewer;
@@ -483,12 +486,6 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     viewer.requestDraw();
     return sectionNow();
   }
-
-  // The tab on screen in its workspace: the same tab in another workspace has the same id.
-  const tabNow = () => {
-    const model = documentModel();
-    return `${String(model.get('workspaceId'))}:${String(model.getActiveElement()?.get('elementId'))}`;
-  };
 
   // An item a package names: an id, or a part's name, in a Part Studio; in an Assembly an instance's
   // id or name, or a face or edge of an instance by the instance's id or name at the top,
@@ -888,7 +885,7 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
 
   // Effects belong to the tab they were shown in, and end when another shows.
   function sameTab(): void {
-    const element = elementNow();
+    const element = tabNow();
     if (element === shownIn) return;
     shownIn = element;
     highlighted.clear();
@@ -1007,11 +1004,11 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       sameTab();
       return fn.run(given, owner);
     };
-    const tab = elementNow();
+    const tab = tabNow();
     const ended = ends.get(owner);
     // A call made for one tab never lands in another, nor after its caller's effects end.
     const here = () => {
-      if (elementNow() !== tab) throw fail('wrong-place', `The tab on screen changed before Onshape showed the items, so ${name} showed nothing.`);
+      if (tabNow() !== tab) throw fail('wrong-place', `The tab on screen changed before Onshape showed the items, so ${name} showed nothing.`);
       if (ends.get(owner) !== ended) throw fail('wrong-place', `Its effects ended before Onshape showed the items, so ${name} showed nothing.`);
     };
     // An item the view has not drawn yet, such as a part a change just made, shows once it has.

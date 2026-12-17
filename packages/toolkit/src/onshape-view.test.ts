@@ -58,7 +58,7 @@ function page(elementType = 0) {
   // A tab with no 3D view, such as a Drawing, has no active viewer.
   let shown = true;
   let elementId = 'e1';
-  const workspaceId = 'w1';
+  let workspaceId = 'w1';
   const element = { get: (key: string) => ({ elementId, elementType })[key], definition };
   const root = {
     btTs: {
@@ -83,7 +83,7 @@ function page(elementType = 0) {
       },
     },
   };
-  return { root, camera, sections, lock: () => (locked = true), hideViewer: () => (shown = false), showTab: (id: string, type = elementType) => ([elementId, elementType] = [id, type]), viewer };
+  return { root, camera, sections, lock: () => (locked = true), hideViewer: () => (shown = false), showTab: (id: string, type = elementType) => ([elementId, elementType] = [id, type]), openWorkspace: (id: string) => (workspaceId = id), viewer };
 }
 
 describe('onshapeView', () => {
@@ -95,6 +95,13 @@ describe('onshapeView', () => {
     expect(view.call('view.setRenderMode', { mode: 'sketchy' })).toMatchObject({ error: { code: 'invalid-args' } });
     p.lock();
     expect(view.call('view.setRenderMode', { mode: 'hiddenEdgesVisible' })).toMatchObject({ error: { code: 'rejected' } });
+  });
+
+  it('shows no named view of one workspace in another that opened while it read the named views', async () => {
+    const p = page();
+    const answer = onshapeView(p.root).call('view.showNamedView', { name: 'Wide' });
+    p.openWorkspace('w2');
+    await expect(answer).resolves.toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it('shows a named view and answers once Onshape shows it', async () => {
@@ -321,11 +328,11 @@ function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record
     getViewerPreferences: () => preferences,
     requestDraw: () => {},
   };
-  const tab = { id: 'e1' };
+  const tab = { id: 'e1', workspace: 'w1' };
   const element = { get: (key: string) => ({ elementId: tab.id, elementType })[key], definition };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => null, getActiveElement: () => element }) } } }, ...shownBy },
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: (key: string) => (key === 'workspaceId' ? tab.workspace : null), getActiveElement: () => element }) } } }, ...shownBy },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: {
         SelectionList,
@@ -422,6 +429,32 @@ describe('view.highlight', () => {
     draw();
     expect(await answer).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JKL']);
+  });
+
+  it("refuses a caller's call queued behind its wait once that caller's effects end, without waiting again", async () => {
+    let leave = () => {};
+    const waited: string[] = [];
+    const { view, shown } = effectsPage(0, [], () => {}, (what) => new Promise((_resolve, reject) => ((leave = () => reject(new Error('left'))), waited.push(what))));
+    const first = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    const queued = view.call('view.highlight', { owner: 'acme', items: ['JHD'] });
+    await Promise.resolve();
+    view.call('view.endEffects', { owner: 'acme' });
+    leave();
+    await first;
+    expect(await queued).toMatchObject({ error: { code: 'wrong-place' } });
+    expect([waited, shown()]).toEqual([['view.highlight'], []]);
+  });
+
+  it('refuses a call queued behind a wait once Onshape opens another workspace, whose tabs have the same ids', async () => {
+    let leave = () => {};
+    const { view, shown, tab } = effectsPage(0, [], () => {}, () => new Promise((_resolve, reject) => (leave = () => reject(new Error('left')))));
+    void view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    const queued = view.call('view.highlight', { owner: 'acme', items: ['JHD'] });
+    await Promise.resolve();
+    tab.workspace = 'w2';
+    leave();
+    expect(await queued).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(shown()).toEqual([]);
   });
 
   it('refuses an item the view does not show once it shows the model as it is, without waiting again', async () => {

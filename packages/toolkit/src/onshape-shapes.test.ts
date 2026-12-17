@@ -417,6 +417,22 @@ describe('onshapeShapes', () => {
     expect(Array.from(element.transform!).slice(12)).toEqual([0, 0.003, 0, 1]);
   });
 
+  it('moves shapes where an update that waited for the view asked, though a later update without a frame landed first', async () => {
+    let draw = () => {};
+    const p = page(1);
+    const kit = onshapeShapes(p.root, [], () => new Promise((resolve) => (draw = resolve)));
+    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } } }) as { value: { id: string } }).value;
+    const element = first(p.elements);
+    p.occurrences.get(17)!.visibility = 0;
+    const waited = kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ copy: 'sub1' }], frame: { origin: [0, 0, 5] } });
+    expect(kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ triangles: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] }] })).toEqual({ value: undefined });
+    p.occurrences.get(17)!.visibility = 1;
+    draw();
+    expect(await waited).toEqual({ value: undefined });
+    expect([...element.meshes.keys()]).toEqual(['shape0-triangles']);
+    expect(Array.from(element.transform!).slice(12)).toEqual([0, 0, 0.005, 1]);
+  });
+
   it('refuses a copy of something the tab on screen does not show once it shows the model as it is', async () => {
     let draw = () => {};
     const waited: string[] = [];
