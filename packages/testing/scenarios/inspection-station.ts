@@ -13,8 +13,10 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { programsList, programsRevoke } from '@cadflow/contracts/programs';
 import { testRunVariable, type TestRun } from '@cadflow/contracts/test-run';
-import { keepPicture } from '../src/evidence.ts';
-import { findPage, pressButton, pressHidden, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, type Page } from '../src/devtools.ts';
+import { keepPicture, saw } from '../src/evidence.ts';
+import { button, key, press, typeText } from '../src/input.ts';
+import { poll } from '../src/poll.ts';
 import { launchApp } from '../src/launcher.ts';
 
 const root = join(import.meta.dirname, '../../..');
@@ -37,7 +39,7 @@ function startStation(userFolder: string, theme: 'light' | 'dark') {
 }
 
 const text = (page: Page) => page.read<string>('document.body.innerText');
-const shows = (page: Page, what: string) => waitFor(`the station to show "${what}"`, async () => (await text(page)).includes(what));
+const shows = (page: Page, what: string) => poll(`the station to show "${what}"`, async () => (await text(page)).includes(what));
 
 async function picture(page: Page, name: string, theme: string) {
   const { data } = (await page.send('Page.captureScreenshot', { format: 'png' })) as { data: string };
@@ -55,20 +57,16 @@ async function chooseTarget(page: Page, title: string) {
   assert.ok(index > 0, `The station lists ${title}.`);
   await page.read(`document.getElementById('target').focus()`);
   const from = await page.read<number>(`document.getElementById('target').selectedIndex`);
-  const key = index > from ? { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 } : { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 };
-  for (let i = 0; i < Math.abs(index - from); i++) {
-    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...key });
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
-  }
+  for (let i = 0; i < Math.abs(index - from); i++) await key(page, index > from ? 'ArrowDown' : 'ArrowUp');
 }
 
 // Presses the tool whose name starts with `title`, which may say it is not here now.
-const pressTool = (page: Page, title: string) => pressHidden(page, `//nav//button[starts-with(normalize-space(.), ${JSON.stringify(title)})]`);
+const pressTool = (page: Page, title: string) => press(page, `//nav//button[starts-with(normalize-space(.), ${JSON.stringify(title)})]`);
 
 // Types into a box as a person does: put the caret in it, select what is there, type over it.
 async function typeInto(page: Page, id: string, text: string) {
   await page.read(`(() => { const box = document.getElementById(${JSON.stringify(id)}); box.focus(); box.select(); })()`);
-  await page.send('Input.insertText', { text });
+  await typeText(page, text);
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -85,26 +83,26 @@ for (const theme of ['light', 'dark'] as const) {
     // It pairs only when the person asks, and a request turned away stays turned away.
     await shows(page, 'Pair the station with cadflow');
     await picture(page, 'station-not-paired', theme);
-    await pressButton(page, 'Ask to pair');
-    await waitFor('the request on the Programs screen', () => overlay.read<boolean>(`document.body.innerText.includes('Inspection station asks to pair')`));
+    await press(page, button('Ask to pair'));
+    await poll('the request on the Programs screen', () => overlay.read<boolean>(`document.body.innerText.includes('Inspection station asks to pair')`));
     assert.ok(await overlay.read<boolean>(`document.body.innerText.includes('It asks for one connection')`), 'The person sees it asks for one connection.');
     await app.windowShot('station-asks-to-pair');
-    await pressButton(overlay, 'Turn away');
+    await press(overlay, button('Turn away'));
     await shows(page, 'cadflow turned the station away');
     assert.equal((await app.client.call(programsList, {})).waiting, null);
 
     // cadflow takes no request for a few seconds after one is turned away; the station says so and asks nothing.
-    await waitFor('cadflow to take requests again', async () => {
+    await poll('cadflow to take requests again', async () => {
       if ((await app.client.call(programsList, {})).waiting !== null) return true;
       // Pressed only while it shows: once the station asks, the button waits for cadflow's answer.
-      if (await page.read<boolean>(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Ask to pair')`)) await pressButton(page, 'Ask to pair');
+      if (await page.read<boolean>(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Ask to pair')`)) await press(page, button('Ask to pair'));
       return undefined;
     }, 30_000);
-    await pressButton(overlay, 'Pair');
+    await press(overlay, button('Pair'));
     await shows(page, 'Paired with cadflow, act access');
     const [paired] = (await app.client.call(programsList, {})).programs;
     assert.equal(paired?.lasts, 'connection');
-    await waitFor('the paired row on the Programs screen', () => overlay.read<boolean>(`document.body.innerText.includes('until it disconnects')`));
+    await poll('the paired row on the Programs screen', () => overlay.read<boolean>(`document.body.innerText.includes('until it disconnects')`));
     await app.windowShot('station-paired-row');
 
     // A tab is on screen, but the station waits for the person to choose a target.
@@ -117,7 +115,7 @@ for (const theme of ['light', 'dark'] as const) {
     await pressTool(page, 'Find short edges');
     await shows(page, 'Left empty, it is 2.');
     await typeInto(page, 'arg-lengths', '0.31, 0.5, 1.9, 2');
-    await pressButton(page, 'Run Find short edges');
+    await press(page, button('Run Find short edges'));
     await shows(page, 'Done');
     assert.deepEqual(await page.read<string[]>(`[...document.querySelectorAll('[aria-label="Result"] li')].map((li) => li.textContent)`), ['0.31', '0.5', '1.9']);
     await picture(page, 'station-run-done', theme);
@@ -125,7 +123,7 @@ for (const theme of ['light', 'dark'] as const) {
     // cadflow fails a run whose arguments do not fit before its command runs, and what it says of
     // each field shows under that field.
     await typeInto(page, 'arg-lengths', '1, two');
-    await pressButton(page, 'Run Find short edges');
+    await press(page, button('Run Find short edges'));
     await shows(page, '(invalid-args)');
     assert.equal(await page.read<string>(`document.getElementById('arg-lengths').getAttribute('aria-invalid')`), 'true');
     assert.match(await page.read<string>(`document.getElementById('arg-lengths-error').textContent`), /^Item 2: /);
@@ -136,7 +134,7 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(await page.read<string>(`document.getElementById('target').value`), String(tab.id));
     await shows(page, 'Not here now');
     await pressTool(page, 'Count the selected edges');
-    await pressButton(page, 'Run Count the selected edges');
+    await press(page, button('Run Count the selected edges'));
     await shows(page, '(not-available)');
     await picture(page, 'station-refused', theme);
 
@@ -146,9 +144,9 @@ for (const theme of ['light', 'dark'] as const) {
     await picture(page, 'station-lost-contact', theme);
 
     // cadflow quits: the station says it is not running, and offers to pair once it is back.
-    await pressButton(page, 'Ask to pair');
-    await waitFor('the second request', async () => (await app.client.call(programsList, {})).waiting);
-    await pressButton(overlay, 'Pair');
+    await press(page, button('Ask to pair'));
+    await poll('the second request', async () => (await app.client.call(programsList, {})).waiting);
+    await press(overlay, button('Pair'));
     await shows(page, 'Paired with cadflow');
     overlay.close();
     await app.quit();
@@ -159,9 +157,9 @@ for (const theme of ['light', 'dark'] as const) {
     // The pairing died with the connection; the last cadflow left none behind.
     assert.deepEqual((await app.client.call(programsList, {})).programs, []);
     await shows(page, 'Pair the station with cadflow');
-    await pressButton(page, 'Ask to pair');
-    await waitFor('the request after the restart', async () => (await app.client.call(programsList, {})).waiting);
-    await pressButton(overlay, 'Pair');
+    await press(page, button('Ask to pair'));
+    await poll('the request after the restart', async () => (await app.client.call(programsList, {})).waiting);
+    await press(overlay, button('Pair'));
     await shows(page, 'Paired with cadflow');
     // Tab ids from before the restart may name other pages now, so nothing stays chosen.
     await shows(page, 'Choose what to inspect');
@@ -169,8 +167,8 @@ for (const theme of ['light', 'dark'] as const) {
     // Closing the station by its window ends its connection, and cadflow unpairs it.
     void page.read('window.close()').catch(() => {});
     assert.equal(await station.exited, 0);
-    await waitFor('cadflow to unpair the closed station', async () => (await app.client.call(programsList, {})).programs.length === 0);
-    console.log(`  ${theme}: turned away, paired for one connection, ran a typed tool in cadflow, field errors, a refusal in a tab, lost contact on unpair and quit, paired again, unpaired on close`);
+    await poll('cadflow to unpair the closed station', async () => (await app.client.call(programsList, {})).programs.length === 0);
+    saw(`${theme}: turned away, paired for one connection, ran a typed tool in cadflow, field errors, a refusal in a tab, lost contact on unpair and quit, paired again, unpaired on close`);
   } catch (error) {
     // What each side showed when it failed, to read the failure by.
     console.log(`  the station showed: ${JSON.stringify(await text(page).catch(() => '?'))}`);
