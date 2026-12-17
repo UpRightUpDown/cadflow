@@ -1431,7 +1431,7 @@ export interface Commands {
    * @throws command-not-found Your package declares no command with that id.
    * @throws not-needed The command is another package's, and your manifest's `needs` does not list it.
    * @throws protected The command is one no package may run: cadflow's own, or one only the person runs.
-   * @throws package-off The package the command belongs to is off, or stopped before the command finished. What the command did before that stays done.
+   * @throws package-off The package the command belongs to is off, or stopped in the tab before the command finished. What the command did before that stays done.
    * @throws cycle Your package's earlier call of the command from the same Onshape tab, or from your host for the same tab, is still running, as when commands run each other in a loop. Calls from your own tab are never refused this way.
    * @throws revoked Your package was turned off or reloaded before the command ran.
    * @throws invalid-args The arguments do not fit the command, or `tab` is not a tab's id or was given from page code. The message names each that is wrong.
@@ -1445,7 +1445,7 @@ export interface Commands {
    * @throws refused You refused a change it would make for an outside program.
    * @throws canceled A package's handler stopped the command's step of changes, or the person ran Stop what is running. The message names which.
    * @throws off From page code: your package was turned off or stopped while it waited.
-   * @throws failed The command's code failed, or its tab closed, loaded again or crashed before it finished. The message says why.
+   * @throws failed The command's code failed, or its tab closed, loaded again or crashed, or its package's host stopped, before it finished. The message says why.
    * @example
    * // The manifest: "needs": [{ "id": "acme.edges", "commands": ["acme.edges.short"] }]
    * const { result, stoppedBy } = await cadflow.commands.run('acme.edges.short', { under: 2 });
