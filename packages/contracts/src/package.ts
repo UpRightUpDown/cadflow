@@ -452,6 +452,7 @@ const manifestAsks = z
       .describe('The sites your code may reach. Host code sends requests to each over HTTP or HTTPS; page code fetches, opens WebSockets, shows pictures and loads what its styles name from each over HTTPS. Each is exactly that host; * is any site, Onshape included'),
     onshape: z.boolean().default(false).describe("Whether your page code may send its own requests to Onshape's site, as the person, in every document they can open"),
     programs: z.array(programName.describe('A program, such as git')).max(20).default([]).describe('The programs on the person\'s computer your host code may run, by name, such as git'),
+    workspaces: z.boolean().default(false).describe("Whether your page code may delete workspaces of the person's documents with cadflow.document.deleteWorkspace, which Onshape's undo cannot bring back. Main and workspaces open in cadflow are never deleted"),
   })
   .strict()
   .meta({
@@ -574,7 +575,7 @@ export const manifest = z
       .regex(/^(?!.*\.\.)[\w./-]+\.js$/, 'Name a .js file inside the package folder, such as host.js')
       .optional()
       .describe("The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while"),
-    asks: manifestAsks.optional().describe('What your code may reach: its own data folder, sites on the network, Onshape as the person, and programs'),
+    asks: manifestAsks.optional().describe('What your code may reach: its own data folder, sites on the network, Onshape as the person, programs, and deleting workspaces'),
     commands: z.array(manifestCommand).max(200).default([]).describe('The commands it adds'),
     panels: z.array(manifestPanel).max(20).default([]).describe('The panels its page code draws beside the document or over the 3D view'),
     settings: z.array(manifestSetting).max(200).default([]).describe('The settings it adds, in the order the Settings screen shows them'),
@@ -629,6 +630,7 @@ export const manifest = z
       for (const [index, f] of m.functions.entries()) if (f.host) context.addIssue({ code: 'custom', path: ['functions', index, 'host'], message: 'A host function runs in host code. Add host' });
     }
     if (!m.page && m.asks?.onshape) context.addIssue({ code: 'custom', path: ['asks', 'onshape'], message: 'Only page code reaches Onshape as the person. Add page' });
+    if (!m.page && m.asks?.workspaces) context.addIssue({ code: 'custom', path: ['asks', 'workspaces'], message: 'Only page code deletes workspaces. Add page' });
     for (const [index, { id }] of m.events.entries()) {
       if (Object.hasOwn(eventKinds, id) || (outsideEventNames as readonly string[]).includes(id)) context.addIssue({ code: 'custom', path: ['events', index, 'id'], message: `${id} is one of cadflow's events` });
     }

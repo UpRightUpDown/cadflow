@@ -297,6 +297,17 @@ describe('updating packages', () => {
     expect(leftovers(folder)).toEqual([]);
   });
 
+  it('holds a release whose page code newly asks for workspaces, and says so', async () => {
+    const { packages, installs, repos } = await installed();
+    repos.set('acme/notes', v2);
+    expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: ['acme.notes'], failed: [] });
+    expect(await installs.agree('acme.notes')).toMatchObject({ version: '2.0.0' });
+    const v3: Served = { tag: 'v3.0.0', files: { ...v2.files, 'manifest.json': notes('3.0.0', { page: 'page.js', asks: { workspaces: true }, commands: [{ id: 'acme.notes.add', title: 'Add a note', keys: ['Alt+N'] }] }) } };
+    repos.set('acme/notes', v3);
+    expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: ['acme.notes'], failed: [] });
+    expect(packages.info('acme.notes')).toMatchObject({ version: '2.0.0', update: { version: '3.0.0', reaches: [expect.stringContaining('Delete workspaces of your documents')] } });
+  });
+
   it('asks GitHub with the tag of its last answer, so an unchanged release is not downloaded again', async () => {
     const { installs, server } = await installed();
     await installs.checkUpdates();
