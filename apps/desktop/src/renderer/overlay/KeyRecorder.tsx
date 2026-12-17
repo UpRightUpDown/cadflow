@@ -4,13 +4,6 @@ import { Kbd } from '@cadflow/ui/components/kbd';
 import { Notice } from '@cadflow/ui/components/notice';
 import { failureMessage } from '../bridge.ts';
 
-// Chromium's Keyboard Map API, which TypeScript's DOM types leave out.
-declare global {
-  interface Navigator {
-    readonly keyboard: { getLayoutMap(): Promise<Iterable<[string, string]>> };
-  }
-}
-
 // A binding, or a key setting, is at most this many presses long.
 const longest = 3;
 
@@ -20,11 +13,14 @@ const longest = 3;
  */
 export function KeyRecorder({
   platform,
+  layout,
   keep,
   onDone,
   renderWarning,
 }: {
   platform: string;
+  /** What each key types, so a key pressed with Shift or Alt gets the name it gets when it runs. */
+  layout: KeyboardLayout;
   /** Saves the keys; a failure shows under the recorder and keeps it listening. */
   keep: (text: string) => Promise<void>;
   onDone: () => void;
@@ -33,13 +29,7 @@ export function KeyRecorder({
 }) {
   const [chords, setChords] = useState<Chord[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // What each key types, so a key pressed with Shift or Alt gets the name it gets when it runs.
-  const [layout, setLayout] = useState<KeyboardLayout>();
   const text = formatKeys(chords, platform);
-
-  useEffect(() => {
-    navigator.keyboard.getLayoutMap().then((map) => setLayout(new Map(map)), () => {});
-  }, []);
 
   useEffect(() => {
     window.cadflow.setRecording(true);

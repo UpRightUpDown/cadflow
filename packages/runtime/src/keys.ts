@@ -118,14 +118,14 @@ export function formatKeys(chords: readonly Chord[], platform: string): string {
 }
 
 /** What each key types with nothing held, by its `code`, as `navigator.keyboard.getLayoutMap()` gives it. */
-export type KeyboardLayout = ReadonlyMap<string, string>;
+export type KeyboardLayout = Readonly<Record<string, string>>;
 
 // The letter or punctuation mark a key types in the person's layout, if cadflow names it. The
 // press says, unless Shift or Alt (Option on macOS, AltGr on Windows) changed the character; then
 // the layout does.
 function typedName(input: KeyInput, layout: KeyboardLayout | undefined): string | null {
   const plain = input.key.length === 1 && !input.alt && (!input.shift || /^[a-z]$/i.test(input.key));
-  const typed = plain ? input.key : (layout?.get(input.code) ?? '');
+  const typed = plain ? input.key : (layout?.[input.code] ?? '');
   if (/^[a-z]$/i.test(typed)) return typed.toUpperCase();
   return Object.values(codeNames).includes(typed) ? typed : null;
 }

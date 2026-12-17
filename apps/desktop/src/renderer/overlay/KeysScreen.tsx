@@ -41,6 +41,7 @@ function Recorder({
   return (
     <KeyRecorder
       platform={state.platform}
+      layout={state.keyboardLayout}
       onDone={onDone}
       keep={async (text) => {
         if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, row: rowOf(replacing) });

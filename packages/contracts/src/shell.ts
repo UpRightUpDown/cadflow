@@ -95,9 +95,13 @@ const updateState = z.object({
 });
 export type UpdateState = z.infer<typeof updateState>;
 
+/** What each key types with nothing held, by its `code`, as Chromium's keyboard layout map gives it. */
+export const keyboardLayout = z.record(z.string(), z.string());
+
 /** Everything the shell draws, sent whole from the main process on every change. */
 export const shellState = z.object({
   platform: z.string(),
+  keyboardLayout: keyboardLayout.describe("What each key types in the person's layout, so the keys recorded are named as they are when they run"),
   tabs: z.array(tab),
   hidden: z.boolean().describe('The shell is hidden for a full-height view'),
   screen: screen.nullable(),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chordFromInput, formatKeys, parseKeys, typesText } from './keys.ts';
+import { chordFromInput, formatKeys, parseKeys, typesText, type KeyboardLayout } from './keys.ts';
 
 describe('parseKeys', () => {
   it('reads a key with modifiers in any order and case, and writes it one way', () => {
@@ -25,10 +25,10 @@ describe('parseKeys', () => {
 });
 
 const press = (code: string, key: string, held: Partial<Record<'ctrl' | 'alt' | 'shift' | 'meta', boolean>> = {}) => ({ code, key, ctrl: false, alt: false, shift: false, meta: false, ...held });
-const named = (input: ReturnType<typeof press>, layout?: ReadonlyMap<string, string>) => formatKeys([chordFromInput(input, layout)!], 'win32');
+const named = (input: ReturnType<typeof press>, layout?: KeyboardLayout) => formatKeys([chordFromInput(input, layout)!], 'win32');
 // What each key types with nothing held, as navigator.keyboard.getLayoutMap() gives it.
-const azerty = new Map([['KeyQ', 'a'], ['KeyA', 'q'], ['KeyW', 'z'], ['KeyZ', 'w'], ['KeyE', 'e'], ['Semicolon', 'm'], ['KeyM', ','], ['Comma', ';'], ['Slash', '!'], ['Digit1', '&']]);
-const cyrillic = new Map([['KeyW', 'ц'], ['KeyZ', 'я'], ['Slash', '.'], ['Period', 'ю']]);
+const azerty = { KeyQ: 'a', KeyA: 'q', KeyW: 'z', KeyZ: 'w', KeyE: 'e', Semicolon: 'm', KeyM: ',', Comma: ';', Slash: '!', Digit1: '&' };
+const cyrillic = { KeyW: 'ц', KeyZ: 'я', Slash: '.', Period: 'ю' };
 
 describe('chordFromInput', () => {
   it('names a key by the letter it types, so Ctrl+Z on AZERTY is Ctrl+Z wherever the key sits', () => {

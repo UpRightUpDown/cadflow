@@ -1,9 +1,7 @@
 import type { WebContents } from 'electron';
-import { z } from 'zod';
+import { keyboardLayout } from '@cadflow/contracts/shell';
 import type { KeyDispatcher } from '@cadflow/runtime/bindings';
 import { chordFromInput, type KeyboardLayout } from '@cadflow/runtime/keys';
-
-const layoutEntries = z.array(z.tuple([z.string(), z.string()]));
 
 /**
  * Runs bindings from every page in the window: the shell's and each tab's. The main process sees
@@ -16,7 +14,7 @@ export class KeyInput {
   readonly #available: (command: string) => boolean;
   readonly #isShell: (contents: WebContents) => boolean;
   readonly #readLayout: () => Promise<unknown>;
-  // What each key types in the person's layout, for a chord whose Shift or Alt changed the character.
+  readonly #layoutChanged: () => void;
   #layout: KeyboardLayout | undefined;
   #reading = false;
   // Whether each page's focus is in a text box, as its preload last said.
@@ -30,26 +28,40 @@ export class KeyInput {
     run: (command: string) => void;
     available: (command: string) => boolean;
     isShell: (contents: WebContents) => boolean;
-    /** The entries of `navigator.keyboard.getLayoutMap()`, read in one of cadflow's pages. */
+    /** `navigator.keyboard.getLayoutMap()` as an object, read in one of cadflow's pages. */
     layout: () => Promise<unknown>;
+    /** Called when a read finds a changed layout, so the shell's screens get it too. */
+    layoutChanged: () => void;
   }) {
     this.#dispatcher = options.dispatcher;
     this.#run = options.run;
     this.#available = options.available;
     this.#isShell = options.isShell;
     this.#readLayout = options.layout;
+    this.#layoutChanged = options.layoutChanged;
+  }
+
+  /**
+   * What each key types in the person's layout, for a chord whose Shift or Alt changed the
+   * character. The one copy in cadflow: the shell's screens name the keys they record with it too.
+   */
+  get layout(): KeyboardLayout | undefined {
+    return this.#layout;
   }
 
   // Chromium says nothing when the person switches layouts, so the layout is read again whenever a
-  // key types other than it said.
+  // key types other than it said, and as a screen starts recording keys.
   #refreshLayout(): void {
     if (this.#reading) return;
     this.#reading = true;
     this.#readLayout().then(
       (entries) => {
         this.#reading = false;
-        const parsed = layoutEntries.safeParse(entries);
-        if (parsed.success) this.#layout = new Map(parsed.data);
+        const parsed = keyboardLayout.safeParse(entries);
+        // Some layouts fail the check on every press, as Turkish with Caps Lock on: an unchanged map is not sent again.
+        if (!parsed.success || JSON.stringify(parsed.data) === JSON.stringify(this.#layout)) return;
+        this.#layout = parsed.data;
+        this.#layoutChanged();
       },
       () => (this.#reading = false),
     );
@@ -70,6 +82,8 @@ export class KeyInput {
   /** Whether the keys screen is listening for keys to bind. */
   recording(on: boolean): void {
     this.#recording = on;
+    // The first key recorded may be one Shift changes, which says nothing of a layout switched since.
+    if (on) this.#refreshLayout();
   }
 
   attach(contents: WebContents): void {
@@ -90,13 +104,13 @@ export class KeyInput {
     });
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
+      const said = this.#layout?.[input.code];
+      const changed = said !== undefined && input.key.length === 1 && !input.alt && !input.shift && said !== input.key.toLowerCase();
+      if (!this.#layout || changed) this.#refreshLayout();
       // The keys screen is listening for keys to bind; they must not run anything.
       if (this.#recording && this.#isShell(contents)) return;
       // A package holds the keyboard: every key goes to the page, where Esc gives it back.
       if (this.#holding.get(id)) return;
-      const said = this.#layout?.get(input.code);
-      const changed = said !== undefined && input.key.length === 1 && !input.alt && !input.shift && said !== input.key.toLowerCase();
-      if (!this.#layout || changed) this.#refreshLayout();
       const chord = chordFromInput({ code: input.code, key: input.key, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta }, this.#layout);
       if (!chord) return;
       const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false, Date.now(), this.#available);
