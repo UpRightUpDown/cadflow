@@ -1040,7 +1040,7 @@ export class PackagePages {
   readToolkit(pageId: number, id: 'cadflow.model.observation' | 'cadflow.partStudio.geometry', args: JsonObject): Promise<unknown> {
     const page = this.#pages.get(pageId);
     if (page && !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', 'The tab is not on an Onshape document.'));
-    return onBehalfOf([], () => this.#ask(pageId, id, id, true, (call) => ({ type: 'call', call, function: id, args })));
+    return onBehalfOf([], () => this.#ask(pageId, id, true, (call) => ({ type: 'call', call, function: id, args })));
   }
 
   /**

@@ -4217,7 +4217,8 @@ export interface ProposeTools {
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws stale The model changed while cadflow checked the edges. Propose it again.
    * @throws not-available Onshape's page has changed and cadflow cannot read the model or its geometry.
-   * @throws failed The 3D view did not catch up with the model in time, or the tab did not answer in time.
+   * @throws failed The 3D view did not catch up with the model in time.
+   * @throws canceled The person ran Stop what is running before cadflow had checked the edges.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * cadflow.commands.handle('acme.round', async () => {

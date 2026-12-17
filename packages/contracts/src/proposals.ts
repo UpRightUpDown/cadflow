@@ -60,7 +60,8 @@ const notFound = { 'proposal-not-found': 'No proposal you can see has that id. c
 const unread = {
   'not-available':
     "cadflow could not read the proposal's model in its tab, as when the tab shows another document, tab of the document or configuration. The message says which. While Onshape is still opening the document, the check waits for it instead. The proposal is left as it was: show its Part Studio in that tab and check it again.",
-  failed: "The proposal's tab did not answer in time, or loaded again or closed during the check. The proposal is left as it was: check it again.",
+  failed: "The proposal's tab closed, loaded again or stopped working during the check. The proposal is left as it was: check it again.",
+  canceled: 'The person ran Stop what is running before the check finished. The proposal is left as it was.',
 };
 
 export const proposalsList = defineOperation({

@@ -2890,6 +2890,16 @@ describe('proposals', () => {
     expect(calls(tab).length).toBe(asked);
   });
 
+  it('says the person stopped a check, and leaves the proposal as it was', async () => {
+    const { packages, tab, propose } = running();
+    const id = idOf(await propose());
+    tab.toolkit.answer = undefined;
+    const checked = packages.proposals.check(id, undefined).catch((error: unknown) => error);
+    expect(packages.pages.stopCall(tab.last('call')!.call)).toBe(true);
+    expect(await checked).toMatchObject({ code: 'canceled' });
+    expect(packages.proposals.get(id, undefined)).toMatchObject({ state: 'proposed' });
+  });
+
   it("gives a program none of the person's proposals made while it checks its own", async () => {
     const { packages, tab, propose } = running();
     const mine = idOf(await propose('acme.rounds', ['p1']));

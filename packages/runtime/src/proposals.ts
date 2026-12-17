@@ -178,14 +178,15 @@ export class Proposals {
 
   /**
    * The model the page shows. A package proposing hears the toolkit's own refusal, as from any read.
-   * The operations hear `failed` when the tab did not answer in time, and `not-available` for the rest.
+   * The operations hear `failed` when the tab ended first, `canceled` when the person stopped the read,
+   * and `not-available` for the rest.
    */
   async #observe(page: number, keepCode = false): Promise<Observation> {
     let answer: unknown;
     try {
       answer = await this.#world.read(page, 'cadflow.model.observation', {});
     } catch (error) {
-      if (keepCode || (error instanceof OperationError && error.code === 'failed')) throw error;
+      if (keepCode || (error instanceof OperationError && (error.code === 'failed' || error.code === 'canceled'))) throw error;
       const message = error instanceof Error ? error.message : String(error);
       throw new OperationError('not-available', `cadflow could not read the model in the proposal's tab: ${message}`);
     }
