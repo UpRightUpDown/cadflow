@@ -48,7 +48,7 @@ function page(elementType = 0) {
   const sections: unknown[] = [];
   const controller = {
     // Onshape keeps its mode while an analysis needs it.
-    updateRenderingMode: (n: number) => (mode = n === 5 && locked ? mode : n),
+    updateRenderingMode: (n: number) => (mode = locked ? mode : n),
     elementConnection: {},
     getActivePartListController: () => partList,
     connection: { callAndPromise: () => Promise.resolve({ namedViews: { Below: { viewMatrix: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, -0.2, 1], cameraViewport: [0.05, -0.05, 0.05, -0.05], isPerspective: false }, Wide: { viewMatrix: [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0.3, 0, 1], isPerspective: true } } }) },
@@ -93,7 +93,7 @@ describe('onshapeView', () => {
     expect(view.call('view.renderMode', {})).toEqual({ value: 'translucent' });
     expect(view.call('view.setRenderMode', { mode: 'sketchy' })).toMatchObject({ error: { code: 'invalid-args' } });
     p.lock();
-    expect(view.call('view.setRenderMode', { mode: 'wireframe' })).toMatchObject({ error: { code: 'rejected' } });
+    expect(view.call('view.setRenderMode', { mode: 'hiddenEdgesVisible' })).toMatchObject({ error: { code: 'rejected' } });
   });
 
   it('shows a named view and answers once Onshape shows it', async () => {

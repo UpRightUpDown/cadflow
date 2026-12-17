@@ -28,11 +28,8 @@ export type FeatureState = 'ok' | 'info' | 'warning' | 'error' | 'suppressed';
 /** A standard view of the model. `top`, `front` and `right` look along the model's Z, Y and X axes. */
 export type StandardView = 'isometric' | 'dimetric' | 'trimetric' | 'top' | 'front' | 'right';
 
-/**
- * How Onshape draws the model, as its view menu's render modes do. `wireframe` draws every edge and
- * no faces; Onshape's own menu does not offer it.
- */
-export type RenderMode = 'shaded' | 'shadedWithoutEdges' | 'shadedWithHiddenEdges' | 'hiddenEdgesRemoved' | 'hiddenEdgesVisible' | 'wireframe' | 'translucent';
+/** How Onshape draws the model: the render modes of its view menu. */
+export type RenderMode = 'shaded' | 'shadedWithoutEdges' | 'shadedWithHiddenEdges' | 'hiddenEdgesRemoved' | 'hiddenEdgesVisible' | 'translucent';
 
 /** Where the 3D view looks from, in the model's coordinates, in millimeters. */
 export interface Camera {
@@ -581,11 +578,6 @@ export interface PartChange {
   color?: string;
   /** How opaque it is, from 0, clear, to 1. */
   opacity?: number;
-  /**
-   * Whether it is hidden, as the parts list's own Hide and Show set it: saved in the workspace and
-   * seen by everyone in it.
-   */
-  hidden?: boolean;
 }
 
 /**
@@ -612,7 +604,7 @@ export interface NewFolder {
  * - `move` puts a feature after another feature or a whole folder, or first with `after: null`,
  *   or last `into` a folder. After a feature in a folder is in that folder.
  * - `rename` renames a feature or a folder.
- * - `part` sets a part's name, material, color, opacity and whether it is hidden.
+ * - `part` sets a part's name, material, color and opacity.
  * - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was.
  * - `insert` adds a part from another Part Studio of this document, or from
  *   a tab in a version of another document, by the ids in its address, as a Derived feature, the
@@ -1146,8 +1138,8 @@ export type InsertSource = { from: string | OtherDocumentTab | StandardContent; 
  *
  * A step reads what it inserts or replaces with from Onshape once, however many times it uses it, so
  * forty bolts of one size cost the reads of one. Onshape limits how often an account reads standard
- * content. When it answers that this account has asked too much, cadflow waits as long as Onshape
- * asks and asks again, a few times at most, and answers `busy` when Onshape asks for a long wait.
+ * content. When it answers that this account has asked too much, the step throws `busy` at once,
+ * and the message says how long Onshape asks you to wait.
  */
 export type AssemblyChange =
   | { insert: InsertSource & { at?: Point; onto?: Connector; ref?: string } }
@@ -2057,7 +2049,7 @@ export interface DocumentTools {
    * Answers the open document's workspaces, as Onshape's Versions and history panel lists them.
    * @places onshape
    * @throws not-allowed The person cannot read this document's workspaces.
-   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused the call. The message says why.
    * @throws failed Onshape did not answer in time.
    * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot read workspaces.
@@ -2105,7 +2097,7 @@ export interface DocumentTools {
    * @throws invalid-args `workspace` is not text, or is empty.
    * @throws not-found The document has no workspace by that name or id, or several have that name. The message lists the workspaces, or the ids of those that share the name. Nothing is opened.
    * @throws not-allowed The person cannot read this document's workspaces.
-   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused to list the workspaces. The message says why.
    * @throws failed Onshape opened another workspace, which the message names, or did not list or open the workspaces in time.
    * @throws wrong-place Another document opened in the tab after you asked, or the workspace you asked from was deleted. Nothing is opened.
@@ -2174,7 +2166,7 @@ export interface DocumentsTools {
    * document open in the tab is among them.
    * @places onshape
    * @throws invalid-args `search` is not text, or `limit` is not a whole number from 1 to 100.
-   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused the call. The message says why.
    * @throws failed Onshape did not answer in time.
    * @throws not-available Onshape's page has changed and cadflow cannot list documents.
@@ -2190,7 +2182,7 @@ export interface DocumentsTools {
    * @places onshape
    * @throws invalid-args `document` is not a document id, 24 letters and digits as in its address after `/documents/`.
    * @throws not-allowed The person cannot open that document, or it does not exist.
-   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused the call. The message says why.
    * @throws failed Onshape did not answer in time.
    * @throws not-available Onshape's page has changed and cadflow cannot read versions.
@@ -2208,7 +2200,7 @@ export interface DocumentsTools {
    * @places onshape
    * @throws invalid-args `document` or `version` is not an id, 24 letters and digits.
    * @throws not-allowed The person cannot open that document or version, or it does not exist.
-   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws rejected Onshape refused the call. The message says why.
    * @throws failed Onshape did not answer in time.
    * @throws not-available Onshape's page has changed and cadflow cannot read other documents.
@@ -2602,6 +2594,7 @@ export interface PartStudioTools {
    * @throws invalid-args A format, part id, unit or resolution is not one this function takes, or units or a resolution were given for a format other than STL.
    * @throws rejected Onshape refused the export or could not make the file, such as for a part that is not there. The message is Onshape's own.
    * @throws too-large The file is larger than 50 MB.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws not-available Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
    * @throws failed Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2831,7 +2824,7 @@ export interface AssemblyTools {
    * @throws invalid-args A change is not in a shape this function takes, a parameter does not exist or a value does not fit it, or a thing named is of the wrong kind, such as a mate where an instance goes. The message names it.
    * @throws not-found A tab, part, configuration input or option, choice parameter's option, instance, mate, connector or folder is not there by the name or id given, or more than one has that name. The message lists what is there.
    * @throws canceled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
-   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
+   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content or another document's tabs. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing, or a drive named a suppressed mate. Nothing of the step is left. The message says why.
    * @throws wrong-place The tab on screen is not an Assembly, or not the tab `tab` names. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
@@ -2857,6 +2850,7 @@ export interface AssemblyTools {
    * @throws invalid-args A format, unit or resolution is not one this function takes, units or a resolution were given for a format other than STL, or parts were given: an Assembly is exported whole.
    * @throws rejected Onshape refused the export or could not make the file, such as for an Assembly with nothing visible in it. The message is Onshape's own.
    * @throws too-large The file is larger than 50 MB.
+   * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
    * @throws not-available Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
    * @throws failed Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -3064,7 +3058,7 @@ export interface ViewTools {
    * @throws not-available Onshape's page has changed and cadflow cannot find its render modes.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * await cadflow.view.setRenderMode('wireframe');
+   * await cadflow.view.setRenderMode('translucent');
    * await cadflow.view.setRenderMode('shaded');
    */
   setRenderMode(mode: RenderMode): Promise<RenderMode>;

@@ -7,7 +7,7 @@
 // part-studio-changes.ts or assembly-changes.ts, which was checked before it got here.
 
 import type { PlannedAssemblyChange, PlannedConnector, PlannedSettings, StandardContent } from './assembly-changes.ts';
-import { call, fail, Failure, has, Missing, oneNamed, shapeless, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
+import { call, fail, Failure, has, Missing, oneNamed, shapeless, tryAgain, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
 import type { OtherDocumentTab, PlannedChange, PlannedValue } from './part-studio-changes.ts';
 
 export function changesKit(world: PageWorld): void {
@@ -16,19 +16,6 @@ export function changesKit(world: PageWorld): void {
   type Node = { get(key: string): unknown };
   const { use, btTs, messageClasses, modulesWith, findRequire } = world;
   const any = world.root as Any;
-  // Onshape's answer that this account has asked too much, with the wait its Retry-After names in
-  // milliseconds: a number of seconds or a date.
-  class Limited extends Error {
-    after: number | undefined;
-    constructor(retryAfter: unknown) {
-      super('Too many requests.');
-      const seconds = Number(retryAfter);
-      const date = typeof retryAfter === 'string' ? Date.parse(retryAfter) : Number.NaN;
-      this.after = retryAfter == null || retryAfter === '' ? undefined : Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
-    }
-  }
-  const limitedTries = 4;
-  const longestLimitedWait = 30_000;
   const codeOf = (failure: Failure) => failure.code;
   // Onshape's message classes, by their names, such as ui.GBTUiAddFeatureCall. Every one sits in
   // one module of Onshape's code, found by its text through webpack's own require, since its
@@ -496,8 +483,9 @@ export function changesKit(world: PageWorld): void {
   }
 
   // An answer from one of Onshape's services that ask its server as the person, such as the Insert
-  // dialog's, bounded by a timeout.
-  function observed<T>(observable: unknown): Promise<T> {
+  // dialog's, bounded by a timeout. Onshape limits them for the whole account: one it refuses as one
+  // too many answers busy with Onshape's wait, and the caller decides when to ask again.
+  function observed<T>(observable: unknown, what: string): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       let done = false;
       let subscription: { unsubscribe(): void } | undefined;
@@ -516,11 +504,11 @@ export function changesKit(world: PageWorld): void {
       try {
         subscription = call(observable, 'subscribe', {
           next: (value: unknown) => settle(() => resolve((value ?? {}) as T)),
-          error: (error: { status?: unknown; error?: { message?: unknown }; headers?: { get?(name: string): unknown } } | null) =>
+          error: (error: { status?: unknown; error?: { message?: unknown } } | null) =>
             settle(() =>
               reject(
                 error?.status === 429
-                  ? new Limited(error.headers?.get?.('Retry-After'))
+                  ? fail('busy', `Onshape is limiting how often this account reads ${what}. Try again ${tryAgain(error)}.`)
                   : fail('rejected', `Onshape refused it: ${typeof error?.error?.message === 'string' ? error.error.message : `status ${String(error?.status)}`}`),
               ),
             ),
@@ -531,32 +519,15 @@ export function changesKit(world: PageWorld): void {
     });
   }
 
-  // A step's reads from those services, such as of standard content or material libraries. Onshape
-  // limits them for the whole account, so each is made once a step by what it asked, and one Onshape
-  // refuses as one too many is asked again once the wait its Retry-After names has passed, a few
-  // times at most. A longer wait than a step should hold answers busy with Onshape's own wait.
+  // A step's reads from those services, such as of standard content or material libraries, each made
+  // once a step by what it asked, since every read counts against the account's limit.
   function reads(what: string) {
     const made = new Map<string, Promise<unknown>>();
     const once = <T>(key: string, ask: () => Promise<T>): Promise<T> => {
       if (!made.has(key)) made.set(key, ask().catch((error: unknown) => { made.delete(key); throw error; }));
       return made.get(key) as Promise<T>;
     };
-    const ask = <T>(key: string, observable: () => unknown): Promise<T> =>
-      once(key, async () => {
-        for (let tries = 1; ; tries++) {
-          try {
-            return await observed<T>(observable());
-          } catch (error) {
-            if (!(error instanceof Limited)) throw error;
-            const wait = error.after ?? 2 ** tries * 1000;
-            if (tries >= limitedTries || wait > longestLimitedWait) {
-              const when = wait > longestLimitedWait ? `in ${Math.ceil(wait / 1000)} seconds, as Onshape asks` : 'in a while';
-              throw fail('busy', `Onshape is limiting how often this account reads ${what}. Try again ${when}.`);
-            }
-            await new Promise((resolve) => setTimeout(resolve, wait));
-          }
-        }
-      });
+    const ask = <T>(key: string, observable: () => unknown): Promise<T> => once(key, async () => observed<T>(observable(), what));
     return { once, ask };
   }
 
@@ -1546,7 +1517,7 @@ export function changesKit(world: PageWorld): void {
       // once the part list shows the part as it was before the step's first change to it.
       const state = () => {
         const p = part(id);
-        return JSON.stringify([p.name, materialKey(p.material), Array.from(p.appearance?.color ?? []), p.appearance?.opacity, p.isHidden]);
+        return JSON.stringify([p.name, materialKey(p.material), Array.from(p.appearance?.color ?? []), p.appearance?.opacity]);
       };
       const strictly = (landed: () => boolean, start: () => Started | null): Prepared => ({
         start() {
@@ -1615,20 +1586,6 @@ export function changesKit(world: PageWorld): void {
             if (shows()) return null;
             const { color, opacity } = wanted();
             return batch('Change part appearance', (property) => Object.assign(property.appearance as object, { color: new Uint8Array(color), opacity }));
-          }),
-        );
-      }
-      if (change.hidden !== undefined) {
-        // The part list's own hide and show: a bare part property with the visibility alone.
-        const wanted = change.hidden;
-        const shows = () => part(id).isHidden === wanted;
-        prepared.push(
-          strictly(shows, () => {
-            if (shows()) return null;
-            const message = make('ui.GBTUiPartProperty', { elementId, isHidden: wanted, visibility: wanted ? 0 : 1 });
-            (message.partQuery as Msg).transientId = [id];
-            message.editDescription = label(message.constructEditMessage(wanted ? 'Hide' : 'Show', part(id).name));
-            return sends(message);
           }),
         );
       }

@@ -3,7 +3,7 @@
 //
 // It runs in the page's own world, as onshape-base.ts says.
 
-import { fail, Failure, has, call, inDocument, Missing, piecesIn, shapeless, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
+import { fail, Failure, has, call, inDocument, Missing, piecesIn, shapeless, tryAgain, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
 
 export function exportKit(world: PageWorld): void {
   type Observable = { subscribe(observer: unknown): { unsubscribe(): void } | unknown };
@@ -78,6 +78,7 @@ export function exportKit(world: PageWorld): void {
   async function refusal(error: unknown): Promise<Failure> {
     if (error instanceof Failure) return error;
     const e = error as { error?: { message?: unknown }; data?: unknown; status?: unknown; message?: unknown } | null;
+    if (e?.status === 429) return fail('busy', `Onshape is limiting how often this account exports. Try again ${tryAgain(error)}.`);
     let why = e?.error?.message ?? (e?.data as { message?: unknown } | undefined)?.message;
     if (why === undefined && e?.data instanceof Blob) {
       try {

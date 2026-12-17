@@ -436,8 +436,8 @@ export function viewKit(world: PageWorld): void {
     await turnView(start, shows(viewer, camera), `Onshape did not turn the view to ${args.name}. It may still be loading the model: try again.`);
   }
 
-  // Onshape's render modes, by plain names: its view menu offers all but wireframe.
-  const modes: Record<string, number> = { shaded: 0, shadedWithoutEdges: 1, shadedWithHiddenEdges: 2, hiddenEdgesRemoved: 3, hiddenEdgesVisible: 4, wireframe: 5, translucent: 6 };
+  // The render modes Onshape's view menu offers, by plain names. Its mode 5 is not one of them.
+  const modes: Record<string, number> = { shaded: 0, shadedWithoutEdges: 1, shadedWithHiddenEdges: 2, hiddenEdgesRemoved: 3, hiddenEdgesVisible: 4, translucent: 6 };
   const modeName = (n: number) => Object.keys(modes).find((name) => modes[name] === n) ?? 'analysis';
   function setRenderMode(args: Any): unknown {
     const mode = args.mode;

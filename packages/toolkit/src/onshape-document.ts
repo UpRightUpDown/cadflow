@@ -3,7 +3,7 @@
 //
 // It runs in the page's own world, as onshape-base.ts says.
 
-import { call, fail, Failure, has, inDocument, Missing, oneNamed, piecesIn, shapeless, wait, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
+import { call, fail, Failure, has, inDocument, Missing, oneNamed, piecesIn, shapeless, tryAgain, wait, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
 
 export function documentKit(world: PageWorld): void {
   type Units = { getAsGBTModelSettings(): { defaultUnits: { units: Record<number, string> } }; getWorkspaceUnitsDisplayPrecision(): unknown };
@@ -594,7 +594,7 @@ export function documentKit(world: PageWorld): void {
   const refusal = (error: unknown, what: string) => {
     const status = (error as { status?: unknown } | null)?.status;
     const said = (error as { error?: { message?: unknown } } | null)?.error?.message ?? (error instanceof Error ? error.message : undefined);
-    if (status === 429) return fail('busy', 'Onshape says this account has asked too much for now. Try again in a while.');
+    if (status === 429) return fail('busy', `Onshape says this account has asked too much for now. Try again ${tryAgain(error)}.`);
     if (status === 403 || status === 404) return fail('not-allowed', `The person cannot open ${what}, or it does not exist.`);
     return fail('rejected', `Onshape refused to read ${what}: ${typeof said === 'string' ? said.replace(/\.$/, '') : `status ${String(status)}`}.`);
   };
