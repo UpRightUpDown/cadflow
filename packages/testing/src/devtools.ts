@@ -16,15 +16,16 @@ const onshapeHome = 'https://cad.onshape.com/documents';
 /**
  * Starts the built app on `userFolder` and `profile` with DevTools on a port Chromium picks, so
  * every helper here can reach it from source. The window works off screen unless `show`, or
- * CADFLOW_SHOW_WINDOW=1, for a person who wants to watch. `quit` closes it by its windows
+ * CADFLOW_SHOW_WINDOW=1 in `env`, for a person who wants to watch. `quit` closes it by its windows
  * and answers once its process has ended.
  */
-export async function startWithDevtools(options: { userFolder: string; profile: string; detached?: boolean; show?: boolean; test?: TestRun; args?: string[] }) {
+export async function startWithDevtools(options: { userFolder: string; profile: string; detached?: boolean; show?: boolean; test?: TestRun; env?: NodeJS.ProcessEnv; args?: string[] }) {
   const { userFolder, profile } = options;
+  const env = options.env ?? process.env;
   // A restart on the same profile must read the port this start writes, not the last one's.
   rmSync(join(profile, portFile), { force: true });
-  const show = options.show ?? process.env.CADFLOW_SHOW_WINDOW === '1';
-  const { client, child } = await launch({ userFolder, profile, detached: options.detached ?? false, show, test: options.test, args: ['--remote-debugging-port=0', ...(options.args ?? [])] });
+  const show = options.show ?? env.CADFLOW_SHOW_WINDOW === '1';
+  const { client, child } = await launch({ userFolder, profile, detached: options.detached ?? false, show, test: options.test, env, args: ['--remote-debugging-port=0', ...(options.args ?? [])] });
   if (!child) {
     await client.close();
     throw new Error(`cadflow already runs on ${userFolder}. Start on an empty folder.`);

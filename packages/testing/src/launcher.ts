@@ -58,13 +58,13 @@ export const examplePackages = join(import.meta.dirname, '../packages');
  * document, signs it in on the shared test session and checks it there (see onshape-session.ts).
  * DevTools is on from source, for what outside control does not offer (see devtools.ts). `packages`
  * copies example packages into the user folder and `files` writes files there. `test` is what the
- * run asks of the app, such as a stand-in for GitHub (see @cadflow/contracts/test-run), and `args`
- * go to the app. The shell is pictured in `theme`, else the theme the test run names, else dark. A
- * fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
- * pictures show the shell as a person has it after the tour.
+ * run asks of the app, such as a stand-in for GitHub (see @cadflow/contracts/test-run). `env` adds
+ * to this process's environment, and `args` go to the app. The shell is pictured in `theme`, else
+ * the theme the test run names, else dark. A fresh user folder shows the first-run tour; it is
+ * ended at once unless `tour` is true, so pictures show the shell as a person has it after the tour.
  */
 export async function launchApp(
-  options: { run?: string; theme?: 'light' | 'dark'; test?: TestRun; args?: string[]; onshape?: string; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
+  options: { run?: string; theme?: 'light' | 'dark'; test?: TestRun; env?: NodeJS.ProcessEnv; args?: string[]; onshape?: string; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
 ): Promise<LaunchedApp & { run: string }> {
   const run = options.run ?? mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
   const userFolder = join(run, 'user');
@@ -74,8 +74,9 @@ export async function launchApp(
     mkdirSync(join(userFolder, name, '..'), { recursive: true });
     writeFileSync(join(userFolder, name), text);
   }
-  const theme = options.theme ?? options.test?.theme ?? readTestRun(process.env).theme ?? 'dark';
-  const start = { userFolder, profile: join(run, 'profile'), test: { ...options.test, theme }, args: options.args };
+  const env = { ...process.env, ...options.env };
+  const theme = options.theme ?? options.test?.theme ?? readTestRun(env).theme ?? 'dark';
+  const start = { userFolder, profile: join(run, 'profile'), test: { ...options.test, theme }, env, args: options.args };
   const { client, exited, quit, tab: checked } = options.onshape ? await startSignedIn(start, options.onshape) : { ...(await startWithDevtools(start)), tab: undefined };
   try {
     // The tab the session was checked in: a scenario opens the tabs it works in.
