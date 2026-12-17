@@ -46,7 +46,7 @@ export const tabsOpen = defineOperation({
   args: z.object({ url: z.url({ protocol: /^https?$/ }).describe('An HTTP or HTTPS address') }),
   result: z.object({
     tab,
-    place: pagePlace.optional().describe('Where the page is: none for a page that is no Onshape document, and onshape for a document tab that is no Part Studio, Assembly, Variable Studio or Drawing. Missing when the load failed or was cut short, as by a redirect, or the tab closed or stopped working before the page said'),
+    place: pagePlace.optional().describe('Where the page is: none for a page that is no Onshape document, and onshape for a document tab that is no Part Studio, Assembly, Variable Studio or Drawing. Missing when the load failed, or the tab closed or stopped working before the page said'),
   }),
   errors: { 'tab-not-found': 'The tab closed while its page was loading.' },
 });

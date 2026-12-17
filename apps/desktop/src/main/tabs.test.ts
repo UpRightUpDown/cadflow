@@ -22,6 +22,8 @@ const views = made;
 let keyboard: FakeView | null = null;
 let shellKeyboard = false;
 const tookKeyboard: FakeView[] = [];
+// How the next page's first load ends, when not at once.
+let firstLoad: ((view: FakeView) => Promise<void>) | undefined;
 class FakeView {
   visible = true;
   url = '';
@@ -37,6 +39,9 @@ class FakeView {
     loadURL: async (url: string) => {
       this.loads++;
       this.url = url;
+      const load = firstLoad;
+      firstLoad = undefined;
+      await load?.(this);
     },
     setWindowOpenHandler: (handler: (details: { url: string; disposition: string }) => unknown) => void (this.opens = handler),
     isDestroyed: () => false,
@@ -542,6 +547,34 @@ describe('a tab in a window of its own, asked for by id', () => {
     strip.toWindow(b.id);
     strip.toStrip(b.id);
     expect(strip.toStrip().id).toBe(a.id);
+  });
+});
+
+describe('Tabs.load', () => {
+  it('answers loaded once a page that sent itself elsewhere while loading loads where it went', async () => {
+    let view!: FakeView;
+    firstLoad = async (first) => {
+      view = first;
+      loading = true;
+      throw Object.assign(new Error('ERR_ABORTED (-3)'), { errno: -3, code: 'ERR_ABORTED' });
+    };
+    const strip = tabs();
+    let loaded: boolean | undefined;
+    const done = strip.load('https://example.com/').then((answer) => (loaded = answer.loaded));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(loaded).toBeUndefined();
+    view.webContents.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'https://example.com/next', true);
+    loading = false;
+    view.webContents.emit('did-finish-load');
+    await done;
+    expect(loaded).toBe(true);
+  });
+
+  it('answers not loaded for a page that failed to load', async () => {
+    firstLoad = async () => {
+      throw Object.assign(new Error('ERR_UNSAFE_PORT (-312)'), { errno: -312, code: 'ERR_UNSAFE_PORT' });
+    };
+    expect((await tabs().load('https://example.com:6000/')).loaded).toBe(false);
   });
 });
 

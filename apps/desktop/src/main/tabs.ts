@@ -28,6 +28,26 @@ export function tabOf(page: number): number | undefined {
   return tabOfPage.get(page);
 }
 
+// Chromium's code for a load cut short, as when the page sends itself elsewhere while it loads.
+const aborted = -3;
+// Whether a page whose load was cut short loads after all: a page that sent itself elsewhere is
+// still loading, and loaded once the address it went to does.
+function replaced(contents: WebContents): Promise<boolean> {
+  if (contents.isDestroyed() || !contents.isLoading()) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const end = (ok: boolean) => {
+      contents.off('did-finish-load', finished).off('did-fail-load', failed).off('did-stop-loading', stopped).off('destroyed', stopped);
+      resolve(ok);
+    };
+    const finished = () => end(true);
+    const failed = (_event: unknown, code: number, _description: string, _url: string, mainFrame: boolean) => {
+      if (mainFrame && code !== aborted) end(false);
+    };
+    const stopped = () => end(false);
+    contents.on('did-finish-load', finished).on('did-fail-load', failed).on('did-stop-loading', stopped).on('destroyed', stopped);
+  });
+}
+
 interface Entry {
   id: number;
   // A tab gets its page only when it first shows, so a start with many tabs is quick.
@@ -643,7 +663,7 @@ export class Tabs {
     this.#attach(entry, view);
     return view.webContents.loadURL(entry.url).then(
       () => true,
-      () => false,
+      (error: { errno?: number }) => (error.errno === aborted ? replaced(view.webContents) : false),
     );
   }
 

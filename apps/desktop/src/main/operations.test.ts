@@ -212,4 +212,11 @@ describe('tabs.open', () => {
     expect(await operations.call('tabs.open', { url: tab.url }, outside)).toEqual({ tab });
     expect(windows).toBe(0);
   });
+
+  it('answers with no place, without waiting for one, when the page failed to load', async () => {
+    const tab = { id: 3, url: 'https://example.com:6000/', title: '', active: true, loading: false, canGoBack: false, canGoForward: false };
+    const tabs = { load: async () => ({ tab, loaded: false }), contentsOf: () => ({ id: 7 }), list: () => [tab] };
+    const { operations } = setUp({ shell: () => ({ tabs }), packages: { pages: { placeOf: () => new Promise(() => {}) } } });
+    expect(await operations.call('tabs.open', { url: tab.url }, outside)).toEqual({ tab });
+  });
 });
