@@ -146,11 +146,10 @@ export class PackagePages {
   readonly #opening = new Set<number>();
   // The tabs whose process went, until they load again: a call into one could never be answered.
   readonly #gone = new Set<number>();
-  // Who waits for a tab's page to load cadflow's code, which it says with hello.
-  readonly #loading = new Map<number, { resolve: () => void; reject: (error: Error) => void }[]>();
-  // Who waits on a loaded page for a package to start there, or Onshape to open the document. Each
-  // looks again at every message from the page.
-  readonly #starting = new Map<number, { look: () => boolean | Error; resolve: () => void; reject: (error: Error) => void }[]>();
+  // Who waits on a tab for its page to load cadflow's code, a package to start there, or Onshape to
+  // open the document. Each looks again at every message from the page and every change of tabs.
+  // One that began on a loaded page ends when the page loads again.
+  readonly #waiting = new Map<number, { look: () => boolean | Error; resolve: () => void; reject: (error: Error) => void; loaded: boolean }[]>();
   readonly #askPerson: Asker;
   // Each page's changes waiting for the person: its calls wait as long as the person takes, and
   // what waits ends with the page.
@@ -313,19 +312,20 @@ export class PackagePages {
     const tab = named ?? this.activeId();
     const page = tab === null ? undefined : this.#pages.get(tab);
     if (!page || this.#gone.has(page.link.id)) return null;
-    const look = () => this.#canCall(page, pkg, opened);
-    const now = page.ready ? look() : false;
+    const look = (): boolean | Error => {
+      // A call for the tab on screen does not go to another one switched to meanwhile.
+      if (named === undefined && this.activeId() !== tab) return new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+      return page.ready && this.#canCall(page, pkg, opened);
+    };
+    const now = look();
     if (now === true) return null;
     if (now instanceof Error) return Promise.reject(now);
-    return (async () => {
-      if (!page.ready) await new Promise<void>((resolve, reject) => this.#loading.set(page.link.id, [...(this.#loading.get(page.link.id) ?? []), { resolve, reject }]));
-      await new Promise<void>((resolve, reject) => {
-        this.#starting.set(page.link.id, [...(this.#starting.get(page.link.id) ?? []), { look, resolve, reject }]);
-        this.#lookAgain(page.link.id);
-      });
-      // A call for the tab on screen does not go to another one switched to meanwhile.
-      if (named === undefined && this.activeId() !== tab) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-    })();
+    return new Promise((resolve, reject) => this.#waiting.set(page.link.id, [...(this.#waiting.get(page.link.id) ?? []), { look, resolve, reject, loaded: page.ready }]));
+  }
+
+  /** The tabs changed, as when another comes on screen: what waits on a tab looks again. */
+  tabsChanged(): void {
+    for (const id of this.#waiting.keys()) this.#lookAgain(id);
   }
 
   // Whether a package can be called in a page now, or why it never will be. A package not given to
@@ -340,7 +340,7 @@ export class PackagePages {
   }
 
   #lookAgain(id: number): void {
-    const waiting = this.#starting.get(id) ?? [];
+    const waiting = this.#waiting.get(id) ?? [];
     const left = waiting.filter((each) => {
       const now = each.look();
       if (now === false) return true;
@@ -348,13 +348,22 @@ export class PackagePages {
       else each.reject(now);
       return false;
     });
-    if (left.length > 0) this.#starting.set(id, left);
-    else this.#starting.delete(id);
+    if (left.length > 0) this.#waiting.set(id, left);
+    else this.#waiting.delete(id);
   }
 
-  #endStarting(id: number, why: string): void {
-    for (const waiting of this.#starting.get(id) ?? []) waiting.reject(new OperationError('failed', `Nothing was called: ${why}`));
-    this.#starting.delete(id);
+  // Ends what waits on a tab, or with `loaded`, only what began once its page had loaded.
+  #endWaits(id: number, why: string, loaded = false): void {
+    const left = (this.#waiting.get(id) ?? []).filter((waiting) => {
+      if (loaded && !waiting.loaded) {
+        waiting.loaded = true;
+        return true;
+      }
+      waiting.reject(new OperationError('failed', `Nothing was called: ${why}`));
+      return false;
+    });
+    if (left.length > 0) this.#waiting.set(id, left);
+    else this.#waiting.delete(id);
   }
 
   detach(id: number): void {
@@ -378,9 +387,7 @@ export class PackagePages {
   }
 
   #end(id: number, page: PageState | undefined, why: string): void {
-    for (const waiting of this.#loading.get(id) ?? []) waiting.reject(new OperationError('failed', `Nothing was called: ${why}`));
-    this.#loading.delete(id);
-    this.#endStarting(id, why);
+    this.#endWaits(id, why);
     this.#endAsks(id);
     this.#endCalls(id, why);
     this.#endChains(id);
@@ -667,7 +674,7 @@ export class PackagePages {
     const current = (pkg: string) => this.#source().find((p) => p.id === pkg)?.revision;
     switch (message.type) {
       case 'hello':
-        this.#endStarting(id, 'the tab loaded again before the command finished.');
+        this.#endWaits(id, 'the tab loaded again before the command finished.', true);
         this.#gone.delete(id);
         page.generation += 1;
         this.#endAsks(id);
@@ -695,8 +702,6 @@ export class PackagePages {
         this.#send(page);
         if (this.#outsideWatch.length > 0 || this.#outsidePackages.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch, packages: this.#outsidePackages });
         if (this.#hostTasks.length > 0) page.link.send({ type: 'hostTasks', tasks: this.#hostTasks });
-        for (const waiting of this.#loading.get(id) ?? []) waiting.resolve();
-        this.#loading.delete(id);
         break;
       case 'place':
         if (message.place !== page.place) this.#outside('place.changed', { place: message.place }, id);

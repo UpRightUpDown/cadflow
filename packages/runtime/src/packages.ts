@@ -633,9 +633,13 @@ export class Packages {
     const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
     if (!owner) throw new OperationError('package-not-found', `No package in the packages folder offers ${id}.`);
     const m = owner.entry.manifest!;
-    if (!this.#outside.includes(owner.id)) throw new OperationError('not-allowed', `You have not let outside programs call ${m.name}'s functions. Allow it on the Packages screen.`);
+    // Looked at again after waiting for the package to start: the person may have changed their mind.
+    const allowed = () => {
+      if (!this.#outside.includes(owner.id)) throw new OperationError('not-allowed', `You have not let outside programs call ${m.name}'s functions. Allow it on the Packages screen.`);
+      if (!this.#active.has(owner.id)) throw new OperationError('package-off', `${m.name} is not running: ${this.#on.includes(owner.id) ? 'a package it requires is off' : 'it is off'}.`);
+    };
+    allowed();
     if (!m.functions.some((f) => f.id === id)) throw new OperationError('function-not-found', `${m.name} offers no function named ${id}.`);
-    if (!this.#active.has(owner.id)) throw new OperationError('package-off', `${m.name} is not running: ${this.#on.includes(owner.id) ? 'a package it requires is off' : 'it is off'}.`);
     // A host function needs no tab.
     if (m.functions.some((f) => f.id === id && f.host)) {
       const answer = await this.#callHost('outside', id, args as JsonObject);
@@ -643,7 +647,7 @@ export class Packages {
       if (isCallError(answer.error.code)) throw new OperationError(answer.error.code, answer.error.message);
       return { error: answer.error };
     }
-    return this.#callInTab(id, args, owner.id);
+    return this.#callInTab(id, args, owner.id, allowed);
   }
 
   /** The packages that run and that the person lets outside programs call and hear. */
@@ -656,10 +660,13 @@ export class Packages {
     return this.outsideIds().flatMap((id) => (this.#find(id)?.entry.manifest?.events ?? []).map((e) => e.id));
   }
 
-  async #callInTab(id: string, args: Record<string, unknown>, pkg: string | null = null): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+  async #callInTab(id: string, args: Record<string, unknown>, pkg: string | null = null, allowed = () => {}): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
     // A tab just opened may not have loaded cadflow's code yet, nor started the package.
     const starting = this.pages.ready(pkg);
-    if (starting) await starting;
+    if (starting) {
+      await starting;
+      allowed();
+    }
     if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
     try {
       const value = await this.pages.callFunction(id, args as never);

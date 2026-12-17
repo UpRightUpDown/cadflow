@@ -165,8 +165,8 @@ try {
   }, 30_000);
   saw(`after the tab moved to the Assembly, moving the shapes: ${ended}`);
 
-  // 8. In the Assembly, a copy of an instance draws beside it. tabs.open can answer before the
-  // tab's place is known, and a change says wrong-place until it is.
+  // 8. In the Assembly, a copy of an instance draws beside it. Onshape switches its tab a moment
+  // after the address changes, and a change says wrong-place until it has.
   // A try refused with one of `waitOn` is tried again. Any other failure, or one of outside control,
   // ends it, so a change is never sent twice.
   const until = (what: string, code: string, waitOn: string[]) =>

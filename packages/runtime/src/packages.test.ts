@@ -1300,6 +1300,31 @@ describe('Packages calling each other', () => {
     reloading.load(doc);
     await expect(reloaded).rejects.toMatchObject({ code: 'failed', message: 'Nothing was called: the tab loaded again before the command finished.' });
 
+    // Another tab coming on screen ends what waits for the tab on screen, though that tab never opens the document.
+    const opening = page(packages, 4);
+    active = 4;
+    opening.load(doc);
+    packages.pages.receive(4, { type: 'opening', waits: true });
+    packages.pages.receive(4, { type: 'started', package: 'acme.views', revision });
+    const unopened = commands.run('acme.views.turn', { source: 'outside' });
+    const unstarted = page(packages, 5);
+    unstarted.load(doc);
+    active = 5;
+    packages.pages.tabsChanged();
+    await expect(unopened).rejects.toMatchObject({ code: 'not-available', message: 'The tab is not on screen; switch to it first.' });
+    const counting = packages.callFunction('acme.views.count', {});
+    active = 3;
+    packages.pages.tabsChanged();
+    await expect(counting).rejects.toMatchObject({ code: 'not-on-screen' });
+    active = 5;
+    // The person stops letting programs call the package while a call waits: it is refused.
+    const refused = packages.callFunction('acme.views.count', {});
+    packages.allowOutside('acme.views', false);
+    packages.pages.receive(5, { type: 'started', package: 'acme.views', revision });
+    await expect(refused).rejects.toMatchObject({ code: 'not-allowed' });
+    expect(unstarted.last('call')).toBeUndefined();
+    active = 3;
+
     // A package turned off while its command waits answers as one that does not run.
     const off = commands.run('acme.views.turn', { source: 'outside' });
     packages.turnOff('acme.views');
