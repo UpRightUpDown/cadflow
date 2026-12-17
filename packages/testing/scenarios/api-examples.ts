@@ -6,10 +6,9 @@
 // only in a package's own tab runs in a tab of acme's own, moved to a window so the Part Studio
 // stays on screen for the commands it runs. Examples of the Variable Studio run in one the run adds
 // to its branch, and examples of the Assembly run in the scratch document's Assembly after the rest.
-// acme has a parts folder, as the examples expect. An example that waits on the person, as a pick does, is skipped:
-// only the person can answer it. A file dialog is the exception: the run answers it (test.picks), as
-// nothing outside can click in a system dialog. npm run check:docs type-checks every example,
-// these too, without Onshape.
+// acme has a parts folder, as the examples expect. An example that waits on the person, as a pick
+// or a file dialog does, is skipped: only the person can answer it. npm run check:docs type-checks
+// every example, these too, without Onshape.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -100,14 +99,11 @@ const page = [tidy, ...examples.flatMap((example, index) => (example.host || exa
 // The examples of host code run in acme's host, as commands in the app place.
 const host = examples.flatMap((example, index) => (example.host ? [handler(example, index)] : [])).join('\n\n');
 
-// acme's parts folder, as the person would choose it, and its parts.csv, which the files.pick
-// example picks.
+// acme's parts folder, as the person would choose it, and its parts.csv, which the examples read.
 const parts = mkdtempSync(join(tmpdir(), 'cadflow-parts-'));
-const picked = join(parts, 'parts.csv');
-writeFileSync(picked, 'bolt,4\nnut,8\n');
+writeFileSync(join(parts, 'parts.csv'), 'bolt,4\nnut,8\n');
 
 const app = await launchOnshape({
-  test: { picks: [picked] },
   files: {
     'packages.json': '{ "on": ["acme"] }\n',
     'packages/acme/manifest.json': JSON.stringify(manifest, null, 2),
@@ -181,7 +177,7 @@ try {
       ownTab = tab;
       console.log("  opened acme's own tab in a window of its own");
     }
-    if (/screen\.(pick|ask|takeInput)\(/.test(example.code)) {
+    if (/(screen\.(pick|ask|takeInput)|files\.pick)\(/.test(example.code)) {
       console.log(`  skipped ${example.where}: it waits on the person`);
       skipped += 1;
       continue;

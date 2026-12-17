@@ -8,14 +8,18 @@ import type { TestRun } from '@cadflow/contracts/test-run';
 import { Stop } from './poll.ts';
 
 // A test run's cadflow, started with DevTools on and read and driven through Chromium's DevTools
-// protocol, for what outside control does not offer, such as reading a page or giving it a person's input.
+// protocol, for what outside control does not offer, such as reading a page or giving it a person's
+// input. An installed cadflow (CADFLOW_APP) never opens DevTools, so only a run from source has them.
 
 const onshapeHome = 'https://cad.onshape.com/documents';
 
+// The profiles of runs started from an installed cadflow, whose helpers here fail at once.
+const installed = new Set<string>();
+
 /**
  * Starts the built app on `userFolder` and `profile` with DevTools on a port Chromium picks, so
- * every helper here can reach it. The window works off screen unless `show`, or
- * CADFLOW_SHOW_WINDOW=1 in `env`, for a person who wants to watch. `quit` closes it by its windows
+ * every helper here can reach it, unless `env` names an installed cadflow. The window works off
+ * screen unless `show`, or CADFLOW_SHOW_WINDOW=1 in `env`, for a person who wants to watch. `quit` closes it by its windows
  * and answers once its process has ended.
  */
 export async function startWithDevtools(options: { userFolder: string; profile: string; detached?: boolean; show?: boolean; test?: TestRun; env?: NodeJS.ProcessEnv; args?: string[] }) {
@@ -24,7 +28,9 @@ export async function startWithDevtools(options: { userFolder: string; profile: 
   // A restart on the same profile must read the port this start writes, not the last one's.
   rmSync(join(profile, portFile), { force: true });
   const show = options.show ?? env.CADFLOW_SHOW_WINDOW === '1';
-  const { client, child } = await launch({ userFolder, profile, detached: options.detached ?? false, show, test: { ...options.test, devTools: true }, env, args: ['--remote-debugging-port=0', ...(options.args ?? [])] });
+  if (env.CADFLOW_APP) installed.add(profile);
+  else installed.delete(profile);
+  const { client, child } = await launch({ userFolder, profile, detached: options.detached ?? false, show, test: options.test, env, args: [...(env.CADFLOW_APP ? [] : ['--remote-debugging-port=0']), ...(options.args ?? [])] });
   if (!child) {
     await client.close();
     throw new Error(`cadflow already runs on ${userFolder}. Start on an empty folder.`);

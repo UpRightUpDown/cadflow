@@ -27,7 +27,6 @@ export class Updates {
   readonly #log: Log;
   readonly #onChange: () => void;
   readonly #packaged: boolean;
-  readonly #testFeed: string | null;
   readonly #configDir: string;
   readonly #installsItself: boolean;
   readonly #version: string;
@@ -43,8 +42,6 @@ export class Updates {
     log: Log;
     onChange: () => void;
     packaged: boolean;
-    /** A test run's update feed: an update from it downloads and is checked, but is never installed. */
-    testFeed: string | null;
     configDir: string;
     platform: string;
     /** The version running now. */
@@ -59,7 +56,6 @@ export class Updates {
     this.#log = options.log;
     this.#onChange = options.onChange;
     this.#packaged = options.packaged;
-    this.#testFeed = options.testFeed;
     this.#configDir = options.configDir;
     this.#readInstallRecord();
   }
@@ -111,10 +107,6 @@ export class Updates {
     if (state !== 'ready' || !version) return;
     const updater = await this.#load();
     if (!updater) return;
-    if (this.#testFeed) {
-      this.#log.write('info', 'updates', 'An update from a test feed is never installed.');
-      return;
-    }
     writeFileSync(this.#recordPath(), JSON.stringify({ from: this.#version, to: version }));
     this.#installing = true;
     afterAnswer(() => updater.quitAndInstall(true, true));
@@ -208,7 +200,7 @@ export class Updates {
 
   // electron-updater loads at the first check, never on the startup path.
   #load(): Promise<AppUpdater | null> {
-    if (!this.#packaged && !this.#testFeed) {
+    if (!this.#packaged) {
       this.#log.write('info', 'updates', 'A cadflow run from source does not update itself.');
       return Promise.resolve(null);
     }
@@ -218,12 +210,6 @@ export class Updates {
       // An update installs only from restart(), which keeps the record.
       autoUpdater.autoInstallOnAppQuit = false;
       autoUpdater.allowDowngrade = false;
-      if (this.#testFeed) {
-        const config = join(this.#configDir, 'test-update.yml');
-        writeFileSync(config, `provider: generic\nurl: ${this.#testFeed}\nupdaterCacheDirName: cadflow-test-updater\n`);
-        autoUpdater.updateConfigPath = config;
-        autoUpdater.forceDevUpdateConfig = true;
-      }
       // Checks and downloads report failures through their promises. A failed install has only this.
       autoUpdater.on('error', (error) => {
         if (!this.#installing) return;
