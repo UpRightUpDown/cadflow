@@ -1932,7 +1932,7 @@ describe('time a command waits on the person', () => {
   it('lets a command wait as long as its tab waits for Onshape to open the document, then gives it the time it had left', async () => {
     const { packages } = setUp();
     ready(packages);
-    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
     await vi.advanceTimersByTimeAsync(10_000);
     packages.pages.receive(1, { type: 'opening', waits: true });
     await vi.advanceTimersByTimeAsync(10 * 60_000);
@@ -1947,14 +1947,14 @@ describe('time a command waits on the person', () => {
   it("fails a command with failed when its tab's process goes, also while the tab waits for Onshape", async () => {
     const { packages } = setUp();
     ready(packages);
-    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    const run = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
     packages.pages.receive(1, { type: 'opening', waits: true });
     packages.pages.gone(1);
     expect(await run).toMatchObject({ code: 'failed', message: expect.stringContaining('the tab stopped working') });
     expect(packages.pages.opened(1)).toBe(false);
-    await expect(packages.pages.run('acme.views', 'acme.views.turn', {}, 1)).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('the tab stopped working') });
+    await expect(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1))).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('the tab stopped working') });
     packages.pages.receive(1, { type: 'hello' });
-    const again = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, 1));
+    const again = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
     expect(await settled(again)).toBe(false);
   });
 

@@ -870,7 +870,8 @@ export class PackagePages {
    */
   run(pkg: string, command: string, args: JsonObject, at: PageTarget | null = this.target()): Promise<unknown> {
     const page = at === null ? undefined : this.#pages.get(at.page);
-    if (at && page) {
+    // A tab whose process went says so, as any call into it does.
+    if (at && page && !this.#gone.has(at.page)) {
       // A page loading again counts its load only once it is ready, so one still loading has changed too.
       const loaded = !page.ready || page.generation !== at.load;
       if (loaded || placeOf(page.link.url()) !== at.place) {
