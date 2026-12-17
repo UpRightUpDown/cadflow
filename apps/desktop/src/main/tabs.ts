@@ -16,9 +16,6 @@ const isPackageTab = (url: string) => readPackageTabUrl(url) !== null;
 // The page an address names, without its query or fragment: a package tab's window place is kept by it.
 const pageOf = (url: string) => url.replace(/[?#].*$/, '');
 
-// tabs.open answers once the page has loaded, so a screenshot after it shows the page. A page that
-// keeps loading gets its answer after this long anyway.
-const longestLoad = 30_000;
 const notDrawn = 'The tab is not drawn: the window is covered, minimized or on a locked screen, or the page is busy.';
 // Reopen remembers this many closed tabs.
 const closedKept = 25;
@@ -198,17 +195,26 @@ export class Tabs {
   }
 
   /** Opens a tab last in the focused pane, or at place `at` among the tabs of `pane`, while that pane stands. */
-  async open(url: string, options: { background?: boolean; wait?: boolean; pane?: number; at?: number; shown?: string } = {}): Promise<Tab> {
+  async open(url: string, options: { background?: boolean; pane?: number; at?: number; shown?: string } = {}): Promise<Tab> {
+    return this.#describe(this.#open(url, options).id);
+  }
+
+  /**
+   * Opens a tab as `open` does, and answers once its page has loaded, so a picture after it shows
+   * the page, or failed to: `loaded` says which.
+   */
+  async load(url: string): Promise<{ tab: Tab; loaded: boolean }> {
+    const { id, loaded } = this.#open(url, {});
+    const ok = await loaded;
+    return { tab: this.#describe(id), loaded: ok };
+  }
+
+  #open(url: string, options: { background?: boolean; pane?: number; at?: number; shown?: string }): { id: number; loaded: Promise<boolean> } {
     const entry = this.#add(url, options.shown);
     const loaded = this.#createView(entry);
     if (isPackageTab(url) && this.#places.has(this.#placeOf(entry))) this.#toWindow(entry, this.#places.get(this.#placeOf(entry)));
     else this.#place(entry, { pane: options.pane, index: options.at }, options.background);
-    if (options.wait) {
-      let timer: NodeJS.Timeout | undefined;
-      await Promise.race([loaded, new Promise((resolve) => (timer = setTimeout(resolve, longestLoad)))]);
-      clearTimeout(timer);
-    }
-    return this.#describe(entry.id);
+    return { id: entry.id, loaded };
   }
 
   /** Brings the tab showing this address on screen, or opens one: a package's tab opens once. */
@@ -630,12 +636,15 @@ export class Tabs {
     return { ...common, preload: this.#options.preload };
   }
 
-  #createView(entry: Entry): Promise<void> {
+  // Whether the page loaded. One that fails to load still has its tab, showing Chromium's error page.
+  #createView(entry: Entry): Promise<boolean> {
     const view = new WebContentsView({ webPreferences: this.#webPreferences(entry.url) });
     entry.packaged = isPackageTab(entry.url);
     this.#attach(entry, view);
-    // A page that fails to load still has its tab, showing Chromium's error page.
-    return view.webContents.loadURL(entry.url).catch(() => {});
+    return view.webContents.loadURL(entry.url).then(
+      () => true,
+      () => false,
+    );
   }
 
   #attach(entry: Entry, view: WebContentsView): void {

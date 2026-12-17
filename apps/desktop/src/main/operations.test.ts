@@ -200,7 +200,7 @@ describe('key presets', () => {
 describe('tabs.open', () => {
   it('opens no window again when the window closed while the page had not said where it is', async () => {
     const tab = { id: 3, url: 'https://cad.onshape.com/documents/0123456789abcdef01234567', title: 'Robot', active: true, loading: false, canGoBack: false, canGoForward: false };
-    const tabs = { open: async () => tab, contentsOf: () => ({ id: 7 }), list: () => [tab] };
+    const tabs = { load: async () => ({ tab, loaded: true }), contentsOf: () => ({ id: 7 }), list: () => [tab] };
     let shell: { tabs: typeof tabs } | null = { tabs };
     let windows = 0;
     // Closing the window closes its page, which ends the wait with no place.
