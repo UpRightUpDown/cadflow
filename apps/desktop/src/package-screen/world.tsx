@@ -512,13 +512,16 @@ function makeScreen(raw: ScreenRaw) {
       const picked: { item: Picked; mark: ReturnType<typeof mount> | null }[] = [];
       const isPicked = (item: Item) => picked.findIndex((entry) => same(entry.item, item));
       // What the item with Onshape's id under the pointer is, and whether it can be picked.
-      const judge = async (id: string) => {
+      const itemOf = async (id: string) => {
         const answer = await raw.geometry(id);
-        const item = 'value' in answer ? (answer.value as Item | null) : null;
+        return 'value' in answer ? (answer.value as Item | null) : null;
+      };
+      const assess = async (item: Item | null) => {
         let ok = item !== null && kinds.includes(item.kind);
         if (ok && filter) ok = Boolean(await filter(item!));
         return { item, ok };
       };
+      const judge = async (id: string) => assess(await itemOf(id));
       const hint = () => {
         if (!hover) return null;
         if (!hover.item || !kinds.includes(hover.item.kind)) return <span className="text-muted-foreground">Not {kinds[0] === 'edge' ? 'an' : 'a'} {wanted}</span>;
@@ -569,12 +572,41 @@ function makeScreen(raw: ScreenRaw) {
         }, 0);
       };
       const answer = () => finish(() => resolve(many ? picked.map((entry) => entry.item) : picked[0]!.item));
+      // The click takes the item Onshape shows under the pointer as it happens, and the point there,
+      // both read at once, for an instance the rereads have not caught up with; it keeps the item
+      // only if its filter says yes. It needs no news of the item first, so a click counts as soon
+      // as the pick holds the pointer. A click while the one before is still being checked is ignored.
+      const click = (event: Extract<ScreenInput, { type: 'pointer' }>) => {
+        if (adding || !event.over) return;
+        adding = true;
+        const before = hover;
+        const reading = itemOf(event.over);
+        const pointing = raw.pointAt(event.x, event.y);
+        pointing.catch(() => {});
+        void (async () => {
+          const fresh = await reading;
+          const now = fresh && before?.item && same(fresh, before.item) ? before : await assess(fresh);
+          const item = now.item;
+          if (done) return;
+          const index = item ? isPicked(item) : -1;
+          if (index >= 0) picked.splice(index, 1)[0]!.mark?.close();
+          else if (item && now.ok) {
+            const point = await pointing;
+            if (done) return;
+            const entry: (typeof picked)[number] = { item: { ...item, at: 'value' in point ? (point.value as Point | null) : null }, mark: null };
+            picked.push(entry);
+            if (picked.length >= max) return answer();
+            if (entry.item.at) entry.mark = mount({ place: 'point', at: entry.item.at }, () => <Pinned>{picked.indexOf(entry) + 1}</Pinned>, true);
+          }
+          adding = false;
+          if (enter) {
+            enter = false;
+            if (many && picked.length >= min) return answer();
+          }
+          redraw();
+        })().catch((error: unknown) => finish(() => reject(error)));
+      };
       try {
-        bar = mount({ place: 'prompt' }, () => {
-          if (!many) return <PromptBar text={prompt} />;
-          const of = max === Infinity ? '' : ` of ${max === min ? max : `up to ${max}`}`;
-          return <PromptBar text={prompt} status={`${picked.length}${of} picked`} finish={picked.length >= min} />;
-        });
         label = mount({ place: 'pointer' }, () => {
           const shown = hint();
           return shown === null ? null : <Label>{shown}</Label>;
@@ -591,7 +623,6 @@ function makeScreen(raw: ScreenRaw) {
           }
           if (event.type === 'over') {
             const mine = ++asked;
-            // Until the new item is known and the filter answered, a click picks nothing: never the item before.
             pending = event.id !== null;
             hover = null;
             label?.render();
@@ -606,35 +637,12 @@ function makeScreen(raw: ScreenRaw) {
             return;
           }
           if (event.type === 'pointer' && event.phase === 'move') return reread();
-          // The click takes the item Onshape shows under the pointer as it happens, and only once its
-          // filter said yes. It reads the item again, for an instance the rereads have not caught up
-          // with; once the pointer has gone, the click keeps what it was over.
-          if (event.type !== 'pointer' || event.phase !== 'click' || pending || adding || !hover?.item || event.over !== hover.item.id) return;
-          adding = true;
-          const before = hover;
-          void (async () => {
-            const read = await raw.geometry(before.item!.id);
-            const fresh = 'value' in read ? (read.value as Item | null) : null;
-            const now = !fresh || same(fresh, before.item!) ? before : await judge(before.item!.id);
-            const item = now.item;
-            if (done) return;
-            const index = item ? isPicked(item) : -1;
-            if (index >= 0) picked.splice(index, 1)[0]!.mark?.close();
-            else if (item && now.ok) {
-              const point = await raw.pointAt(event.x, event.y);
-              if (done) return;
-              const entry: (typeof picked)[number] = { item: { ...item, at: 'value' in point ? (point.value as Point | null) : null }, mark: null };
-              picked.push(entry);
-              if (picked.length >= max) return answer();
-              if (entry.item.at) entry.mark = mount({ place: 'point', at: entry.item.at }, () => <Pinned>{picked.indexOf(entry) + 1}</Pinned>, true);
-            }
-            adding = false;
-            if (enter) {
-              enter = false;
-              if (many && picked.length >= min) return answer();
-            }
-            redraw();
-          })().catch((error: unknown) => finish(() => reject(error)));
+          if (event.type === 'pointer' && event.phase === 'click') click(event);
+        });
+        bar = mount({ place: 'prompt' }, () => {
+          if (!many) return <PromptBar text={prompt} />;
+          const of = max === Infinity ? '' : ` of ${max === min ? max : `up to ${max}`}`;
+          return <PromptBar text={prompt} status={`${picked.length}${of} picked`} finish={picked.length >= min} />;
         });
       } catch (error) {
         finish(() => reject(error));

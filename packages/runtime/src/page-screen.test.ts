@@ -244,9 +244,11 @@ describe('PageScreen', () => {
     // The main process hears who holds them, so that package's commands wait on the person meanwhile.
     expect(holders()).toEqual([{ type: 'input', package: 'acme.a' }]);
 
+    // The package hears at once what is under the pointer, before the pointer moves.
+    expect(told).toEqual([{ type: 'over', id: 'JHK' }]);
     // Keys reach the package and are kept from Onshape.
     expect(event('keydown', { key: 'r', code: 'KeyR' })).toBe(true);
-    expect(told).toEqual([{ type: 'key', key: 'r', code: 'KeyR', shift: false, ctrl: false, alt: false, meta: false, repeat: false }]);
+    expect(told.at(-1)).toEqual({ type: 'key', key: 'r', code: 'KeyR', shift: false, ctrl: false, alt: false, meta: false, repeat: false });
 
     expect(event('keydown', { key: 'Escape' })).toBe(true);
     expect(told.at(-1)).toEqual({ type: 'end' });
@@ -414,7 +416,7 @@ describe('PageScreen, Esc', () => {
     const told: ScreenInput[] = [];
     screen.raw(pkg('acme.a'), () => true).take((e) => told.push(e));
     expect(event('keydown', { key: 'Escape', onHost: true })).toBe(true);
-    expect(told).toEqual([{ type: 'end' }]);
+    expect(told).toEqual([{ type: 'over', id: 'JHK' }, { type: 'end' }]);
     // A right-click straight after goes to Onshape, which opens its menu on the release.
     expect(event('mouseup', { button: 2 })).toBe(false);
     expect(event('click')).toBe(false);
@@ -440,12 +442,12 @@ describe('PageScreen, council round 1', () => {
     const a = screen.raw(pkg('acme.a'), () => true);
     a.take((e) => told.push(e));
     a.failed('Broke', '');
-    expect(told).toEqual([{ type: 'end' }]);
+    expect(told).toEqual([{ type: 'over', id: 'JHK' }, { type: 'end' }]);
   });
 
   it('takes the pointer only where there is a 3D view, and the keyboard alone anywhere', () => {
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
-    const kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null } as unknown as OnshapeScreen;
+    const kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, hovered: () => null } as unknown as OnshapeScreen;
     const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     const a = screen.raw(pkg('acme.a'), () => true);
     expect(a.take(() => {})).toMatchObject({ error: { code: 'wrong-place' } });
@@ -456,7 +458,7 @@ describe('PageScreen, council round 1', () => {
     let element = 'ps1';
     const shown: boolean[] = [];
     const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: (_id: string, _x: number, _y: number, on: boolean) => shown.push(on), float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
-    const kit = { rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: null }), theme: () => 'light', watch: () => null, project: (points: number[][]) => points.map(() => ({ x: 10, y: 10 })), makeRoom: () => true } as unknown as OnshapeScreen;
+    const kit = { rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: null }), theme: () => 'light', watch: () => null, hovered: () => null, project: (points: number[][]) => points.map(() => ({ x: 10, y: 10 })), makeRoom: () => true } as unknown as OnshapeScreen;
     const screen = new PageScreen({ origin: 'https://cad.onshape.com', dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {}, element: () => element });
     const told: ScreenInput[] = [];
     const a = screen.raw(pkg('acme.a'), () => true);
@@ -464,7 +466,7 @@ describe('PageScreen, council round 1', () => {
     a.take((e) => told.push(e));
     element = 'ps2';
     screen.placeChanged();
-    expect(told).toEqual([{ type: 'end' }]);
+    expect(told).toEqual([{ type: 'over', id: null }, { type: 'end' }]);
     expect(shown.at(0)).toBe(true);
     expect(shown.at(-1)).toBe(false);
   });

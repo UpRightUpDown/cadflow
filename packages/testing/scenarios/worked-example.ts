@@ -74,8 +74,7 @@ try {
     const rounding = client.call(commandsRun, { id: command });
     rounding.catch(() => {});
     await whileRunning(shows(slot(7)), rounding, 'its prompt showed');
-    // The label by the pointer draws only once the pick knows the face under it and its filter
-    // took it; a click before then is not a pick.
+    // The label by the pointer draws once the pick knows the face under it and its filter took it.
     await move(tab, at);
     await whileRunning(shows(slot(2)), rounding, 'it labeled the face under the pointer');
     await drawn();
