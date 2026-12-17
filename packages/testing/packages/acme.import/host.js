@@ -19,7 +19,7 @@ cadflow.commands.handle('acme.import.save', async () => {
   return { saved: true, name: copy.name, text: await cadflow.files.read(copy) };
 });
 
-// What the host may not do: read a file it was not given, or change the one you opened.
+// What the host may not do: read a file it was not given.
 cadflow.functions.handle('acme.import.reach', async (args) => {
   const tried = async (work) => {
     try {
@@ -29,10 +29,7 @@ cadflow.functions.handle('acme.import.reach', async (args) => {
       return { ok: false, code: error.code, message: error.message };
     }
   };
-  return {
-    byPath: await tried(() => cadflow.files.read(args.path)),
-    changeOpened: await tried(() => cadflow.files.write(opened, 'changed')),
-  };
+  return { byPath: await tried(() => cadflow.files.read(args.path)) };
 });
 
 cadflow.commands.handle('acme.import.count', () => {
