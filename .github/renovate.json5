@@ -3,20 +3,23 @@
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   extends: ['config:recommended', 'helpers:pinGitHubActionDigestsToSemver'],
   timezone: 'America/New_York',
-  schedule: ['before 6am on monday'],
+  // Monday before 6am.
+  schedule: ['* 0-5 * * 1'],
   // A bad release is usually pulled within days, so an update waits three before its PR opens.
   minimumReleaseAge: '3 days',
-  internalChecksFilter: 'strict',
+  // npm resolves a lockfile update with the same three-day limit, so lockfile maintenance, which has
+  // no release date of its own, is not held back forever.
+  minimumReleaseAgePackageManagerSync: true,
   rangeStrategy: 'bump',
-  lockFileMaintenance: { enabled: true, schedule: ['before 6am on the first day of the month'] },
+  // The first of the month before 6am.
+  lockFileMaintenance: { enabled: true, schedule: ['* 0-5 1 * *'] },
   vulnerabilityAlerts: { labels: ['security'] },
   packageRules: [
     {
       // One PR a week for everything that is not a major version. A 0.x minor can break, so it
-      // gets a PR of its own.
+      // gets a PR of its own. A range such as ^0.38.0 starts with its operator.
       groupName: 'non-major dependencies',
       matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
-      // A range such as ^0.38.0 starts with its operator.
       matchCurrentVersion: '!/^[\\^~]?v?0\\./',
       matchPackageNames: ['!electron'],
     },
@@ -26,6 +29,11 @@
       matchPackageNames: ['electron'],
       schedule: ['at any time'],
       minimumReleaseAge: null,
+    },
+    {
+      // engines.node is the oldest Node cadflow runs on. A newer Node already meets it.
+      matchDepTypes: ['engines'],
+      rangeStrategy: 'auto',
     },
   ],
 }
