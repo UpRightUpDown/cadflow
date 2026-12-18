@@ -12,10 +12,24 @@ const frameWait = 5000;
 // frames, as the first comes before the frame is drawn. A page not yet shown waits to be shown.
 // With `motion`, motion that ends and is running a frame later, once the page has drawn its latest
 // state, finishes first, so a card growing in is pictured whole.
+// The page gives up after the same wait as the picture and takes back its listener and frame
+// requests, so a picture that times out leaves nothing in the page, which may be Onshape's.
 const frameScript = (motion: boolean) => `(async () => {
-  if (document.visibilityState !== 'visible') await new Promise((shown) => document.addEventListener('visibilitychange', shown, { once: true }));
-  ${motion ? "await new Promise((done) => requestAnimationFrame(done)); await Promise.all(document.getAnimations().filter((each) => each.playState === 'running' && each.effect?.getComputedTiming().endTime !== Infinity).map((each) => each.finished.catch(() => {})));" : ''}
-  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ${frameWait});
+  const until = (start) => new Promise((done, fail) => {
+    const undo = start(done);
+    stop.signal.addEventListener('abort', () => { undo(); fail(); }, { once: true });
+  });
+  const frame = () => until((done) => { const id = requestAnimationFrame(done); return () => cancelAnimationFrame(id); });
+  try {
+    if (document.visibilityState !== 'visible') await until((shown) => { document.addEventListener('visibilitychange', shown, { once: true }); return () => document.removeEventListener('visibilitychange', shown); });
+    ${motion ? "await frame(); await until((done) => { Promise.all(document.getAnimations().filter((each) => each.playState === 'running' && each.effect?.getComputedTiming().endTime !== Infinity).map((each) => each.finished.catch(() => {}))).then(done); return () => {}; });" : ''}
+    await frame();
+    await frame();
+  } finally {
+    clearTimeout(timer);
+  }
 })()`;
 
 /**
