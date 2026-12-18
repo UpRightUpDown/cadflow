@@ -30,8 +30,11 @@ export interface SecretStore {
    * with a null value. Throws, keeping nothing, when it cannot.
    */
   write(id: string, value: string | null, owner: string | null): void;
-  /** Removes every value kept for this package, in one save, and answers their ids. Throws, removing none, when it cannot. */
-  forget(owner: string): string[];
+  /**
+   * Removes every value kept for this package, in one save, and answers their ids and a way to put
+   * them back as they were. Throws, removing none, when it cannot.
+   */
+  forget(owner: string): { ids: string[]; putBack: () => void };
 }
 
 const header = `// cadflow's settings. Each entry is "setting id": value; a setting left out keeps its default.
@@ -203,18 +206,26 @@ export class Settings {
 
   /**
    * Clears every secret kept for this package, declared still or not: a folder's manifest may have
-   * dropped one. Throws not-saved, clearing none, when they cannot be cleared.
+   * dropped one. Answers a way to put them back. Throws not-saved, clearing none, when they cannot
+   * be cleared.
    */
-  forgetSecretsOf(pkg: string): void {
-    if (!this.#secrets) return;
-    let ids: string[];
+  forgetSecretsOf(pkg: string): () => void {
+    if (!this.#secrets) return () => {};
+    let forgotten: ReturnType<SecretStore['forget']>;
     try {
-      ids = this.#secrets.forget(pkg);
+      forgotten = this.#secrets.forget(pkg);
     } catch (error) {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
-    const heard = ids.filter((id) => this.#definitions.has(id));
-    if (heard.length > 0) for (const listener of this.#listeners) listener(heard);
+    const heard = forgotten.ids.filter((id) => this.#definitions.has(id));
+    const tell = () => {
+      if (heard.length > 0) for (const listener of this.#listeners) listener(heard);
+    };
+    tell();
+    return () => {
+      forgotten.putBack();
+      tell();
+    };
   }
 
   /** A secret setting's value, or null while none is kept. Only the main process reads it, for the package it belongs to. */

@@ -221,9 +221,9 @@ export class PackageInstalls {
       const name = entry?.manifest?.name ?? id;
       // What can be put back goes first: packages.json, then its folder, set aside as an update sets
       // aside the version it replaces, so #putBack brings it back if cadflow stops before the end.
-      // Its values and secrets are cleared last, before anyone can install a package with its id,
-      // and if either cannot be, the rest goes back and the package stays installed; removing it
-      // again finishes. Tabs and packages hear of it only once it stands.
+      // Its secrets and values are cleared last, before anyone can install a package with its id.
+      // If either cannot be, everything goes back, its secrets too, and the package stays
+      // installed; removing it again finishes. Tabs and packages hear of it only once it stands.
       try {
         this.#packages.hold(() => {
           const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined);
@@ -233,8 +233,18 @@ export class PackageInstalls {
               mkdirSync(this.#staging, { recursive: true });
               this.#move(entry!.path, aside, 'its folder could not be moved');
             }
-            this.#settings.forget(owned);
-            this.#settings.forgetSecretsOf(id);
+            // Secrets first: only cadflow writes their file, so they go back exactly as they were.
+            const putBack = this.#settings.forgetSecretsOf(id);
+            try {
+              this.#settings.forget(owned);
+            } catch (error) {
+              try {
+                putBack();
+              } catch (back) {
+                throw new Error(`${reason(error)} Its secrets are cleared, and could not be put back: ${reason(back)}`, { cause: back });
+              }
+              throw error;
+            }
           } catch (error) {
             // It goes back as it was: its folder in place, and on, allowed outside and loaded from a
             // picked folder as before. A folder that cannot move back yet comes back before the

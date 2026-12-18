@@ -15,10 +15,10 @@ export function memorySecrets(works = true): SecretStore & { kept: Map<string, {
       else kept.set(id, { value, owner });
     },
     forget(owner) {
-      const ids = [...kept].filter(([, entry]) => entry.owner === owner).map(([id]) => id);
-      if (ids.length > 0 && !works) throw new Error('This system has no key store.');
-      for (const id of ids) kept.delete(id);
-      return ids;
+      const gone = [...kept].filter(([, entry]) => entry.owner === owner);
+      if (gone.length > 0 && !works) throw new Error('This system has no key store.');
+      for (const [id] of gone) kept.delete(id);
+      return { ids: gone.map(([id]) => id), putBack: () => gone.forEach(([id, entry]) => kept.set(id, entry)) };
     },
   };
 }
