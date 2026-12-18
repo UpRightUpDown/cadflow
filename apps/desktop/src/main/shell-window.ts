@@ -4,10 +4,15 @@ import { channels } from '@cadflow/contracts/channels';
 import type { Screen, ShellEvent, ShellState, TourStep } from '@cadflow/contracts/shell';
 import { sidebarWidth } from '@cadflow/ui/layout';
 import { pageTop, shellHeight, tabRowHeight, toolbarBackground, transparent, windowBackground, windowForeground } from '@cadflow/ui/window';
-import icon from '../../../../build/icon.png?asset';
+import pngIcon from '../../../../build/icon.png?asset';
+import icoIcon from '../../../../build/icon.ico?asset';
 import { picture, windowNotDrawn } from './drawn.ts';
 import { isOwnPage, shellPageUrl, shellPartition } from './own-page.ts';
 import { tabOf, Tabs } from './tabs.ts';
+
+// Windows gets its own icon file, which holds each size it shows: scaling the 1024-pixel picture down
+// instead made the window about 100 ms slower to open.
+const icon = process.platform === 'win32' ? icoIcon : pngIcon;
 
 interface ShellWindowOptions {
   bounds?: Rectangle;
