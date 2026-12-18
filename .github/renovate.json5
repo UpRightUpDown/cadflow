@@ -1,0 +1,45 @@
+// Renovate opens the dependency update PRs. Every PR waits for a person to merge it.
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: ['config:recommended', 'helpers:pinGitHubActionDigestsToSemver'],
+  timezone: 'America/New_York',
+  // Monday before 6am.
+  schedule: ['* 0-5 * * 1'],
+  // A bad release is usually pulled within days, so an update waits three before its PR opens.
+  minimumReleaseAge: '3 days',
+  // npm resolves a lockfile update with the same three-day limit, so lockfile maintenance, which has
+  // no release date of its own, is not held back forever. The option is experimental. If a pinned
+  // version is newer than three days, as an Electron merged just before the 1st can be, npm fails
+  // with ETARGET and the monthly PR shows an artifact error until it is run again.
+  minimumReleaseAgePackageManagerSync: true,
+  rangeStrategy: 'bump',
+  // The first of the month before 6am.
+  lockFileMaintenance: { enabled: true, schedule: ['* 0-5 1 * *'] },
+  vulnerabilityAlerts: { addLabels: ['security'] },
+  packageRules: [
+    {
+      // One PR a week for everything that is not a major version. Under 1.0 any release can break,
+      // so every update of a 0.x package gets a PR of its own. Renovate matches the locked version,
+      // or a range such as ^0.38.0 where there is no lockfile.
+      groupName: 'non-major dependencies',
+      matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
+      matchCurrentVersion: '!/^[\\^~]?v?0\\./',
+      matchPackageNames: ['!electron'],
+    },
+    {
+      // Electron carries Chromium's security fixes, which rarely come with an advisory against the
+      // electron package, so it gets a PR of its own as soon as it is out.
+      matchPackageNames: ['electron'],
+      schedule: ['at any time'],
+      minimumReleaseAge: null,
+      // The hourly and open-PR limits do not hold it back either.
+      prConcurrentLimit: 0,
+      prHourlyLimit: 0,
+    },
+    {
+      // engines.node is the oldest Node cadflow runs on. A newer Node already meets it.
+      matchDepTypes: ['engines'],
+      rangeStrategy: 'auto',
+    },
+  ],
+}
