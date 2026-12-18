@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { problemText } from '@cadflow/contracts/operations';
 import type { PackageInfo, PackageSource } from '@cadflow/contracts/package';
 import { repoOf, type GitHub, type Release } from './github.ts';
@@ -129,13 +130,13 @@ export class PackageInstalls {
         }
         // Declining does not wait its turn, so it may have dropped this update during the read.
         if (this.#waiting.get(id) !== waiting) throw new OperationError('nothing-waiting', `No update of ${name} waits for you any more.`);
-        this.#swap(waiting);
+        await this.#swap(waiting);
         this.#waiting.delete(id);
         this.#packages.load();
       } else {
         this.#mustBeNew(id);
         if (!waiting.staged) this.#unchanged(waiting);
-        this.#installAndTurnOn(waiting);
+        await this.#installAndTurnOn(waiting);
       }
       this.#log('info', 'packages', `${waiting.kind === 'update' ? 'Updated' : 'Installed'} ${name} ${waiting.entry.manifest!.version} from ${this.#from(waiting.source)}.`);
       this.#onChange();
@@ -145,7 +146,7 @@ export class PackageInstalls {
 
   // Installs and turns on as one step: if it cannot be turned on, as when packages.json
   // has a mistake or a package it requires is missing, the install is taken back and the review waits.
-  #installAndTurnOn(waiting: Waiting): void {
+  async #installAndTurnOn(waiting: Waiting): Promise<void> {
     // What can stop it turning on is checked before anything is placed.
     this.#packages.checkTurnOn(waiting.entry.manifest!);
     // Until the install stands, no tab starts the package.
@@ -153,7 +154,7 @@ export class PackageInstalls {
     let placed: string | null = null;
     let added = false;
     try {
-      placed = waiting.staged ? this.#place(waiting) : null;
+      placed = waiting.staged ? await this.#place(waiting) : null;
       if (!placed) {
         this.#packages.addFolder(waiting.entry.path);
         added = true;
@@ -163,7 +164,7 @@ export class PackageInstalls {
     } catch (error) {
       if (placed) {
         try {
-          this.#move(placed, waiting.staged!, `${waiting.id} could not be taken back`);
+          await this.#move(placed, waiting.staged!, `${waiting.id} could not be taken back`);
         } catch (back) {
           this.#log('error', 'packages', `${(back as Error).message} It stays installed and off. It could not be turned on: ${String((error as Error).message)}`);
           this.#waiting.delete(waiting.id);
@@ -219,20 +220,21 @@ export class PackageInstalls {
       // its manifest says now; an id under another package's longer id is that package's.
       const owned = (setting: string) => setting.startsWith(`${id}.`) && !others.some((other) => other !== id && setting.startsWith(`${other}.`));
       const name = entry?.manifest?.name ?? id;
-      // What can be put back goes first: packages.json, then its folder, set aside as an update sets
-      // aside the version it replaces, so #putBack brings it back if cadflow stops before the end.
+      // What can be put back goes first: its folder, set aside as an update sets aside the version
+      // it replaces, so #putBack brings it back if cadflow stops before the end, then packages.json.
       // Its secrets and values are cleared last, before anyone can install a package with its id.
-      // If either cannot be, everything goes back, its secrets too, and the package stays
+      // If any of it cannot be, everything goes back, its secrets too, and the package stays
       // installed; removing it again finishes. Tabs and packages hear of it only once it stands.
+      const aside = ours ? join(this.#staging, `${basename(entry.path)}.${hex()}${previous}`) : null;
       try {
+        if (aside) {
+          mkdirSync(this.#staging, { recursive: true });
+          await this.#move(entry!.path, aside, 'its folder could not be moved');
+        }
         this.#packages.hold(() => {
-          const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined);
-          const aside = ours ? join(this.#staging, `${basename(entry.path)}.${hex()}${previous}`) : null;
+          let was: ReturnType<Packages['forget']> | null = null;
           try {
-            if (aside) {
-              mkdirSync(this.#staging, { recursive: true });
-              this.#move(entry!.path, aside, 'its folder could not be moved');
-            }
+            was = this.#packages.forget(id, entry && !ours ? entry.path : undefined);
             // Secrets first: only cadflow writes their file, so they go back exactly as they were.
             const secrets = this.#settings.forgetSecretsOf(id);
             try {
@@ -251,16 +253,17 @@ export class PackageInstalls {
             // picked folder as before. A folder that cannot move back yet comes back before the
             // next piece of work.
             let later = '';
-            if (aside && existsSync(aside)) {
+            if (aside) {
+              // Tried once: the hold cannot wait, and a folder just moved is rarely held.
               try {
-                this.#move(aside, entry!.path, 'its folder could not be put back');
+                this.#moveNow(aside, entry!.path, 'its folder could not be put back');
               } catch {
                 setTimeout(() => void this.#serial(async () => {}), 2000).unref();
                 later = ` Its folder is set aside in ${aside}, and cadflow puts it back as soon as it can.`;
               }
             }
             try {
-              this.#packages.restore(id, was);
+              if (was) this.#packages.restore(id, was);
             } catch (back) {
               throw new Error(`${reason(error)}${later} It is off, and could not be turned back on: ${reason(back)}`, { cause: back });
             }
@@ -332,7 +335,7 @@ export class PackageInstalls {
               result.waiting.push(id);
               this.#log('info', 'packages', `${next.manifest!.name} ${next.manifest!.version} waits for you: it asks for more than the installed version.`);
             } else {
-              this.#swap(waiting);
+              await this.#swap(waiting);
               if (held) this.#drop(id);
               this.#packages.load();
               result.updated.push(id);
@@ -481,37 +484,42 @@ export class PackageInstalls {
 
   // A new package's folder goes into the packages folder by one rename, under its id, or its id
   // and a number when a folder of that name is there already.
-  #place(waiting: Waiting): string {
+  async #place(waiting: Waiting): Promise<string> {
     this.#record(waiting);
     mkdirSync(this.#packages.folder, { recursive: true });
     let name = waiting.id;
     for (let n = 2; existsSync(join(this.#packages.folder, name)); n++) name = `${waiting.id}-${n}`;
     const target = join(this.#packages.folder, name);
-    this.#move(waiting.staged!, target, `${waiting.id} could not be installed`);
+    await this.#move(waiting.staged!, target, `${waiting.id} could not be installed`);
     return target;
   }
 
   // Replaces an installed package's folder with the new version's: the old one is set aside, the new
   // one moved in, and the old one deleted. If the new one cannot move in, the old one goes back.
-  #swap(waiting: Waiting): void {
+  async #swap(waiting: Waiting): Promise<void> {
     const current = this.#packages.entry(waiting.id);
     if (!current?.release || current.inPlace) throw new OperationError('not-saved', `${waiting.id} is no longer installed from GitHub. Nothing changed.`);
     this.#record(waiting);
-    const aside = join(this.#staging, `${basename(current.path)}.${hex()}${previous}`);
-    this.#move(current.path, aside, `${waiting.id} could not be updated`);
-    try {
-      this.#move(waiting.staged!, current.path, `${waiting.id} could not be updated`);
-    } catch (error) {
+    // A refused move is tried again for the whole swap, once the old one is back, not by waiting
+    // with the package's folder gone, which the packages folder's watcher would take as removed.
+    // Only putting the old one back waits.
+    await this.#again(async () => {
+      const aside = join(this.#staging, `${basename(current.path)}.${hex()}${previous}`);
+      this.#moveNow(current.path, aside, `${waiting.id} could not be updated`);
       try {
-        this.#move(aside, current.path, `${waiting.id} could not be put back`);
-      } catch {
-        // Put back before the next piece of work, or by a start: see #putBack.
-        setTimeout(() => void this.#serial(async () => {}), 2000).unref();
-        throw new OperationError('not-saved', `${(error as Error).message.replace(/ Nothing changed\.$/, '')} The version before is set aside in ${aside}, and cadflow puts it back as soon as it can.`);
+        this.#moveNow(waiting.staged!, current.path, `${waiting.id} could not be updated`);
+      } catch (error) {
+        try {
+          await this.#move(aside, current.path, `${waiting.id} could not be put back`);
+        } catch {
+          // Put back before the next piece of work, or by a start: see #putBack.
+          setTimeout(() => void this.#serial(async () => {}), 2000).unref();
+          throw new OperationError('not-saved', `${(error as Error).message.replace(/ Nothing changed\.$/, '')} The version before is set aside in ${aside}, and cadflow puts it back as soon as it can.`);
+        }
+        throw error;
       }
-      throw error;
-    }
-    this.#clear(aside);
+      this.#clear(aside);
+    });
   }
 
   // Deletes a folder set aside once the work it was set aside for is done. A mark beside it says so
@@ -532,20 +540,30 @@ export class PackageInstalls {
     }
   }
 
+  // Renames a folder, tried again while the rename is refused for a moment: see #again.
+  #move(from: string, to: string, what: string): Promise<void> {
+    return this.#again(() => this.#moveNow(from, to, what));
+  }
+
+  #moveNow(from: string, to: string, what: string): void {
+    try {
+      this.#rename(from, to);
+    } catch (error) {
+      throw new OperationError('not-saved', `${what}: ${error instanceof Error ? error.message : String(error)}. Nothing changed.`, { cause: error });
+    }
+  }
+
   // Windows refuses to rename a folder while another program, such as a virus scanner, has a file
-  // in it open for a moment, so a refused rename is tried again a few times.
-  #move(from: string, to: string, what: string): void {
-    for (let attempt = 0; ; attempt++) {
+  // in it open for a moment. A step whose rename is refused that way, and that changed nothing, is
+  // tried again a few times, waiting between tries without holding up the app.
+  async #again(step: () => void | Promise<void>): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
       try {
-        this.#rename(from, to);
-        return;
+        return await step();
       } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (attempt < 4 && (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES')) {
-          Atomics.wait(pause, 0, 0, 50);
-          continue;
-        }
-        throw new OperationError('not-saved', `${what}: ${error instanceof Error ? error.message : String(error)}. Nothing changed.`);
+        const code = ((error as Error).cause as NodeJS.ErrnoException | undefined)?.code;
+        if (attempt === 5 || !(code === 'EPERM' || code === 'EBUSY' || code === 'EACCES')) throw error;
+        await delay(50);
       }
     }
   }
@@ -617,5 +635,3 @@ function writeRecord(folder: string, record: ReleaseRecord): void {
 
 // A failure's own words, without the "Nothing changed." a move adds, which a removal cannot promise.
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/ Nothing changed\.$/, '');
-
-const pause = new Int32Array(new SharedArrayBuffer(4));
