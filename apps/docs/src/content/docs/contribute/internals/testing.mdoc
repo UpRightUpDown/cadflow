@@ -67,6 +67,8 @@ A live run needs the Onshape test account and its scratch document, which a main
 
 Outside control sends no pointer or keys. A scenario that checks hover, clicks, keys or focus sends them to the app's own pages as real input through DevTools, with `packages/testing/src/input.ts`.
 
+Chromium slows a page out of sight, as a browser does with a tab in the background. It draws no frames, its timers slow down, and its process gets only time the computer has spare, so on a busy computer it may not run for minutes. cadflow keeps a tab awake only while it waits on work there, such as an outside call into the tab. So a scenario reads a page through DevTools, or waits on a log line from it, only while that page is on screen.
+
 ### Signing in
 
 Every live run, a scenario or `npm run live`, starts on an empty profile of its own, signed in on one shared session of the Onshape test account, so any number run at once.

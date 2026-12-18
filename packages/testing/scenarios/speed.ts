@@ -40,16 +40,14 @@ const within = <T>(what: string, wait: Promise<T>, ms = 10_000): Promise<T> => {
 
 // Arms the page to note when it has drawn the first frame in which `condition` holds, as a time
 // this process's Date.now() can be compared with. A message posted from a frame's callbacks runs
-// once that frame's rendering is done, so slow work anywhere in the frame counts. A hidden page
-// draws no frames, so a tab's first frame after it shows is the one that shows it.
-// It first waits for `before` to hold, re-checked as the page changes or hides, so what is left of
-// the last try, such as the closed palette's box before it unmounts, cannot end this one at once.
+// once that frame's rendering is done, so slow work anywhere in the frame counts.
+// It first waits for `before` to hold, re-checked as the page changes, so what is left of the last
+// try, such as the closed palette's box before it unmounts, cannot end this one at once.
 const armDrawn = (page: Page, what: string, before: string, condition: string) =>
   within(what, page.read<void>(`new Promise((ready) => {
-    const settled = () => (${before}) && (observer.disconnect(), document.removeEventListener('visibilitychange', settled), ready());
+    const settled = () => (${before}) && (observer.disconnect(), ready());
     const observer = new MutationObserver(settled);
     observer.observe(document, { subtree: true, childList: true });
-    document.addEventListener('visibilitychange', settled);
     settled();
   }).then(() => void (window.cadflowDrawn = new Promise((done) => {
     const after = new MessageChannel();
@@ -57,6 +55,23 @@ const armDrawn = (page: Page, what: string, before: string, condition: string) =
     const check = () => (${condition}) ? after.port2.postMessage(null) : requestAnimationFrame(check);
     requestAnimationFrame(check);
   })))`));
+// Arms a tab's page, while it is on screen, to note as armDrawn does the first frame it draws once it
+// has hidden and shown again. A hidden page draws no frames, so that frame is the one that shows it.
+// Only a page on screen is read: Chromium slows one out of sight, and on a busy computer it may not
+// run for minutes.
+const armShown = (page: Page) =>
+  within('the tab on screen to be armed', page.read<void>(`void (window.cadflowDrawn = new Promise((done) => {
+    let hid = false;
+    const changed = () => {
+      if (document.visibilityState === 'hidden') return void (hid = true);
+      if (!hid) return;
+      document.removeEventListener('visibilitychange', changed);
+      const after = new MessageChannel();
+      after.port1.onmessage = () => done(performance.timeOrigin + performance.now());
+      requestAnimationFrame(() => after.port2.postMessage(null));
+    };
+    document.addEventListener('visibilitychange', changed);
+  }))`));
 const drawn = (page: Page, what: string) => within(what, page.read<number>('window.cadflowDrawn'));
 
 // Start: from starting the app to the shell's first frame with something in it.
@@ -100,26 +115,29 @@ try {
   record('palette', 'palette open', palette);
 
   // Each tab finishes its self-test on screen before the next opens: a hidden tab would stall it.
+  // The Part Studio is armed then too, for the first switch back to it.
   let mark = await logMark(client);
   const { tab: studio } = await client.call(tabsOpen, { url: app.document });
   await logLine(client, 'toolkit: The self-test found everything', mark);
+  const studioPage = await findPage(profile, 'the Part Studio', (url) => elementIdOf(url) === elementIdOf(app.document));
+  await armShown(studioPage);
   mark = await logMark(client);
   const { tab: assembly } = await client.call(tabsOpen, { url: app.assembly });
   await logLine(client, 'toolkit: The self-test found everything', mark);
   const pages = new Map([
-    [studio.id, await findPage(profile, 'the Part Studio', (url) => elementIdOf(url) === elementIdOf(app.document))],
+    [studio.id, studioPage],
     [assembly.id, await findPage(profile, 'the Assembly', (url) => elementIdOf(url) === elementIdOf(app.assembly))],
   ]);
 
-  // Tab switch: from switching between the two Onshape tabs to the first frame of the one shown.
+  // Tab switch: from switching between the two Onshape tabs to the first frame of the one shown. The
+  // tab on screen is armed before it hides, for the switch back to it.
   const switches: number[] = [];
   for (let i = 0; i < 19; i++) {
-    const to = i % 2 === 0 ? studio.id : assembly.id;
-    const page = pages.get(to)!;
-    await armDrawn(page, 'the tab to hide', `document.visibilityState === 'hidden'`, `document.visibilityState === 'visible'`);
+    const [to, from] = i % 2 === 0 ? [studio.id, assembly.id] : [assembly.id, studio.id];
+    await armShown(pages.get(from)!);
     const before = Date.now();
     await client.call(tabsSwitch, { id: to });
-    switches.push((await drawn(page, 'the tab to draw')) - before);
+    switches.push((await drawn(pages.get(to)!, 'the tab to draw')) - before);
   }
   for (const page of pages.values()) page.close();
   record('tabSwitch', 'tab switch', switches);
