@@ -42,9 +42,9 @@ A problem counts when it gets past a boundary that [Architecture](https://cadflo
 These are not vulnerabilities on their own:
 
 - Page code doing what the person turned it on for. A package's page code can do anything the person can do in Onshape and send what it reads to any site. How packages run says why its world policy cannot stop that.
-- A program that holds the control token or is paired at full access changing anything, or a program at act access changing the model where the person chose allow.
+- A program that holds the control token or is paired at full access changing the model or running what its access allows, or a program at act access changing the model where the person chose allow.
 - What a package does after a program's call into it answers or in answer to something a program changed, and a change already allowed when the person's choice or the program's pairing changes. Outside control says which changes count as the program's.
 - A program a host was granted doing what that program does.
-- An attack that already needs the control token, the person's own access to their user folder or browser profile, or code of its own running as the person other than by one of the ways listed above.
+- An attack that already needs the control token, the person's own access to their user folder or browser profile, or code of its own running as the person, unless it then gets past one of the boundaries above.
 - A choice that Releases and updates makes on purpose: unsigned builds, Electron running as Node for hosts and the command line, cookies in plain text on a run from source or under a fixed key on Linux without a secret store, and no check of `app.asar` on Linux.
 - A problem in Onshape itself. Report those to Onshape.
