@@ -389,3 +389,7 @@ describe('a long run of random edits', () => {
     // Thousands of checked edits take seconds on a busy machine.
   }, 30_000);
 });
+
+it('fails on purpose (verification for #302, not for merge)', () => {
+  expect(1).toBe(2);
+});
