@@ -131,6 +131,24 @@ describe('a package with host code', () => {
     const [entry] = readPackages(folderWith({ views: { 'manifest.json': hosted, 'page.js': '', 'host.js': 'const a = 1;\nimport("node:fs");' } }));
     expect(entry).toMatchObject({ manifest: null, problems: [{ file: 'packages/views/host.js', line: 2, message: expect.stringContaining('import()') }] });
   });
+
+  // Each import could start a search that reads the rest of the file, so a package could hang the
+  // main process with comments alone.
+  it.each([
+    ['many line comments on one line', `// import${' //'.repeat(40)}`],
+    ['many block comments on one line', `// import${' /* */'.repeat(40)}`],
+    ['an unclosed block comment after every import', '// import /* x\n'.repeat(100_000)],
+    ['an import on every line', '// import\n'.repeat(200_000)],
+  ])('reads host code whose comments name import, quickly: %s', (_, code) => {
+    const [entry] = readPackages(folderWith({ views: { 'manifest.json': hosted, 'page.js': '', 'host.js': code } }));
+    expect(entry?.problems).toEqual([]);
+  });
+
+  it('still finds an import() after text that opens a comment', () => {
+    const code = 'const opens = "import /*";\nimport("node:fs"); /* */';
+    const [entry] = readPackages(folderWith({ views: { 'manifest.json': hosted, 'page.js': '', 'host.js': code } }));
+    expect(entry).toMatchObject({ manifest: null, problems: [{ line: 2, message: expect.stringContaining('import()') }] });
+  });
 });
 
 describe('reachesOf', () => {
