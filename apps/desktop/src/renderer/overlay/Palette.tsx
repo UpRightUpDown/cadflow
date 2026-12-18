@@ -277,7 +277,7 @@ function CommandPage({
         {fields === null ? (
           <p className="text-xs text-muted-foreground">{command.package ? 'It does not describe its arguments, so the palette runs it with none.' : 'It runs as its key does.'}</p>
         ) : fields.length === 0 ? (
-          <p className="text-xs text-muted-foreground">It takes no arguments.</p>
+          <p className="text-xs text-muted-foreground">{command.picks ? 'It runs on the selected edges.' : 'It takes no arguments.'}</p>
         ) : (
           fields.map((field) => (
             <ArgField
