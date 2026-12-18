@@ -77,6 +77,7 @@ function page(packages: Packages, id: number, url = doc) {
   const sent: MainToPage[] = [];
   const answering = new Map<number, (answer: MainToPage) => void>();
   let at = url;
+  let going: string | null = null;
   // Each time the page was kept awake, or let go.
   const awake: boolean[] = [];
   // What the page's toolkit answers a call to one of its functions, when a test sets it.
@@ -84,6 +85,7 @@ function page(packages: Packages, id: number, url = doc) {
   packages.pages.attach({
     id,
     url: () => at,
+    going: () => going,
     send: (message) => {
       sent.push(message);
       if (message.type === 'answer') answering.get(message.call)?.(message);
@@ -116,6 +118,10 @@ function page(packages: Packages, id: number, url = doc) {
     go: (next: string) => {
       at = next;
       packages.pages.navigated(id);
+    },
+    /** A load under way to another address, which has not replaced the page yet. */
+    loading: (next: string | null) => {
+      going = next;
     },
     load: (next: string) => {
       at = next;
@@ -782,7 +788,7 @@ describe('Packages', () => {
       expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'test.break', args: {}, source: 'key', error: { code: 'failed', message: 'test.break failed inside cadflow.' } } });
     });
 
-    it('tells a tab which workspaces every tab has open, read from their addresses now and from the tab strip', () => {
+    it('tells a tab which workspaces every tab has open, read from their addresses now, where they are loading and from the tab strip', () => {
       const { packages } = setUp({});
       const w = (id: string) => `https://cad.onshape.com/documents/0123456789abcdef01234567/w/${id}/e/0123456789abcdef01234567`;
       const asking = page(packages, 1, w('aaaaaaaaaaaaaaaaaaaaaaaa'));
@@ -796,6 +802,11 @@ describe('Packages', () => {
       packages.pages.setAddresses(() => [w('eeeeeeeeeeeeeeeeeeeeeeee')]);
       packages.pages.receive(1, { type: 'workspacesOpen', call: 8 });
       expect(asking.last('workspacesOpen')).toEqual({ type: 'workspacesOpen', call: 8, workspaces: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'dddddddddddddddddddddddd', 'bbbbbbbbbbbbbbbbbbbbbbbb', 'eeeeeeeeeeeeeeeeeeeeeeee'] });
+      // A tab loading another workspace counts both: it is still on one and about to open the other.
+      other.loading(w('ffffffffffffffffffffffff'));
+      packages.pages.receive(1, { type: 'workspacesOpen', call: 9 });
+      expect(asking.last('workspacesOpen')?.workspaces).toContain('ffffffffffffffffffffffff');
+      expect(asking.last('workspacesOpen')?.workspaces).toContain('dddddddddddddddddddddddd');
     });
 
     it("keeps where the person left a package's float panel, by its id, and tells every tab, the one that loads next first of all", () => {

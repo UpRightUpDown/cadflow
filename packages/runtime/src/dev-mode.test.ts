@@ -75,6 +75,7 @@ async function setUp() {
   packages.pages.attach({
     id: 1,
     url: () => doc,
+    going: () => null,
     send: (message) => {
       sent.push(message);
       queueMicrotask(() => toPage?.(JSON.parse(JSON.stringify(message)) as MainToPage));

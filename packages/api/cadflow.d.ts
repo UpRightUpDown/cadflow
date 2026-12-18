@@ -2186,13 +2186,13 @@ export interface DocumentTools {
    * history panel does. Deleting has no entry in Onshape's undo list, and cadflow cannot bring a
    * deleted workspace back, so your manifest must ask for it with `asks.workspaces`, which the
    * person sees before turning your package on. Main, the workspace open in this tab and any
-   * workspace open in another cadflow tab are never deleted. When a paired outside program asks,
+   * workspace open or opening in another cadflow tab are never deleted. When a paired outside program asks,
    * the person is asked first, by the workspace's name and id, unless they let that program change
    * models freely.
    * @places onshape
    * @throws invalid-args `workspace` is not text, or is empty.
    * @throws not-found The document has no workspace by that name or id, or several have that name. The message lists the workspaces, or the ids of those that share the name. Nothing is deleted.
-   * @throws wrong-place The workspace is the one open in this tab or in another cadflow tab, or another workspace opened in the tab after you asked. Nothing is deleted.
+   * @throws wrong-place The workspace is the one open in this tab, or open or opening in another cadflow tab, or another workspace opened in the tab after you asked. Nothing is deleted.
    * @throws cannot-edit The person can only view this document.
    * @throws not-allowed Your manifest does not ask for `workspaces`, or Onshape does not let the workspace be deleted, as Main never can be, or the person cannot read this document's workspaces or delete this one.
    * @throws busy Onshape says the person's account has asked too much for now. The message says how long Onshape asks you to wait.
