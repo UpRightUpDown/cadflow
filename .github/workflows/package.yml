@@ -30,7 +30,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Use the Intel pool for PRs when Apple Silicon queues are long. Releases stay on Apple Silicon.
+        # Intel Macs wait far less for a runner than Apple Silicon ones. This packages the x64 app;
+        # releases build arm64 on Apple Silicon, so an arm64-only packaging break shows there first.
         os: [windows-latest, macos-26-intel, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15

@@ -14,6 +14,7 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
@@ -46,7 +47,8 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             apps/desktop/package.json
-      # setup-node saves npm's cache directory. Keep Electron's checked download there too.
+      # setup-node saves npm's cache directory. Keep Electron's checked download there too. The
+      # desktop package.json in the key keeps this cache apart from package.yml's, which has no Electron.
       - if: matrix.task == 'test'
         shell: bash
         run: |
@@ -54,6 +56,7 @@ jobs:
           npm ci --no-audit --prefer-offline
       - if: matrix.task != 'test'
         run: npm ci --ignore-scripts --no-audit --prefer-offline
+      # npm run check is these three parts. scripts/ci.test.ts keeps them in step.
       - if: matrix.task == 'static'
         run: npm run check:static
       - if: matrix.docsOnly
@@ -69,7 +72,10 @@ jobs:
   check:
     if: always()
     needs: [plan, run]
+    timeout-minutes: 5
     strategy:
+      # Both names report the failure, rather than one being cancelled.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ubuntu-slim
