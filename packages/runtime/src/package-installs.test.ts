@@ -107,6 +107,7 @@ async function github(repos: Map<string, Served>) {
   return { origin, downloads, moved };
 }
 
+const side = { id: 'acme.notes.side', title: 'Side', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' };
 const notes = (version: string, extra: object = {}) =>
   JSON.stringify({
     id: 'acme.notes',
@@ -114,7 +115,7 @@ const notes = (version: string, extra: object = {}) =>
     version,
     developer: 'Acme',
     description: 'Keeps notes.',
-    settings: [{ id: 'acme.notes.side', title: 'Side', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' }],
+    settings: [side],
     ...extra,
   });
 
@@ -424,11 +425,12 @@ describe('removing packages', () => {
     expect([...secrets.kept.keys()]).toEqual([]);
   });
 
-  it('keeps the package and its folder when its secrets cannot be cleared, so removing it again clears them', async () => {
-    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [{ id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
+  it('keeps the package, its folder and its values when its secrets cannot be cleared, so removing it again clears them', async () => {
+    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [side, { id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
     const { folder, packages, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
     await installs.install('acme/notes');
     await installs.agree('acme.notes');
+    settings.set('acme.notes.side', 'right');
     settings.set('acme.notes.token', 'tk-1');
     const { forget } = secrets;
     secrets.forget = () => {
@@ -436,12 +438,34 @@ describe('removing packages', () => {
     };
     await expect(installs.remove('acme.notes')).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('Acme notes is not removed: The key store is locked. Removing it again tries again.') });
     expect(packages.info('acme.notes').on).toBe(true);
+    expect(settings.get('acme.notes.side')).toBe('right');
     expect(existsSync(join(folder, 'packages', 'acme.notes', 'manifest.json'))).toBe(true);
     expect(leftovers(folder)).toEqual([]);
     secrets.forget = forget;
     await installs.remove('acme.notes');
     expect(packages.entry('acme.notes')).toBeUndefined();
     expect([...secrets.kept.keys()]).toEqual([]);
+  });
+
+  it('keeps the package and its secrets when its values cannot be cleared, so removing it again clears both', async () => {
+    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [side, { id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
+    const { folder, packages, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    settings.set('acme.notes.side', 'right');
+    settings.set('acme.notes.token', 'tk-1');
+    // A mistake the person made in settings.json stops cadflow changing it.
+    const good = readFileSync(join(folder, 'settings.json'), 'utf8');
+    writeFileSync(join(folder, 'settings.json'), `${good.trimEnd()} x`);
+    await expect(installs.remove('acme.notes')).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('Acme notes is not removed') });
+    expect(packages.info('acme.notes').on).toBe(true);
+    expect(settings.secret('acme.notes.token')).toBe('tk-1');
+    writeFileSync(join(folder, 'settings.json'), good);
+    settings.load();
+    await installs.remove('acme.notes');
+    expect(packages.entry('acme.notes')).toBeUndefined();
+    expect([...secrets.kept.keys()]).toEqual([]);
+    expect(readFileSync(join(folder, 'settings.json'), 'utf8')).not.toContain('acme.notes.side');
   });
 
   it('keeps the package and its secrets when packages.json cannot be saved, so removing it again finishes', async () => {

@@ -91,11 +91,12 @@ export function secretStore(profile: string, warn: (message: string) => void): S
     forget: (owner) => {
       opened();
       const ids = Object.keys(kept).filter((id) => kept[id]?.owner === owner);
-      if (ids.length === 0) return [];
+      if (ids.length === 0) return { ids, putBack: () => {} };
+      const gone = Object.fromEntries(ids.map((id) => [id, kept[id]!]));
       const next = { ...kept };
       for (const id of ids) delete next[id];
       save(next);
-      return ids;
+      return { ids, putBack: () => save({ ...kept, ...gone }) };
     },
   };
 }
