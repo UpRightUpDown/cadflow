@@ -8,7 +8,9 @@
   // A bad release is usually pulled within days, so an update waits three before its PR opens.
   minimumReleaseAge: '3 days',
   // npm resolves a lockfile update with the same three-day limit, so lockfile maintenance, which has
-  // no release date of its own, is not held back forever.
+  // no release date of its own, is not held back forever. The option is experimental. If a pinned
+  // version is newer than three days, as an Electron merged just before the 1st can be, npm fails
+  // with ETARGET and the monthly PR shows an artifact error until it is run again.
   minimumReleaseAgePackageManagerSync: true,
   rangeStrategy: 'bump',
   // The first of the month before 6am.
