@@ -45,7 +45,45 @@ export function framesOf(stack: string, file: string, code?: string, guard: keyo
 // The word import, then anything a script may put before its "(": spaces, line breaks and
 // comments, including the <!-- and --> ones. Only a longer name, such as reimport, does not count:
 // a dot before it may be a spread, as in ...import(x).
-const dynamicImport = /(?<![\w$])import(?:\s|\/\*[\s\S]*?\*\/|(?:\/\/|<!--|-->).*)*\(/;
+const importWord = /(?<![\w$])import/g;
+const gapStart = /\s|\/\*|\/\/|<!--|-->/y;
+
+// Where the code holds an import(), or -1. Every import is read, even one in a string or a comment,
+// so text that opens a comment cannot hide the import() after it. A place that one import's search
+// passed without reaching a "(" leads nowhere for the next either, so each place is passed once and
+// a package cannot make the search slow.
+function importCallAt(code: string): number {
+  const blockEnds = Int32Array.from(code.matchAll(/\*\//g), (found) => found.index);
+  const lineEnds = Int32Array.from(code.matchAll(/[\n\r\u2028\u2029]/g), (found) => found.index);
+  const passed = new Uint8Array(code.length);
+  for (const word of code.matchAll(importWord)) {
+    let at = word.index + 'import'.length;
+    while (at < code.length && !passed[at]) {
+      passed[at] = 1;
+      gapStart.lastIndex = at;
+      const gap = gapStart.exec(code)?.[0];
+      if (gap === undefined) break;
+      if (gap === '/*') {
+        const end = firstFrom(blockEnds, at + 2);
+        at = end === undefined ? code.length : end + 2;
+      } else at = gap.length === 1 ? at + 1 : (firstFrom(lineEnds, at) ?? code.length);
+    }
+    if (code[at] === '(') return word.index;
+  }
+  return -1;
+}
+
+// The first of the sorted places at or after `from`.
+function firstFrom(places: Int32Array, from: number): number | undefined {
+  let low = 0;
+  let high = places.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (places[middle]! < from) low = middle + 1;
+    else high = middle;
+  }
+  return places[low];
+}
 
 /**
  * Why host code cannot run, or null. Node answers an import() in a vm context with an error made
@@ -55,8 +93,8 @@ const dynamicImport = /(?<![\w$])import(?:\s|\/\*[\s\S]*?\*\/|(?:\/\/|<!--|-->).
  * refused too, which costs little.
  */
 export function hostCodeProblem(code: string): { message: string; line: number; column: number } | null {
-  const found = dynamicImport.exec(code);
-  if (!found) return null;
-  const before = code.slice(0, found.index).split('\n');
+  const at = importCallAt(code);
+  if (at < 0) return null;
+  const before = code.slice(0, at).split('\n');
   return { message: 'Host code cannot use import(). Bundle what it needs into the one file.', line: before.length, column: before.at(-1)!.length + 1 };
 }
