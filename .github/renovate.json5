@@ -18,8 +18,8 @@
   vulnerabilityAlerts: { addLabels: ['security'] },
   packageRules: [
     {
-      // One PR a week for everything that is not a major version. A 0.x minor can break, so it
-      // gets a PR of its own. Renovate matches the locked version, or a range such as ^0.38.0
+      // One PR a week for everything that is not a major version. Under 1.0 any release can break,
+      // so every update of a 0.x package gets a PR of its own. Renovate matches the locked version, or a range such as ^0.38.0
       // where there is no lockfile.
       groupName: 'non-major dependencies',
       matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
@@ -32,6 +32,8 @@
       matchPackageNames: ['electron'],
       schedule: ['at any time'],
       minimumReleaseAge: null,
+      // Its PR is made first when the hourly or open-PR limit leaves room for only some.
+      prPriority: 10,
     },
     {
       // engines.node is the oldest Node cadflow runs on. A newer Node already meets it.
