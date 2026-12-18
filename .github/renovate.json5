@@ -32,8 +32,9 @@
       matchPackageNames: ['electron'],
       schedule: ['at any time'],
       minimumReleaseAge: null,
-      // Its PR is made first when the hourly or open-PR limit leaves room for only some.
-      prPriority: 10,
+      // The hourly and open-PR limits do not hold it back either.
+      prConcurrentLimit: 0,
+      prHourlyLimit: 0,
     },
     {
       // engines.node is the oldest Node cadflow runs on. A newer Node already meets it.
