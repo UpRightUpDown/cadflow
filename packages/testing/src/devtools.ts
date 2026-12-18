@@ -42,7 +42,7 @@ export async function startWithDevtools(options: { userFolder: string; profile: 
       () => null,
     );
   try {
-    await devtoolsWritten(profile, exited);
+    await devtoolsWritten(profile, exited, env.CADFLOW_APP);
   } catch (error) {
     await quit();
     throw error;
@@ -64,13 +64,16 @@ function devtools(profile: string): { port: string; browser: string } | undefine
 }
 
 // Chromium writes the port file on a thread of its own, which can finish just after the app
-// answers outside control, so this waits on the profile folder for it.
-async function devtoolsWritten(profile: string, exited: Promise<unknown>): Promise<void> {
+// answers outside control, so this waits on the profile folder for it. `installed` is CADFLOW_APP.
+async function devtoolsWritten(profile: string, exited: Promise<unknown>, installed: string | undefined): Promise<void> {
   const watcher = watch(profile);
   let timer: NodeJS.Timeout | undefined;
   try {
     await new Promise<void>((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('cadflow started without DevTools: an installed cadflow, CADFLOW_APP, never opens them.')), 10_000);
+      const late = installed
+        ? `cadflow started without DevTools: CADFLOW_APP names an installed cadflow, ${installed}, which never opens them. Unset CADFLOW_APP to run from source.`
+        : `cadflow wrote no DevTools port to ${profile} within 10 s after it answered.`;
+      timer = setTimeout(() => reject(new Error(late)), 10_000);
       void exited.then(() => reject(new Error('cadflow closed before its DevTools started.')));
       const check = () => devtools(profile) && resolve();
       // Not filtered by name: Windows names no file when its watch overflows.
