@@ -10,7 +10,7 @@ A problem counts when it gets past a boundary that [Architecture](https://cadflo
 
 - Another computer reaches outside control, or a web page in any browser makes cadflow act.
 - A program drives cadflow without a token, or pairs itself.
-- Another account on the computer reads the control token, on macOS or Linux.
+- Another account without administrator rights reads the control token, on macOS or Linux.
 - A paired program does more than its access level allows, reaches another program's runs, starts a command or gets a change to the model through after it is unpaired or lowered, or uses a one-connection pairing beyond that connection.
 - A change that Outside control counts as a program's goes through without the person's choice for it.
 - A program calls a package's function or hears its events when the person has not let programs reach that package, or makes that choice itself.
@@ -43,7 +43,7 @@ These are not vulnerabilities on their own:
 
 - Page code doing what the person turned it on for. A package's page code can do anything the person can do in Onshape and send what it reads to any site. How packages run says why its world policy cannot stop that.
 - A program that holds the control token or is paired at full access changing anything, or a program at act access changing the model where the person chose allow.
-- What a package does after a program's call into it answers or in answer to something a program changed, and a change already allowed when the person's choice changes. Outside control says which changes count as the program's.
+- What a package does after a program's call into it answers or in answer to something a program changed, and a change already allowed when the person's choice or the program's pairing changes. Outside control says which changes count as the program's.
 - A program a host was granted doing what that program does.
 - An attack that already needs the control token, the person's own access to their user folder or browser profile, or code of its own running as the person other than by one of the ways listed above.
 - A choice that Releases and updates makes on purpose: unsigned builds, Electron running as Node for hosts and the command line, cookies in plain text on a run from source or under a fixed key on Linux without a secret store, and no check of `app.asar` on Linux.
