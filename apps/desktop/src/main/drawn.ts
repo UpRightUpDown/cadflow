@@ -49,13 +49,16 @@ export async function picture(contents: WebContents, notDrawn: string, { motion 
   // to end, and a page still loading is drawn all the same.
   const take = async (): Promise<NativeImage> => {
     const moved = once(contents, 'did-navigate', { signal: stop.signal }).then(() => false);
-    const drawn = contents.mainFrame.executeJavaScript(frameScript(motion)).then(
-      () => true,
-      (error: unknown) => {
-        if (contents.isDestroyed()) throw error;
-        return moved;
-      },
-    );
+    // Reached in a promise, so a page gone before this try fails it rather than throwing past `moved`.
+    const drawn = Promise.resolve()
+      .then(() => contents.mainFrame.executeJavaScript(frameScript(motion)))
+      .then(
+        () => true,
+        (error: unknown) => {
+          if (contents.isDestroyed()) throw error;
+          return moved;
+        },
+      );
     return (await Promise.race([drawn, moved])) ? contents.capturePage() : take();
   };
   let image: NativeImage;
