@@ -94,20 +94,29 @@ try {
   await call('cadflow.view.turnTo', { view: 'top' });
   await call('cadflow.view.fit');
   const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => workspaceIdOf(url) === workspaceIdOf(app.document));
-  // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control has no way to say where a point of the model is on screen
-  const [x, y] = await tab.read<[number, number]>(`(() => { const viewer = btTs.graphics.viewer.getActiveViewer(); const at = viewer.getCamera().projectWorldPointToCanvas([0.008, 0.01, 0.025]); const box = document.querySelector('canvas#canvas').getBoundingClientRect(); const ratio = viewer.getEffectiveDevicePixelRatio(); return [box.left + at[0] / ratio, box.top + at[1] / ratio]; })()`);
+  const [x, y] = await tab.read<[number, number]>(
+    // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control has no way to say where a point of the model is on screen
+    `(() => { const viewer = btTs.graphics.viewer.getActiveViewer(); const at = viewer.getCamera().projectWorldPointToCanvas([0.008, 0.01, 0.025]); const box = document.querySelector('canvas#canvas').getBoundingClientRect(); const ratio = viewer.getEffectiveDevicePixelRatio(); return [box.left + at[0] / ratio, box.top + at[1] / ratio]; })()`,
+  );
   // The pointer rests on the top before the pick starts: the pick hears what is under it as it begins.
   await move(tab, { x: x + 1, y });
   await move(tab, { x, y });
-  // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control does not say what Onshape shows under the pointer
-  await poll('Onshape to show the top under the pointer', () => tab.read<boolean>(`btTs.selectionMgr.getPreselectionList().models[0]?.selectionId === ${JSON.stringify(top.id)}`), 10_000);
+  await poll(
+    'Onshape to show the top under the pointer',
+    // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control does not say what Onshape shows under the pointer
+    () => tab.read<boolean>(`btTs.selectionMgr.getPreselectionList().models[0]?.selectionId === ${JSON.stringify(top.id)}`),
+    10_000,
+  );
   // Acme views picks, as any package's page code would, with a filter slow enough that the click
   // comes before it has answered for the face under the pointer. Once it holds the pointer it is
   // listening, and one click takes the top. The pointer leaves straight after: the pick keeps the
   // face and the point the click was on.
   const held = await logMark(client);
-  // oxlint-disable-next-line cadflow/no-wait-in-tests -- the slow filter is what this step checks, not a wait for Onshape
-  const picking = app.evaluate('acme.views', "return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the top of the block', filter: () => new Promise((yes) => setTimeout(() => yes(true), 500)) });") as Promise<(Item & { at: Point | null }) | null>;
+  const picking = app.evaluate(
+    'acme.views',
+    // oxlint-disable-next-line cadflow/no-wait-in-tests -- the slow filter is what this step checks, not a wait for Onshape
+    "return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the top of the block', filter: () => new Promise((yes) => setTimeout(() => yes(true), 500)) });",
+  ) as Promise<(Item & { at: Point | null }) | null>;
   let answered: { picked: (Item & { at: Point | null }) | null } | undefined;
   let failed: unknown;
   picking.then((picked) => (answered = { picked }), (error: unknown) => (failed = error ?? new Error('The pick failed.')));
