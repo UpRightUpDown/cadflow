@@ -45,12 +45,14 @@ const handledBy = (code: string) => [...code.matchAll(/cadflow\.commands\.handle
 // The commands examples hand over that acme's manifest does not declare, such as the guides' own.
 const declared = new Set<string>(acmeManifest.commands.map((c) => c.id));
 const more = [...new Set(examples.flatMap((example) => handledBy(example.code)))].filter((id) => !declared.has(id));
-// The commands of acme's that examples run but nothing declares or handles: acme answers each with
-// the args it was given, in the place of the first example that runs it.
-const ranBy = (code: string) => [...code.matchAll(/\.commands\.run\('(acme\.[^']+)'/g)].map((m) => m[1]!);
-const stubs = [...new Set(examples.flatMap((example) => ranBy(example.code)))]
-  .filter((id) => !declared.has(id) && !more.includes(id))
-  .map((id) => ({ id, place: placeOf(examples.find((example) => ranBy(example.code).includes(id))!) }));
+// The commands of acme's that an example runs and no example hands over, each named here so a
+// typo in an example still fails: acme answers each with the args it was given, in the place of
+// the example that runs it.
+const stubs = ['acme.edges.short'].map((id) => {
+  const runner = examples.find((example) => example.code.includes(`.commands.run('${id}'`));
+  assert.ok(runner, `No example runs ${id} any more: take it out of the stubs.`);
+  return { id, place: placeOf(runner) };
+});
 const examplePlaces = [...new Set(examples.filter((example) => !example.tab).map(placeOf))];
 const manifest = {
   ...acmeManifest,
