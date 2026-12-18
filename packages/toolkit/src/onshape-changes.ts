@@ -3690,6 +3690,8 @@ export function changesKit(world: PageWorld): void {
   const localTable = (elementId: string) =>
     (pushedOn.get(use('connection') as object)?.tables.get(elementId) as Table[] | undefined)?.find((t) => t.tableId === 'localVariableTable');
   const rowsOf = (elementId: string) => localTable(elementId)?.tableRows ?? [];
+  // How many tables the server has pushed for the tab, so far.
+  const tablePushes = (elementId: string) => pushedOn.get(use('connection') as object)?.pushes.get(elementId) ?? 0;
   const cellText = (row: Row | undefined, column: string) => {
     const parameter = row?.columnIdToCell?.[column]?.parameter;
     return String(parameter?.expression ?? parameter?.value ?? '');
@@ -3974,13 +3976,18 @@ export function changesKit(world: PageWorld): void {
     const madeBy: Prepared[] = [];
     // The strict changes the part list has shown, so a take-back knows the list caught up with each.
     const seen = new Set<Prepared>();
+    // A Variable Studio's changes Onshape refused but listed, which may never show, each with the
+    // count of tables pushed at its refusal: it counts as seen once the server pushes another.
+    const refused = new Map<Prepared, number>();
     const lists = use('undoList') as { undoStrings: string[] };
     // An edit in flight shows in the undo list only once Onshape answers it, so the step takes the
     // list as it starts in the same instant it sees no call waiting.
     // An Assembly step reads the 3D view too, so it starts only in an instant the view also shows
     // the model as it is. Every edit and undo from this tab is a call, and Onshape sends the new
     // version and display data before it answers, so once none waits the view can catch up.
-    await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
+    await quiet(() => !onTab(elementId) || (idle() && (kind !== 'assembly' || viewCurrent())));
+    // The changes are planned from the tab on screen, which must still be the step's.
+    if (!onTab(elementId)) throw fail('wrong-place', `The ${where} on screen changed before the step was sent, so nothing was changed.`);
     // A dialog Onshape opened while the step waited, such as from its toolbar, shows by now.
     editOpen();
     const kept = { parts: new Map<string, string>(), variables: new Map<string, string>() };
@@ -4107,6 +4114,7 @@ export function changesKit(world: PageWorld): void {
           if (started && sure && !foreign() && aligned(lists.undoStrings, [...made, started.description], before)) {
             made.push(started.description);
             madeBy.push(pending);
+            if (kind === 'variableStudio' && error instanceof Failure && codeOf(error) === 'rejected') refused.set(pending, tablePushes(elementId));
           }
           throw error instanceof Failure ? fail(codeOf(error), `Change ${index + 1}: ${error.message}`) : error;
         }
@@ -4221,7 +4229,8 @@ export function changesKit(world: PageWorld): void {
         next = await named(next as PlannedChange[], insertable);
       }
       const nextMaterials = kind === 'partStudio' ? await libraryMaterials(next as PlannedChange[], libraries) : new Map<PlannedChange, LibraryMaterial>();
-      await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
+      await quiet(() => !onTab(elementId) || (idle() && (kind !== 'assembly' || viewCurrent())));
+      if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
       editOpen();
       if (kind === 'partStudio') prepared = prepare(next as PlannedChange[], elementId, by, known, nextInserts, nextMaterials, kept);
       if (kind === 'variableStudio') prepared = prepareStudio(next as PlannedStudioChange[], elementId, studioNames, studioAtStart, added);
@@ -4240,7 +4249,7 @@ export function changesKit(world: PageWorld): void {
         if (!onTab(elementId)) return;
         for (const pending of strict) {
           try {
-            if (!seen.has(pending) && pending.landed() === true) seen.add(pending);
+            if (!seen.has(pending) && (tablePushes(elementId) > (refused.get(pending) ?? Infinity) || pending.landed() === true)) seen.add(pending);
           } catch {
             // A part the list does not hold now is not seen yet.
           }
@@ -4268,7 +4277,10 @@ export function changesKit(world: PageWorld): void {
         const restored = () => {
           if (!onTab(elementId)) throw new Error(`The tab on screen changed before Onshape's ${list} showed the undo. Look at the ${what} before you change them again.`);
           look();
-          return strict.every((pending) => seen.has(pending) && (pending.restored?.() ?? true));
+          // A Variable Studio's table is as the step found it once no row is left that it did not have,
+          // such as a new row Onshape renamed.
+          const noneNew = kind !== 'variableStudio' || rowsOf(elementId).every((row) => studioAtStart.has(row.Id));
+          return noneNew && strict.every((pending) => seen.has(pending) && (pending.restored?.() ?? true));
         };
         if (strict.length > 0 && !(await until(restored, 15_000))) {
           throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape's ${list} has not shown it yet. Look at the ${what} before you change them again.`);
@@ -4277,7 +4289,7 @@ export function changesKit(world: PageWorld): void {
         // Another tab's features say nothing of this one.
         const builds = () => !onTab(elementId) || [...failingNow()].every((id) => failingBefore.has(id));
         if (made.length > 0 && kind !== 'assembly') {
-          // Onshape sends the model before it answers the undo: once it has, a read sees the undo.
+          // In a Part Studio, Onshape sends the model before it answers the undo: once it has, a read sees the undo.
           if (kind === 'partStudio' && !(await until(() => !onTab(elementId) || (idle() && modelVersion() !== beforeUndo), 5000))) {
             throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape has not shown it yet. Look at the features before you change them again.`);
           }
