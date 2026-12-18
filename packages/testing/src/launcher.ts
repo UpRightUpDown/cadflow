@@ -42,6 +42,17 @@ interface LaunchedApp {
   quit(): Promise<void>;
 }
 
+// Each cadflow started here and not yet quit, by how to quit it, for quitOpenApps.
+const open = new Set<() => Promise<unknown>>();
+
+/**
+ * Quits every cadflow started here that has not quit yet, by its windows, and waits for each to
+ * end. A call still waiting on one then fails, as its connection closes.
+ */
+export async function quitOpenApps(): Promise<void> {
+  await Promise.all([...open].map((quit) => quit()));
+}
+
 /** The example packages in this folder, by name, to put in a user folder: `{ packages: ['acme.views'] }`. */
 export const examplePackages = join(import.meta.dirname, '../packages');
 
@@ -87,6 +98,7 @@ export async function launchApp(
     quit,
     tab: checked,
   } = options.onshape ? await startSignedIn(start, options.onshape) : { ...(await startWithDevtools(start)), tab: undefined };
+  open.add(quit);
   try {
     // The tab the session was checked in: a scenario opens the tabs it works in.
     if (checked !== undefined) await client.call(tabsClose, { id: checked });
@@ -94,6 +106,7 @@ export async function launchApp(
     if (touring && !options.tour) await client.call(commandsRun, { id: 'tour.end' });
   } catch (error) {
     // The caller gets no app to quit, so this run closes its own.
+    open.delete(quit);
     await quit();
     throw error;
   }
@@ -169,6 +182,7 @@ export async function launchApp(
       }
     },
     async quit() {
+      open.delete(quit);
       await client.call(appQuit, {});
       const code = await exited;
       if (code !== 0) throw new Error(`cadflow exited with code ${code}. See ${join(userFolder, 'logs')}.`);
