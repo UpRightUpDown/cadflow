@@ -56,6 +56,10 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx electron-builder --publish always
       - run: node scripts/check-fuses.ts apps/desktop/dist
+      # PRs package the Mac app for Intel, so this is the first start of the Apple Silicon build. A
+      # failure here stops the publish job, and the release stays a draft.
+      - if: runner.os == 'macOS'
+        run: node scripts/start-packaged.ts apps/desktop/dist
 
   # Installed apps see only published releases, so the release goes public once every installer is up.
   publish:

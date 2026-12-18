@@ -1,12 +1,12 @@
-# Lint, types, tests, the API docs, the prose, the docs site and a build, for every PR and every push to main.
-# Linux and Windows only: macOS minutes cost ten times as much on a private repo, and the release
-# workflow builds on macOS.
 name: check
 
 on:
   pull_request:
   push:
     branches: [main]
+
+permissions:
+  contents: read
 
 # A newer push to the same PR replaces a run still going. Each push to main gets its own group,
 # because a shared one would drop a queued run when a third push lands.
@@ -15,22 +15,72 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  plan:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: plan
+        run: node scripts/ci.ts >> "$GITHUB_OUTPUT"
+
+  run:
+    name: ${{ matrix.task }} (${{ matrix.os }}) ${{ matrix.shard }}
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          # The site reads each page's last commit. Other checks need only the tree.
+          fetch-depth: ${{ matrix.task == 'docs' && '0' || '1' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      # The same checks as npm run check, so a check added there runs here too. budget.yml weighs AGENTS.md.
-      - run: npm run check
-      - run: npm run build
+          cache-dependency-path: |
+            package-lock.json
+            apps/desktop/package.json
+      # setup-node saves npm's cache directory. Keep Electron's checked download there too. The
+      # desktop package.json in the key keeps this cache apart from package.yml's, which has no Electron.
+      - if: matrix.task == 'test'
+        shell: bash
+        run: |
+          export electron_config_cache="$(npm config get cache)/electron"
+          npm ci --no-audit --prefer-offline
+      - if: matrix.task != 'test'
+        run: npm ci --ignore-scripts --no-audit --prefer-offline
+      # npm run check is these three parts. scripts/ci.test.ts keeps them in step.
+      - if: matrix.task == 'static'
+        run: npm run check:static
+      - if: matrix.docsOnly
+        run: npm test -- apps/docs scripts
+      - if: matrix.task == 'docs'
+        run: npm run check:content
+      - if: matrix.task == 'test'
+        run: npm test -- --shard=${{ matrix.shard }}
+      - if: matrix.shard == '2/2'
+        run: npm run build
+
+  # Branch protection requires both names even when the PR only needs the docs job.
+  check:
+    if: always()
+    needs: [plan, run]
+    timeout-minutes: 5
+    strategy:
+      # Both names report the failure, rather than one being cancelled.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ubuntu-slim
+    steps:
+      - run: test "${{ needs.plan.result }}" = success && test "${{ needs.run.result }}" = success

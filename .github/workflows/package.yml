@@ -30,7 +30,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        # Intel Macs wait far less for a runner than Apple Silicon ones. This packages the Intel app;
+        # the release workflow packages and starts the Apple Silicon one before it publishes.
+        os: [windows-latest, macos-26-intel, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
