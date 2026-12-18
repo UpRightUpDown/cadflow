@@ -19,8 +19,8 @@
   packageRules: [
     {
       // One PR a week for everything that is not a major version. Under 1.0 any release can break,
-      // so every update of a 0.x package gets a PR of its own. Renovate matches the locked version, or a range such as ^0.38.0
-      // where there is no lockfile.
+      // so every update of a 0.x package gets a PR of its own. Renovate matches the locked version,
+      // or a range such as ^0.38.0 where there is no lockfile.
       groupName: 'non-major dependencies',
       matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
       matchCurrentVersion: '!/^[\\^~]?v?0\\./',
