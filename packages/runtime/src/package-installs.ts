@@ -234,17 +234,18 @@ export class PackageInstalls {
               this.#move(entry!.path, aside, 'its folder could not be moved');
             }
             // Secrets first: only cadflow writes their file, so they go back exactly as they were.
-            const putBack = this.#settings.forgetSecretsOf(id);
+            const secrets = this.#settings.forgetSecretsOf(id);
             try {
               this.#settings.forget(owned);
             } catch (error) {
               try {
-                putBack();
+                secrets.putBack();
               } catch (back) {
                 throw new Error(`${reason(error)} Its secrets are cleared, and could not be put back: ${reason(back)}`, { cause: back });
               }
               throw error;
             }
+            secrets.done();
           } catch (error) {
             // It goes back as it was: its folder in place, and on, allowed outside and loaded from a
             // picked folder as before. A folder that cannot move back yet comes back before the

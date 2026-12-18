@@ -206,11 +206,11 @@ export class Settings {
 
   /**
    * Clears every secret kept for this package, declared still or not: a folder's manifest may have
-   * dropped one. Answers a way to put them back. Throws not-saved, clearing none, when they cannot
-   * be cleared.
+   * dropped one. Listeners hear of it at `done`, once the caller's change stands; `putBack` takes it
+   * back instead. Throws not-saved, clearing none, when they cannot be cleared.
    */
-  forgetSecretsOf(pkg: string): () => void {
-    if (!this.#secrets) return () => {};
+  forgetSecretsOf(pkg: string): { done: () => void; putBack: () => void } {
+    if (!this.#secrets) return { done: () => {}, putBack: () => {} };
     let forgotten: ReturnType<SecretStore['forget']>;
     try {
       forgotten = this.#secrets.forget(pkg);
@@ -218,13 +218,11 @@ export class Settings {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
     const heard = forgotten.ids.filter((id) => this.#definitions.has(id));
-    const tell = () => {
-      if (heard.length > 0) for (const listener of this.#listeners) listener(heard);
-    };
-    tell();
-    return () => {
-      forgotten.putBack();
-      tell();
+    return {
+      done: () => {
+        if (heard.length > 0) for (const listener of this.#listeners) listener(heard);
+      },
+      putBack: forgotten.putBack,
     };
   }
 
