@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
     # The site makes its package reference from packages/api, the contracts and the docs scripts.
-    paths: ['apps/docs/**', 'packages/api/**', 'packages/contracts/src/**', 'scripts/docs.ts', 'scripts/api-*.ts', 'packages/ui/src/tokens.css', 'build/icon.png', '.github/workflows/docs.yml']
+    paths: ['apps/docs/**', 'packages/api/**', 'packages/contracts/src/**', 'scripts/docs.ts', 'scripts/api-*.ts', 'packages/ui/src/tokens.css', 'build/icon.png', '.github/workflows/docs.yml', '.github/wrangler/**']
   workflow_dispatch:
 
 permissions:
@@ -18,11 +18,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    # The Cloudflare secrets live in this environment, which only main may deploy from.
-    environment:
-      name: cadflow.dev
-      url: https://cadflow.dev
+  # The build runs every dependency of the site, so it gets a job of its own that cannot reach the
+  # Cloudflare token.
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -30,6 +28,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -37,9 +36,44 @@ jobs:
       # The site never runs Electron, so the install skips the desktop workspace's download of it.
       - run: npm ci --ignore-scripts
       - run: npm run check:site
-      # Wrangler runs from npx, pinned, rather than as a dependency, so every other job's npm ci
-      # skips its download.
-      - run: npx --yes wrangler@4.173.1 deploy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: apps/docs/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: build
+    # The Cloudflare secrets live in this environment, which only main may deploy from.
+    environment:
+      name: cadflow.dev
+      url: https://cadflow.dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Every action here runs before the token step in the same job, so each is pinned to a commit.
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /apps/docs/wrangler.jsonc
+            /.github/wrangler/package.json
+            /.github/wrangler/package-lock.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      # Wrangler has a lockfile of its own, so every other job's npm ci skips its download. Install
+      # scripts stay off: the binaries Wrangler runs come from its locked platform packages, which
+      # need none. Nothing from Wrangler runs before the deploy step.
+      - run: npm ci --prefix .github/wrangler --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: site
+          path: apps/docs/dist
+      - run: ../../.github/wrangler/node_modules/.bin/wrangler deploy
         working-directory: apps/docs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
