@@ -1,7 +1,7 @@
 // The examples in the api docs run on the scratch document. Each ts example becomes the
-// body of one command of the made-up package acme, in its page code, or in its host code for an
-// example of host code; the scenario runs it, then runs each command the example handed to
-// cadflow.commands.handle, and fails on the first that throws. Then it changes a setting, which
+// body of one function of the made-up package acme, in its page code, or in its host code for an
+// example of host code, which acme's command for the example's place runs by its index. The
+// scenario runs it, then runs each command the example handed to cadflow.commands.handle, and fails on the first that throws. Then it changes a setting, which
 // calls the setting.changed listeners the examples registered. An example of a function that works
 // only in a package's own tab runs in a tab of acme's own, moved to a window so the Part Studio
 // stays on screen for the commands it runs. Examples of the Variable Studio run in one the run adds
@@ -45,6 +45,13 @@ const handledBy = (code: string) => [...code.matchAll(/cadflow\.commands\.handle
 // The commands examples hand over that acme's manifest does not declare, such as the guides' own.
 const declared = new Set<string>(acmeManifest.commands.map((c) => c.id));
 const more = [...new Set(examples.flatMap((example) => handledBy(example.code)))].filter((id) => !declared.has(id));
+// The commands of acme's that examples run but nothing declares or handles: acme answers each with
+// the args it was given, in the place of the first example that runs it.
+const ranBy = (code: string) => [...code.matchAll(/\.commands\.run\('(acme\.[^']+)'/g)].map((m) => m[1]!);
+const stubs = [...new Set(examples.flatMap((example) => ranBy(example.code)))]
+  .filter((id) => !declared.has(id) && !more.includes(id))
+  .map((id) => ({ id, place: placeOf(examples.find((example) => ranBy(example.code).includes(id))!) }));
+const examplePlaces = [...new Set(examples.filter((example) => !example.tab).map(placeOf))];
 const manifest = {
   ...acmeManifest,
   // An example deletes the workspace it branched.
@@ -52,6 +59,7 @@ const manifest = {
   commands: [
     ...acmeManifest.commands,
     ...more.map((id) => ({ id, title: id, places: placesOf(examples.find((example) => handledBy(example.code).includes(id))!) })),
+    ...stubs.map(({ id, place }) => ({ id, title: id, places: [place === 'tab' ? 'partStudio' : place] })),
     { id: 'acme.features', title: 'List the features', places: ['partStudio'] },
     { id: 'acme.tidy', title: 'Delete the features the run added', places: ['partStudio'] },
     { id: 'acme.addStudio', title: 'Add a Variable Studio', places: ['partStudio'] },
@@ -62,7 +70,8 @@ const manifest = {
     { id: 'acme.goHome', title: "Go back to the run's workspace and delete what examples branched", places: ['onshape'] },
     { id: 'acme.assemblyItems', title: 'List what is in the Assembly', places: ['assembly'] },
     { id: 'acme.assemblyTidy', title: 'Delete what the run added to the Assembly', places: ['assembly'] },
-    ...examples.flatMap((example, index) => (example.tab ? [] : [{ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: placesOf(example) }])),
+    // One command per place, not one per example: a manifest holds at most 200 commands.
+    ...examplePlaces.map((place) => ({ id: `acme.example.${place}`, title: `Run an example in ${place}`, places: [place] })),
   ],
   tabs: [{ id: 'acme.examples', title: 'Examples', page: 'tabs/examples.html' }],
 };
@@ -118,10 +127,20 @@ cadflow.commands.handle('acme.assemblyTidy', async (args) => {
   if (ids.length > 0) await cadflow.assembly.change(ids.map((id) => ({ delete: id })));
   return ids;
 });`;
-const handler = (example: (typeof examples)[number], index: number) => `cadflow.commands.handle('acme.example${index}', async () => {\n${example.code}\n});`;
-const page = [tidy, ...examples.flatMap((example, index) => (example.host || example.tab ? [] : [handler(example, index)]))].join('\n\n');
-// The examples of host code run in acme's host, as commands in the app place.
-const host = examples.flatMap((example, index) => (example.host ? [handler(example, index)] : [])).join('\n\n');
+// The examples for page code, or for host code, each a function by its index, and a command for each
+// of their places that runs the one its args names.
+const handlers = (inHost: boolean) => {
+  const runs = (example: (typeof examples)[number]) => (inHost ? example.host === true : !example.host && !example.tab);
+  const here = (place: string) => (place === 'app') === inHost;
+  return [
+    `const acmeExamples = {\n${examples.flatMap((example, index) => (runs(example) ? [`${index}: async () => {\n${example.code}\n},`] : [])).join('\n')}\n};`,
+    ...examplePlaces.filter(here).map((place) => `cadflow.commands.handle('acme.example.${place}', async (args) => acmeExamples[args.index]());`),
+    ...stubs.filter((stub) => here(stub.place)).map((stub) => `cadflow.commands.handle('${stub.id}', async (args) => args);`),
+  ].join('\n\n');
+};
+const page = [tidy, handlers(false)].join('\n\n');
+// The examples of host code run in acme's host, as a command in the app place.
+const host = handlers(true);
 
 // acme's parts folder, as the person would choose it, and its parts.csv, which the examples read.
 const parts = mkdtempSync(join(tmpdir(), 'cadflow-parts-'));
@@ -211,9 +230,9 @@ try {
         });
         return answer.result === place;
       }, 30_000);
-    const run = async (id: string) => {
+    const run = async (id: string, args?: { index: number }) => {
       try {
-        return (await client.call(commandsRun, { id })).result;
+        return (await client.call(commandsRun, { id, args })).result;
       } catch (error) {
         assert.fail(`${example.where}: ${id} failed: ${(error as Error).message}`);
       }
@@ -228,7 +247,7 @@ try {
       } catch (error) {
         assert.fail(`${example.where}: in acme's own tab: ${(error as Error).message}`);
       }
-    } else await run(`acme.example${index}`);
+    } else await run(`acme.example.${placeOf(example)}`, { index });
     const handled = handledBy(example.code);
     const answers = [];
     for (const id of handled) answers.push(`${id} answered ${JSON.stringify(await run(id))}`);
