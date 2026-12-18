@@ -32,7 +32,7 @@
     "check:budget": "node scripts/check-context-budget.ts",
     "check:unused": "knip --no-progress",
     "check:docs": "node scripts/docs.ts --check",
-    "check:prose": "node scripts/docs.ts --site && node scripts/vale.ts --no-global --output=line apps/docs/src/content/docs README.md",
+    "check:prose": "node scripts/docs.ts --site && node scripts/vale.ts --no-global --output=line apps/docs/src/content/docs README.md SECURITY.md",
     "check:site": "npm run docs:build && node scripts/check-site.ts"
   },
   "devDependencies": {
