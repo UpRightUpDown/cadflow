@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  // Chosen to change the fewest files: the code is written in long lines with single quotes.
+  "printWidth": 160,
+  "singleQuote": true,
+  // CSS takes the double quotes most of it is written in, and package.json keeps the key order npm writes.
+  "overrides": [{ "files": ["*.css"], "options": { "singleQuote": false } }],
+  "sortPackageJson": false,
+  // Code, JSON and CSS only: Vale checks the prose, and markup, Astro and YAML are left as written.
+  // The lockfile is npm's own, the lint rule tests expect each finding on a given line of their
+  // fixtures, and the docs read each member of the package API on a line of its own.
+  "ignorePatterns": ["*.md", "*.mdx", "*.yml", "*.yaml", "*.astro", "*.html", "*.htm", "package-lock.json", "**/fixtures/**", "packages/api/cadflow.d.ts"],
+}
