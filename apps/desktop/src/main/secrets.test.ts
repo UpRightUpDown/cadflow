@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -71,12 +71,26 @@ describe('secretStore', () => {
     expect(secretStore(profile, () => {}).ownedBy('acme')).toEqual(['acme.old']);
   });
 
-  it('says so in the log when the saved secrets cannot be read, and starts with none', () => {
+  it('starts with none when the saved secrets cannot be read, and keeps that file aside before saving one', () => {
     const profile = mkdtempSync(join(tmpdir(), 'cadflow-secrets-'));
-    writeFileSync(join(profile, 'secrets.json'), '{ not json');
-    const warnings: string[] = [];
-    const store = secretStore(profile, (message) => warnings.push(message));
-    expect(store.has('acme.key')).toBe(false);
-    expect(warnings).toEqual([expect.stringContaining('could not be read')]);
+    const path = join(profile, 'secrets.json');
+    // One that holds JSON of another shape cannot be read either.
+    for (const unreadable of ['{ not json', '{"acme.old": "sk-old"}']) {
+      writeFileSync(path, unreadable);
+      const warnings: string[] = [];
+      const store = secretStore(profile, (message) => warnings.push(message));
+      expect(store.has('acme.old')).toBe(false);
+      expect(warnings).toEqual([expect.stringContaining('could not be read')]);
+      // Nothing is changed until a secret is saved.
+      store.forget('acme');
+      expect(readFileSync(path, 'utf8')).toBe(unreadable);
+      store.write('acme.key', 'sk-1', 'acme');
+      const aside = readdirSync(profile).filter((name) => name !== 'secrets.json');
+      expect(aside).toHaveLength(1);
+      expect(warnings[0]).toContain(join(profile, aside[0]!));
+      expect(readFileSync(join(profile, aside[0]!), 'utf8')).toBe(unreadable);
+      expect(secretStore(profile, () => {}).read('acme.key')).toBe('sk-1');
+      rmSync(join(profile, aside[0]!));
+    }
   });
 });
