@@ -23,7 +23,7 @@ import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
 import { findPage, type Page } from '../src/devtools.ts';
-import { button, press } from '../src/input.ts';
+import { button, key, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -162,24 +162,33 @@ try {
       if (mine) return mine;
     }
   };
+  // A command that answers something opens its page in the palette and runs there, so the person reads
+  // its answer, or why it did not run, on that page.
   const fromPalette = async (command = 'shop.short-edges', search = 'Find short edges') => {
     await client.call(shellShow, { screen: 'palette', search });
     await poll('the palette', () => overlay.read<boolean>(`!!document.querySelector('[cmdk-item][data-value="${command}"]')`));
-    for (const type of ['keyDown', 'keyUp']) await overlay.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    await key(overlay, 'Enter');
     return finished(command);
   };
+  const answer = () => overlay.read<string>(`document.querySelector('section[aria-label="Answer"]')?.innerText ?? ''`);
+  // Esc goes from the command's page back to the list, and from the list closes the palette.
+  const closePalette = () =>
+    poll('the palette closed', async () => {
+      if (!(await overlay.read<boolean>(`!!document.querySelector('[cmdk-root], section[aria-label="Answer"]')`))) return true;
+      await key(overlay, 'Escape');
+      return false;
+    });
   const noEdges = await fromPalette();
   assert.deepEqual([noEdges.source, noEdges.error?.code], ['shell', 'missing-args']);
   console.log(`  the palette with only a face selected: ${noEdges.error?.code}: ${noEdges.error?.message}`);
-  // The person reads why, in the shell's notice.
-  const shell = await findPage(profile, 'the shell page', (url) => /index\.html#?$/.test(url));
-  await poll('the notice', () => shell.read<boolean>(`document.body.innerText.includes('Select edges, then run it again.')`), 10_000);
+  await poll('why, on its page', async () => (await answer()).includes('Select edges, then run it again.'), 10_000);
   await app.windowShot('ts-short-edges-palette-no-edges');
-  shell.close();
+  await closePalette();
   await call('cadflow.selection.set', { ids: [e031.id, e05.id, e19.id, e2.id, face.id] });
   await panelSays('3 of 4 edges are shorter than 2 mm.');
   const picked = await fromPalette();
   assert.deepEqual([picked.source, picked.error], ['shell', undefined]);
+  await closePalette();
   console.log('  the palette with the edges selected: ran on the selection');
 
   // The fillet proposal is the program's, against its observation, and changes nothing.
@@ -198,6 +207,7 @@ try {
   after = (await client.call(eventsRead, {})).next;
   const rounded = await fromPalette('shop.round-edges', 'Propose rounding the edges');
   assert.deepEqual([rounded.source, rounded.error], ['shell', undefined]);
+  await closePalette();
   const [newest] = (await client.call(proposalsList, {})).proposals;
   assert.ok(newest, 'The palette made a proposal.');
   assert.deepEqual([newest.title, (newest.fillet?.edges ?? []).toSorted()], ['Fillet 4 edges at 1 mm', [e031.id, e05.id, e19.id, e2.id].toSorted()]);
