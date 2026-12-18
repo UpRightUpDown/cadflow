@@ -399,9 +399,20 @@ function openWindow(): ShellWindow {
           if (!contents.isDestroyed() && contents.isFocused()) shell?.focusTour();
         });
       });
+      // A tab's address changes only once a load replaces its page, and Electron names no load under
+      // way, so the tab keeps the one it started until loading stops, whether it opened or not.
+      let going: string | null = null;
+      contents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
+        if (isMainFrame && !isSameDocument) going = url;
+      });
+      contents.on('did-redirect-navigation', ({ url, isMainFrame }) => {
+        if (isMainFrame) going = url;
+      });
+      contents.on('did-stop-loading', () => (going = null));
       packages.pages.attach({
         id,
         url: () => (contents.isDestroyed() ? '' : pageAddress(contents)),
+        going: () => going,
         send: (message) => {
           if (!contents.isDestroyed()) contents.send(channels.page, message);
         },

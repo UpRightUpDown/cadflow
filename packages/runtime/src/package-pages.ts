@@ -21,6 +21,8 @@ type Level = 'info' | 'warn' | 'error';
 interface PageLink {
   id: number;
   url(): string;
+  /** The address the tab is loading, until the load replaces its page or stops; `null` when none is under way. */
+  going(): string | null;
   send(message: MainToPage): void;
   /** Keeps the page awake though its tab is out of sight, or lets it be throttled again. */
   awake(on: boolean): void;
@@ -860,9 +862,10 @@ export class PackagePages {
         this.#takeBack.get(`${id}:${message.ask}`)?.abort('The change ended before you answered, so nothing was sent.');
         return;
       case 'workspacesOpen': {
-        // Read from every tab's address now, so a tab that moved since is counted where it is, and
-        // from the tab strip, which also has tabs not yet shown or still on their first load.
-        const addresses = [...[...this.#pages.values()].map((p) => p.link.url()), ...this.#addresses()];
+        // Read from every tab's address now, so a tab that moved since is counted where it is, with
+        // where it is loading, so a workspace about to open is kept too, and from the tab strip,
+        // which also has tabs not yet shown or still on their first load.
+        const addresses = [...[...this.#pages.values()].flatMap((p) => [p.link.url(), p.link.going() ?? '']), ...this.#addresses()];
         const workspaces = addresses.flatMap((url) => workspaceIdOf(url) ?? []);
         page.link.send({ type: 'workspacesOpen', call: message.call, workspaces: [...new Set(workspaces)] });
         return;

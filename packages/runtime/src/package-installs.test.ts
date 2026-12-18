@@ -900,7 +900,7 @@ describe('council round 6', () => {
   const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
   type Sent = { type: string; packages?: { id: string; revision: number }[] };
   const tab = (packages: Packages, sent: Sent[]) => {
-    packages.pages.attach({ id: 1, url: () => doc, send: (message) => sent.push(message as never), awake: () => {} });
+    packages.pages.attach({ id: 1, url: () => doc, going: () => null, send: (message) => sent.push(message as never), awake: () => {} });
     packages.pages.receive(1, { type: 'hello' });
   };
 
@@ -958,6 +958,7 @@ describe('council round 7', () => {
     packages.pages.attach({
       id: 1,
       url: () => doc,
+      going: () => null,
       send: (message) => {
         const m = message as Sent & { event?: { package: string; on: boolean } };
         if (m.type === 'event') record.push(`event ${m.event?.package} ${m.event?.on}`);
