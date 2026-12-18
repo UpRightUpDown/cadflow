@@ -16,5 +16,5 @@ These are not vulnerabilities on their own:
 
 - Page code doing what the person turned it on for. A package's page code can do anything the person can do in Onshape and send what it reads to any site. [Packages in a tab](https://cadflow.dev/contribute/internals/architecture/packages/#packages-in-a-tab) says why its world policy cannot stop that.
 - An attack that already needs the control token, the person's user folder or their browser profile.
-- A choice that [Releases](https://cadflow.dev/contribute/internals/release/) makes on purpose: unsigned builds, Electron running as Node for hosts and the command line, and cookies in plain text on a run from source.
+- A choice that [Releases and updates](https://cadflow.dev/contribute/internals/release/) makes on purpose: unsigned builds, Electron running as Node for hosts and the command line, and cookies in plain text on a run from source.
 - A problem in Onshape itself. Report those to Onshape.
