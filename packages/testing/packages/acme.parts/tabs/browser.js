@@ -14,7 +14,10 @@ async function show() {
     const parts = await cadflow.functions.call('acme.parts.list', {});
     const rows = parts.map(({ name, count }) => {
       const row = document.createElement('tr');
-      for (const [text, wide] of [[name, false], [String(count), true]]) {
+      for (const [text, wide] of [
+        [name, false],
+        [String(count), true],
+      ]) {
         const cell = document.createElement('td');
         cell.textContent = text;
         if (wide) cell.className = 'count';

@@ -13,7 +13,9 @@ describe('planChanges', () => {
       planChanges([
         { add: { type: 'linearPattern', ref: 'p', parameters: { instanceFunction: [{ feature: 'F1' }, { feature: 'e' }] } } },
         { add: { type: 'hole', parameters: { ansiHoleTableEx: { holeType: 'Tapped', size: '#8' } } } },
-        { add: { type: 'fillet', parameters: { pointOnEdgeSettings: [{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm', pointOnEdgeFlipAsymmetric: true }] } } },
+        {
+          add: { type: 'fillet', parameters: { pointOnEdgeSettings: [{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm', pointOnEdgeFlipAsymmetric: true }] } },
+        },
       ]),
     ).toEqual({
       plan: [
@@ -22,12 +24,18 @@ describe('planChanges', () => {
         {
           add: {
             type: 'fillet',
-            parameters: { pointOnEdgeSettings: { items: [{ edge: { geometry: [{ ids: ['JHl'] }] }, pointOnEdgeRadius: { text: '2 mm' }, pointOnEdgeFlipAsymmetric: { boolean: true } }] } },
+            parameters: {
+              pointOnEdgeSettings: {
+                items: [{ edge: { geometry: [{ ids: ['JHl'] }] }, pointOnEdgeRadius: { text: '2 mm' }, pointOnEdgeFlipAsymmetric: { boolean: true } }],
+              },
+            },
           },
         },
       ],
     });
-    expect(failure([{ add: { type: 'fillet', parameters: { pointOnEdgeSettings: [{ inner: [{ deeper: '1' }] }] } } }]).message).toMatch(/^Change 1, add\.parameters\.pointOnEdgeSettings/);
+    expect(failure([{ add: { type: 'fillet', parameters: { pointOnEdgeSettings: [{ inner: [{ deeper: '1' }] }] } } }]).message).toMatch(
+      /^Change 1, add\.parameters\.pointOnEdgeSettings/,
+    );
   });
 
   it('plans configuration inputs, their options and the configuration shown', () => {
@@ -51,7 +59,9 @@ describe('planChanges', () => {
     expect(failure([{ addInput: { name: 'Size', options: [] } }]).message).toMatch(/^Change 1, addInput\.options:/);
     expect(failure([{ addInput: { name: 'Size', options: ['A', 'A'] } }]).message).toBe('Change 1: the input Size has two options named A.');
     expect(failure([{ configuration: {} }]).message).toBe('Change 1, configuration: name at least one input and its value');
-    expect(failure([{ addInput: { name: 'Size', options: ['A'], ref: 'x' } }, { add: { type: 'extrude', ref: 'x' } }]).message).toBe('Change 2 gives the ref x, which change 1 gave already.');
+    expect(failure([{ addInput: { name: 'Size', options: ['A'], ref: 'x' } }, { add: { type: 'extrude', ref: 'x' } }]).message).toBe(
+      'Change 2 gives the ref x, which change 1 gave already.',
+    );
   });
 
   it('names the default planes and a picked face by the ids Onshape gives them', () => {
@@ -61,7 +71,13 @@ describe('planChanges', () => {
     ]);
     expect(planned).toEqual({
       plan: [
-        { add: { type: 'cPlane', ref: 'offset', parameters: { entities: { geometry: [{ ids: ['JDC'] }] }, offset: { text: '10 mm' }, flip: { boolean: true } } } },
+        {
+          add: {
+            type: 'cPlane',
+            ref: 'offset',
+            parameters: { entities: { geometry: [{ ids: ['JDC'] }] }, offset: { text: '10 mm' }, flip: { boolean: true } },
+          },
+        },
         { add: { type: 'extrude', parameters: { entities: { geometry: [{ ids: ['JHK'] }, { sketchRegions: 'offset' }] } } } },
       ],
     });
@@ -101,7 +117,13 @@ describe('planChanges', () => {
             { point: 'p', at: [5, 5] },
             { ellipse: 'e', center: [20, 0], radius: 8, minorRadius: 4, angle: 90 },
             { line: 'path', from: [0, 20], to: [30, 20], construction: true },
-            { spline: [[0, 0], [10, 10], [20, 0]] },
+            {
+              spline: [
+                [0, 0],
+                [10, 10],
+                [20, 0],
+              ],
+            },
             { slot: 'path', width: 6 },
             { text: 'cadflow', at: [0, -20], height: 10 },
           ],
@@ -121,7 +143,15 @@ describe('planChanges', () => {
       { line: 'path', x: 0, y: 0.02, dx: 1, dy: 0, length: 0.03, construction: true },
     ]);
     expect(sketch.tools).toEqual([
-      { spline: [[0, 0], [0.01, 0.01], [0.02, 0]], closed: false, construction: false },
+      {
+        spline: [
+          [0, 0],
+          [0.01, 0.01],
+          [0.02, 0],
+        ],
+        closed: false,
+        construction: false,
+      },
       { slot: 'path', width: 0.006, construction: false },
       { text: 'cadflow', at: [0, -0.02], height: 0.01, font: 'OpenSans-Regular.ttf', construction: false },
     ]);
@@ -131,7 +161,7 @@ describe('planChanges', () => {
     ]);
   });
 
-  it("refuses an arc, ellipse, slot or constraint it cannot draw, naming what is wrong", () => {
+  it('refuses an arc, ellipse, slot or constraint it cannot draw, naming what is wrong', () => {
     const failure = (entities: unknown[], constraints: unknown[] = []) => {
       const planned = planChanges([{ sketch: { on: { plane: 'top' }, entities, constraints } }]);
       return 'error' in planned ? planned.error.message : 'planned';
@@ -140,14 +170,61 @@ describe('planChanges', () => {
     expect(failure([{ arc: 'a', center: [0, 0], from: [10, 0], to: [20, 0] }])).toContain('arc a starts and ends at the same angle');
     expect(failure([{ arc: 'a', center: [0, 0], from: [7.3, 4.6], to: [27.74, 17.48], clockwise: true }])).toContain('arc a starts and ends at the same angle');
     expect(failure([{ ellipse: 'e', center: [0, 0], radius: 2, minorRadius: 3 }])).toContain('ellipse e has a minor radius larger than its radius');
-    expect(failure([{ point: 'p', at: [0, 0] }, { slot: 'p', width: 2 }])).toContain('A slot goes around p, which is no line or arc of the sketch');
+    expect(
+      failure([
+        { point: 'p', at: [0, 0] },
+        { slot: 'p', width: 2 },
+      ]),
+    ).toContain('A slot goes around p, which is no line or arc of the sketch');
     // A name a constraint could mean two ways.
-    expect(failure([{ line: 'a', from: [0, 0], to: [1, 0] }, { point: 'a.start', at: [2, 2] }])).toContain('a.start names both an entity and a point of a');
-    expect(failure([{ point: 'a.start', at: [2, 2] }, { line: 'a', from: [0, 0], to: [1, 0] }])).toContain('a.start names both an entity and a point of a');
+    expect(
+      failure([
+        { line: 'a', from: [0, 0], to: [1, 0] },
+        { point: 'a.start', at: [2, 2] },
+      ]),
+    ).toContain('a.start names both an entity and a point of a');
+    expect(
+      failure([
+        { point: 'a.start', at: [2, 2] },
+        { line: 'a', from: [0, 0], to: [1, 0] },
+      ]),
+    ).toContain('a.start names both an entity and a point of a');
     expect(failure([{ spline: [[0, 0]] }])).toContain('A spline goes through at least 2 points');
-    expect(failure([{ spline: [[0, 0], [1, 1]], closed: true }])).toContain('A closed spline goes through at least 3 points');
-    expect(failure([{ spline: [[0, 0], [1, 1], [1, 1]] }])).toContain('the same point twice in a row');
-    expect(failure([{ spline: [[0, 0], [1, 1], [2, 0], [0, 0]], closed: true }])).toContain('leave out the repeated first point');
+    expect(
+      failure([
+        {
+          spline: [
+            [0, 0],
+            [1, 1],
+          ],
+          closed: true,
+        },
+      ]),
+    ).toContain('A closed spline goes through at least 3 points');
+    expect(
+      failure([
+        {
+          spline: [
+            [0, 0],
+            [1, 1],
+            [1, 1],
+          ],
+        },
+      ]),
+    ).toContain('the same point twice in a row');
+    expect(
+      failure([
+        {
+          spline: [
+            [0, 0],
+            [1, 1],
+            [2, 0],
+            [0, 0],
+          ],
+          closed: true,
+        },
+      ]),
+    ).toContain('leave out the repeated first point');
     expect(failure([{ text: 'cadflow', at: [0, 0], height: 0 }])).toMatch(/height/);
   });
 
@@ -162,7 +239,13 @@ describe('planChanges', () => {
             { line: 'l', from: [0, 0], to: [0, 30], construction: true },
             { circle: 'c', center: [5, 5], radius: 2.5 },
           ],
-          constraints: [{ coincident: ['l.start', 'c.center'] }, { vertical: 'l' }, { length: 'l', value: '30 mm' }, { diameter: 'c', value: '5 mm' }, { distance: ['l.end', 'c.center'], value: '1 in', direction: 'horizontal' }],
+          constraints: [
+            { coincident: ['l.start', 'c.center'] },
+            { vertical: 'l' },
+            { length: 'l', value: '30 mm' },
+            { diameter: 'c', value: '5 mm' },
+            { distance: ['l.end', 'c.center'], value: '1 in', direction: 'horizontal' },
+          ],
         },
       },
     ]);
@@ -215,8 +298,16 @@ describe('planChanges', () => {
 
   it('plans inserting a part from another Part Studio of this document or a version of another document', () => {
     const from = { documentId: '5fc8c3f8489db4d984897867', versionId: '394bc561697f11d9fb78cf6f', elementId: 'a17e7b0fd833ca2ebb8fbcbf' };
-    expect(planChanges([{ insert: { from: 'Brackets', part: 'Bracket', name: 'Left bracket', ref: 'b' } }, { insert: { from, part: 'Part 2', configuration: { List_size: 'Large' } } }])).toEqual({
-      plan: [{ insert: { from: 'Brackets', part: 'Bracket', name: 'Left bracket', ref: 'b' } }, { insert: { from, part: 'Part 2', configuration: { List_size: 'Large' } } }],
+    expect(
+      planChanges([
+        { insert: { from: 'Brackets', part: 'Bracket', name: 'Left bracket', ref: 'b' } },
+        { insert: { from, part: 'Part 2', configuration: { List_size: 'Large' } } },
+      ]),
+    ).toEqual({
+      plan: [
+        { insert: { from: 'Brackets', part: 'Bracket', name: 'Left bracket', ref: 'b' } },
+        { insert: { from, part: 'Part 2', configuration: { List_size: 'Large' } } },
+      ],
     });
     expect(failure([{ insert: { from: 'Brackets' } }]).message).toMatch(/^Change 1, insert\.part: /);
     expect(failure([{ insert: { from: { ...from, versionId: 'V3' }, part: 'Part 2' } }]).message).toMatch(/^Change 1, insert\.from/);
@@ -262,20 +353,46 @@ describe('planChanges', () => {
   it('refuses what it cannot plan, naming the change and the field', () => {
     expect(failure('extrude')).toEqual({ code: 'invalid-args', message: 'Give partStudio.change a list of changes, such as [{ add: { type: "extrude" } }].' });
     expect(failure([])).toMatchObject({ message: 'Give partStudio.change at least one change.' });
-    expect(failure([{ make: 'extrude' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addInput, addOption, renameInput, deleteInput, configuration, passThrough, useVariableStudio or insert.');
-    expect(failure([{ add: { type: 'extrude' }, delete: 'F1' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addInput, addOption, renameInput, deleteInput, configuration, passThrough, useVariableStudio or insert.');
-    expect(failure([{ folder: { name: 'A', holds: ['F1'], ref: 'a' } }, { add: { type: 'extrude', ref: 'a' } }]).message).toBe('Change 2 gives the ref a, which change 1 gave already.');
+    expect(failure([{ make: 'extrude' }]).message).toBe(
+      'Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addInput, addOption, renameInput, deleteInput, configuration, passThrough, useVariableStudio or insert.',
+    );
+    expect(failure([{ add: { type: 'extrude' }, delete: 'F1' }]).message).toBe(
+      'Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addInput, addOption, renameInput, deleteInput, configuration, passThrough, useVariableStudio or insert.',
+    );
+    expect(failure([{ folder: { name: 'A', holds: ['F1'], ref: 'a' } }, { add: { type: 'extrude', ref: 'a' } }]).message).toBe(
+      'Change 2 gives the ref a, which change 1 gave already.',
+    );
     expect(failure([{ add: { type: 'extrude', parameters: { depth: 25 } } }]).message).toMatch(/^Change 1, add\.parameters\.depth: /);
-    expect(failure([{ add: { type: 'extrude', ref: 'a' } }, { add: { type: 'extrude', ref: 'a' } }]).message).toBe('Change 2 gives the ref a, which change 1 gave already.');
-    expect(failure([{ sketch: { on: { sketchRegions: 's' }, entities: [] } }]).message).toBe('Change 1: a sketch goes on a plane or a face, such as { plane: "top" } or { id: "JHK" }.');
-    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ line: 'a', from: [0, 0], to: [0, 0] }] } }]).message).toBe('Change 1: line a starts and ends at the same point.');
-    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ rectangle: 'r', from: [0, 0], to: [0, 10] }] } }]).message).toBe('Change 1: rectangle r has no width or no height.');
-    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'a', center: [0, 0], radius: 1 }, { line: 'a', from: [0, 0], to: [1, 0] }] } }]).message).toBe(
-      'Change 1: two sketch entities are named a.',
+    expect(failure([{ add: { type: 'extrude', ref: 'a' } }, { add: { type: 'extrude', ref: 'a' } }]).message).toBe(
+      'Change 2 gives the ref a, which change 1 gave already.',
     );
-    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'cadflow.c1', center: [0, 0], radius: 1 }] } }]).message).toBe('Change 1: cadflow.c1 starts with cadflow., which cadflow keeps for the constraints it names.');
-    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'a', center: [0, 0], radius: 1 }], constraints: [{ horizontal: 'a.start' }] } }]).message).toBe(
-      'Change 1: constraint 1 names a.start, which is not in the sketch. Name an entity, or a point such as line.start, arc.end or circle.center.',
+    expect(failure([{ sketch: { on: { sketchRegions: 's' }, entities: [] } }]).message).toBe(
+      'Change 1: a sketch goes on a plane or a face, such as { plane: "top" } or { id: "JHK" }.',
     );
+    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ line: 'a', from: [0, 0], to: [0, 0] }] } }]).message).toBe(
+      'Change 1: line a starts and ends at the same point.',
+    );
+    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ rectangle: 'r', from: [0, 0], to: [0, 10] }] } }]).message).toBe(
+      'Change 1: rectangle r has no width or no height.',
+    );
+    expect(
+      failure([
+        {
+          sketch: {
+            on: { plane: 'top' },
+            entities: [
+              { circle: 'a', center: [0, 0], radius: 1 },
+              { line: 'a', from: [0, 0], to: [1, 0] },
+            ],
+          },
+        },
+      ]).message,
+    ).toBe('Change 1: two sketch entities are named a.');
+    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'cadflow.c1', center: [0, 0], radius: 1 }] } }]).message).toBe(
+      'Change 1: cadflow.c1 starts with cadflow., which cadflow keeps for the constraints it names.',
+    );
+    expect(
+      failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'a', center: [0, 0], radius: 1 }], constraints: [{ horizontal: 'a.start' }] } }]).message,
+    ).toBe('Change 1: constraint 1 names a.start, which is not in the sketch. Name an entity, or a point such as line.start, arc.end or circle.center.');
   });
 });

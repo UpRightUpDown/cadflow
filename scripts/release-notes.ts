@@ -8,7 +8,8 @@ import { root } from './run.ts';
 function releaseNotes(changes: string, version: string): string {
   const sections = changes.replaceAll('\r\n', '\n').split(/^## /m).slice(1);
   const section = sections.find((s) => s.split('\n')[0]!.trim() === version);
-  if (section === undefined) throw new Error(`apps/docs/src/content/docs/packages/changes.mdoc has no section for ${version}. Rename Unreleased to ${version}, or add the section.`);
+  if (section === undefined)
+    throw new Error(`apps/docs/src/content/docs/packages/changes.mdoc has no section for ${version}. Rename Unreleased to ${version}, or add the section.`);
   return `## API changes\n\n${section.slice(section.indexOf('\n')).trim()}\n`;
 }
 

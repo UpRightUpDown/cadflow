@@ -59,8 +59,18 @@ export const acmeManifest = {
     { id: 'acme.picture', description: "Answers a bolt's picture from example.com, as base64.", host: true, result: { type: 'string' } },
   ],
   events: [
-    { id: 'acme.turning', kind: 'before', description: 'Acme is about to turn the view. Pass on another view, or stop the turn.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
-    { id: 'acme.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
+    {
+      id: 'acme.turning',
+      kind: 'before',
+      description: 'Acme is about to turn the view. Pass on another view, or stop the turn.',
+      data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] },
+    },
+    {
+      id: 'acme.turned',
+      kind: 'after',
+      description: 'Acme turned the view.',
+      data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] },
+    },
   ],
   proposes: ['fillet'],
 };

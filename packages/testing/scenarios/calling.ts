@@ -20,7 +20,13 @@ const app = await launchOnshape({
   files: {
     'packages.json': '{ "on": ["globex.watch"] }\n',
     // A made-up package that requires one that is not there.
-    'packages/initech.lost/manifest.json': JSON.stringify({ id: 'initech.lost', name: 'Initech lost', version: '1.0.0', developer: 'Initech', needs: [{ id: 'initech.missing' }] }),
+    'packages/initech.lost/manifest.json': JSON.stringify({
+      id: 'initech.lost',
+      name: 'Initech lost',
+      version: '1.0.0',
+      developer: 'Initech',
+      needs: [{ id: 'initech.missing' }],
+    }),
   },
 });
 const { document } = app;

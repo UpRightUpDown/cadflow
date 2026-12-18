@@ -4,7 +4,23 @@
 // It runs in the page's own world, as onshape-base.ts says.
 
 import type { EdgeRef, Observation } from '@cadflow/contracts/geometry';
-import { call, fail, Failure, has, inDocument, Missing, oneNamed, piecesIn, sendToOnshape, shapeless, tryAgain, wait, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
+import {
+  call,
+  fail,
+  Failure,
+  has,
+  inDocument,
+  Missing,
+  oneNamed,
+  piecesIn,
+  sendToOnshape,
+  shapeless,
+  tryAgain,
+  wait,
+  type Any,
+  type PageWorld,
+  type ToolkitFunction,
+} from './onshape-base.ts';
 
 export function documentKit(world: PageWorld): void {
   type Units = { getAsGBTModelSettings(): { defaultUnits: { units: Record<number, string> } } };
@@ -25,10 +41,7 @@ export function documentKit(world: PageWorld): void {
     return world.findRequire()(found[0]!);
   };
 
-  const bomMessages = [
-    'ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall',
-    'ui.billofmaterials.GBTUiBillOfMaterialsTableData',
-  ];
+  const bomMessages = ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', 'ui.billofmaterials.GBTUiBillOfMaterialsTableData'];
   const variableMessages = ['ui.GBTUiVariableTableSubscriptionCall', 'ui.GBTUiVariableTableData'];
   const measureMessages = ['ui.GBTUiMeasureCall', 'bsedit.GBTMIndividualQuery', 'assembly.GBTMIndividualQueryWithOccurrence'];
   const massMessages = ['ui.GBTUiMassPropCall', 'ui.assembly.GBTUiAssemblyMassPropCall', 'assembly.GBTOccurrence'];
@@ -83,7 +96,8 @@ export function documentKit(world: PageWorld): void {
       const injector = btTs()?.injector as Any | undefined;
       const found = injector?.DocumentInsertableService;
       if (found == null || injector?.ConfigurationEncodingService == null) throw new Missing('Not found.');
-      if (!has(found, 'getInsertables', 'restResponseToWebsocketResponse') || !has(injector.ConfigurationEncodingService, 'encodeElementBTMConfiguration')) throw shapeless();
+      if (!has(found, 'getInsertables', 'restResponseToWebsocketResponse') || !has(injector.ConfigurationEncodingService, 'encodeElementBTMConfiguration'))
+        throw shapeless();
       messageClass('bsedit.GBTMParameterEnum');
       return { insertables: found, encoding: injector.ConfigurationEncodingService };
     },
@@ -166,7 +180,11 @@ export function documentKit(world: PageWorld): void {
     const answer = await served(() => call(use('workspaceList'), 'query', { documentId, offset: 0 }), "this document's workspaces");
     const shaped = Array.isArray(answer) && answer.every((workspace: Any) => typeof workspace?.id === 'string' && typeof workspace.name === 'string');
     if (!shaped) throw fail('not-available', `${name} is off: Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.`);
-    return (answer as Any[]).map((workspace) => ({ id: workspace.id as string, name: workspace.name as string, canDelete: typeof workspace.canDelete === 'boolean' ? (workspace.canDelete as boolean) : null }));
+    return (answer as Any[]).map((workspace) => ({
+      id: workspace.id as string,
+      name: workspace.name as string,
+      canDelete: typeof workspace.canDelete === 'boolean' ? (workspace.canDelete as boolean) : null,
+    }));
   }
 
   // The document's workspaces, when the one `from` asked in is still among them: `from` is the
@@ -204,7 +222,8 @@ export function documentKit(world: PageWorld): void {
   }
 
   async function switchWorkspace(args: Any): Promise<unknown> {
-    if (typeof args.workspace !== 'string' || !args.workspace) throw new RangeError("Give switchWorkspace a workspace's name or id, as document.workspaces answers them.");
+    if (typeof args.workspace !== 'string' || !args.workspace)
+      throw new RangeError("Give switchWorkspace a workspace's name or id, as document.workspaces answers them.");
     const asked = use('documentModel') as Model;
     // The open workspace needs no list, when it is the one the switch was asked from.
     if (args.workspace === asked.get('workspaceId') && (args.from == null || args.from === args.workspace)) return { workspaceId: args.workspace };
@@ -242,7 +261,10 @@ export function documentKit(world: PageWorld): void {
     const versionId = oneNamed(args.version, items as { id: string; name: string }[], ['version', 'versions'], 'This document');
     if (!stayed()) throw fail('wrong-place', movedAway);
     const body = { documentId, versionId, name: args.name.trim(), description: '' };
-    const made = (await served(() => call(use('branching'), 'create', {}, body), 'the branch', { verb: 'make', late: 'A branch may still be made: look at the workspaces.' })) as Any | null;
+    const made = (await served(() => call(use('branching'), 'create', {}, body), 'the branch', {
+      verb: 'make',
+      late: 'A branch may still be made: look at the workspaces.',
+    })) as Any | null;
     if (!isId(made?.id)) throw fail('rejected', 'Onshape made no workspace.');
     const id = made!.id as string;
     // From here the branch exists, so every failure names it for the caller to open or delete.
@@ -252,7 +274,9 @@ export function documentKit(world: PageWorld): void {
       if (!now) throw fail('wrong-place', 'Another workspace opened in this tab while Onshape made the branch, so cadflow did not open it.');
       return await openWorkspace(now, id, [...workspaces, { id, name: body.name }], body.name);
     } catch (error) {
-      throw error instanceof Failure ? fail(error.code, `${error.message} ${madeIt}`) : fail('failed', `cadflow could not open the branch: ${error instanceof Error ? error.message : String(error)}. ${madeIt}`);
+      throw error instanceof Failure
+        ? fail(error.code, `${error.message} ${madeIt}`)
+        : fail('failed', `cadflow could not open the branch: ${error instanceof Error ? error.message : String(error)}. ${madeIt}`);
     }
   }
 
@@ -260,7 +284,8 @@ export function documentKit(world: PageWorld): void {
   // asks it, as document.deletable, before it asks the person, so nobody is asked about a delete
   // that would be refused, and the delete asks it again.
   async function deletable(args: Any): Promise<{ documentId: unknown; id: string; name: string }> {
-    if (typeof args.workspace !== 'string' || !args.workspace) throw new RangeError("Give deleteWorkspace a workspace's name or id, as document.workspaces answers them.");
+    if (typeof args.workspace !== 'string' || !args.workspace)
+      throw new RangeError("Give deleteWorkspace a workspace's name or id, as document.workspaces answers them.");
     const asked = use('documentModel') as Model;
     // A tab between workspaces has no model, and counts as moved.
     const moved = () => {
@@ -278,11 +303,13 @@ export function documentKit(world: PageWorld): void {
     // Read again after the list: the workspace open now is the one that must not be deleted.
     if (moved()) throw fail('wrong-place', movedAway);
     const workspace = oneNamed(args.workspace, workspaces, ['workspace', 'workspaces'], 'This document');
-    if (workspace === asked.get('workspaceId')) throw fail('wrong-place', `${args.workspace} is the workspace open in this tab: open another before you delete it.`);
+    if (workspace === asked.get('workspaceId'))
+      throw fail('wrong-place', `${args.workspace} is the workspace open in this tab: open another before you delete it.`);
     // Onshape's list says which workspaces it lets be deleted, as its panel offers Delete: never Main.
     // One it does not mark as deletable is left alone.
     const target = workspaces.find((w) => w.id === workspace)!;
-    if (target.canDelete === null) throw fail('not-available', "document.deleteWorkspace is off: Onshape's list of workspaces does not say which may be deleted. Onshape itself is fine.");
+    if (target.canDelete === null)
+      throw fail('not-available', "document.deleteWorkspace is off: Onshape's list of workspaces does not say which may be deleted. Onshape itself is fine.");
     if (!target.canDelete) throw fail('not-allowed', `Onshape does not let you delete ${target.name}. It never lets Main be deleted.`);
     // The runtime reads the workspaces cadflow's tabs have open, now, right before the delete.
     const kept = typeof args.keep === 'function' ? ((await (args.keep as () => Promise<unknown>)()) as unknown) : null;
@@ -294,7 +321,10 @@ export function documentKit(world: PageWorld): void {
 
   async function deleteWorkspace(args: Any): Promise<unknown> {
     const { documentId, id } = await deletable(args);
-    await served(() => call(use('branching'), 'delete', { documentId, workspaceId: id }), 'the workspace', { verb: 'delete', late: 'The workspace may still be deleted: look at the workspaces.' });
+    await served(() => call(use('branching'), 'delete', { documentId, workspaceId: id }), 'the workspace', {
+      verb: 'delete',
+      late: 'The workspace may still be deleted: look at the workspaces.',
+    });
     return undefined;
   }
 
@@ -334,16 +364,23 @@ export function documentKit(world: PageWorld): void {
       }
       answer.then(
         (value) => (clearTimeout(timer), resolve(value)),
-        (error: unknown) => (clearTimeout(timer), reject(error instanceof Failure ? error : fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
+        (error: unknown) => (
+          clearTimeout(timer),
+          reject(error instanceof Failure ? error : fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))
+        ),
       );
     });
-  const ask = (connection: unknown, message: object, what: string, within?: number): Promise<unknown> => bounded(() => sendToOnshape(connection, 'callAndPromise', message), what, within);
+  const ask = (connection: unknown, message: object, what: string, within?: number): Promise<unknown> =>
+    bounded(() => sendToOnshape(connection, 'callAndPromise', message), what, within);
   const assemblyId = () => {
     const tab = (use('documentModel') as Model).getActiveElement() as { get(key: string): unknown } | null;
     if (!tab || tab.get('elementType') !== 1) throw fail('wrong-place', 'This works only in an Assembly, and the tab on screen is not one.');
     return String(tab.get('elementId'));
   };
-  async function pushed(kind: { piece: string; data: string; subscribe: string; fields: Any; take(message: Any): Table | undefined; what: string }, elementId: string): Promise<{ table: Table; kept: Kept }> {
+  async function pushed(
+    kind: { piece: string; data: string; subscribe: string; fields: Any; take(message: Any): Table | undefined; what: string },
+    elementId: string,
+  ): Promise<{ table: Table; kept: Kept }> {
     const connection = use(kind.piece) as Any;
     const found = keptFor(connection);
     const key = `${kind.data} ${elementId}`;
@@ -441,11 +478,17 @@ export function documentKit(world: PageWorld): void {
     const parameter = (row.columnIdToCell?.[column] as { parameter?: { expression?: unknown; value?: unknown } } | undefined)?.parameter;
     return String(parameter?.expression ?? parameter?.value ?? '');
   };
-  const variableOf = (row: Row) => ({ name: row.Id, type: cellText(row, 'variableType').toLowerCase(), expression: cellText(row, 'value'), description: cellText(row, 'description') });
+  const variableOf = (row: Row) => ({
+    name: row.Id,
+    type: cellText(row, 'variableType').toLowerCase(),
+    expression: cellText(row, 'value'),
+    description: cellText(row, 'description'),
+  });
   async function addVariableStudio(args: Any): Promise<unknown> {
     const model = use('documentModel') as Model & { getElements(): { get(key: string): unknown }[] };
     if (typeof args.workspaceId !== 'string') throw fail('wrong-place', 'No workspace was open when the Variable Studio was asked for, so nothing was made.');
-    if (model.get('workspaceId') !== args.workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the Variable Studio was made, so nothing was made.');
+    if (model.get('workspaceId') !== args.workspaceId)
+      throw fail('wrong-place', 'Another workspace opened in this tab before the Variable Studio was made, so nothing was made.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot add a tab to it.');
     // Onshape's own new Variable Studio, keeping the tab on screen, as its Part Studio's variable table makes one.
     const elementId = await bounded(() => call(use('newTab'), 'insertNewVariableStudio', true), 'A Variable Studio may still be added: look at the tabs.');
@@ -464,7 +507,8 @@ export function documentKit(world: PageWorld): void {
     const status = (error as { status?: unknown } | null)?.status;
     const said = (error as { error?: { message?: unknown } } | null)?.error?.message ?? (error instanceof Error ? error.message : undefined);
     if (status === 429) return fail('busy', `Onshape says this account has asked too much for now. Try again ${tryAgain(error)}.`);
-    if (status === 403 || status === 404) return fail('not-allowed', verb === 'read' ? `The person cannot open ${what}, or it does not exist.` : `The person cannot ${verb} ${what}.`);
+    if (status === 403 || status === 404)
+      return fail('not-allowed', verb === 'read' ? `The person cannot open ${what}, or it does not exist.` : `The person cannot ${verb} ${what}.`);
     return fail('rejected', `Onshape refused to ${verb} ${what}: ${typeof said === 'string' ? said.replace(/\.$/, '') : `status ${String(status)}`}.`);
   };
   // A read, or a change with what to say when Onshape answers it too late to tell whether it was made.
@@ -472,31 +516,55 @@ export function documentKit(world: PageWorld): void {
     bounded(
       () =>
         new Promise((resolve, reject) =>
-          (observable() as { subscribe(o: { next(v: unknown): void; error(e: unknown): void }): unknown }).subscribe({ next: resolve, error: (error: unknown) => reject(refusal(error, what, change?.verb)) }),
+          (observable() as { subscribe(o: { next(v: unknown): void; error(e: unknown): void }): unknown }).subscribe({
+            next: resolve,
+            error: (error: unknown) => reject(refusal(error, what, change?.verb)),
+          }),
         ),
       change?.late ?? `It read nothing of ${what}.`,
     );
   async function findDocuments(args: Any): Promise<unknown> {
     if (args.search !== undefined && typeof args.search !== 'string') throw new RangeError('search is the text to look for, such as "bracket".');
     const limit = args.limit ?? 20;
-    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('limit is how many documents to answer, from 1 to 100.');
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 100)
+      throw new RangeError('limit is how many documents to answer, from 1 to 100.');
     const search = typeof args.search === 'string' ? args.search.trim() : '';
     // The Insert dialog's own query: the documents with something to insert, newest change first.
-    const query: Any = { offset: 0, limit, filter: 0, includeParts: true, includeAssemblies: true, includeNonEmptyPartStudios: true, ...(search ? { q: search } : {}) };
+    const query: Any = {
+      offset: 0,
+      limit,
+      filter: 0,
+      includeParts: true,
+      includeAssemblies: true,
+      includeNonEmptyPartStudios: true,
+      ...(search ? { q: search } : {}),
+    };
     const services = use('documentServices') as Any;
     const answer = (await served(() => call(services, 'queryDocumentsForInsertables', query), 'the list of documents')) as { items?: Any[] };
     return (answer.items ?? [])
       .filter((item) => item.resourceType === 'document')
       .map((item) => {
         const latest = item.recentVersion as Any | null | undefined;
-        return { id: String(item.id), name: String(item.name), modifiedAt: String(item.modifiedAt), latestVersion: latest ? { id: String(latest.id), name: String(latest.name) } : null };
+        return {
+          id: String(item.id),
+          name: String(item.name),
+          modifiedAt: String(item.modifiedAt),
+          latestVersion: latest ? { id: String(latest.id), name: String(latest.name) } : null,
+        };
       });
   }
   async function versionsOf(args: Any): Promise<unknown> {
     if (!isId(args.document)) throw new RangeError('document is a document id, 24 letters and digits as in its address after /documents/.');
     const services = use('documentServices') as Any;
-    const answer = (await served(() => call(services.DocumentVersionResource, 'query', { documentId: args.document, offset: 0 }), 'that document')) as Any[] | { items?: Any[] };
-    return (Array.isArray(answer) ? answer : (answer.items ?? [])).map((v) => ({ id: String(v.id), name: String(v.name), createdAt: String(v.createdAt), description: String(v.description ?? '') }));
+    const answer = (await served(() => call(services.DocumentVersionResource, 'query', { documentId: args.document, offset: 0 }), 'that document')) as
+      | Any[]
+      | { items?: Any[] };
+    return (Array.isArray(answer) ? answer : (answer.items ?? [])).map((v) => ({
+      id: String(v.id),
+      name: String(v.name),
+      createdAt: String(v.createdAt),
+      description: String(v.description ?? ''),
+    }));
   }
   async function contentsOf(args: Any): Promise<unknown> {
     if (!isId(args.document)) throw new RangeError('document is a document id, 24 letters and digits as in its address after /documents/.');
@@ -506,9 +574,18 @@ export function documentKit(world: PageWorld): void {
     const what = 'that version';
     type Offer = Any & { getMessageName(): string; element?: { elementId?: unknown; name?: unknown }; children?: Offer[] };
     const read = async (...more: unknown[]) =>
-      ((call(insertables, 'restResponseToWebsocketResponse', await served(() => call(insertables, 'getInsertables', args.document, 'v', args.version, filter, ...more), what)) as { contents?: Offer[] }).contents ?? []);
+      (
+        call(
+          insertables,
+          'restResponseToWebsocketResponse',
+          await served(() => call(insertables, 'getInsertables', args.document, 'v', args.version, filter, ...more), what),
+        ) as { contents?: Offer[] }
+      ).contents ?? [];
     const partsIn = (offers: Offer[]): { id: string; name: string }[] =>
-      offers.flatMap((o) => [...(o.getMessageName() === 'ui.document.GBTUiInsertablePart' ? [{ id: String(o.deterministicId), name: String(o.partName) }] : []), ...partsIn(o.children ?? [])]);
+      offers.flatMap((o) => [
+        ...(o.getMessageName() === 'ui.document.GBTUiInsertablePart' ? [{ id: String(o.deterministicId), name: String(o.partName) }] : []),
+        ...partsIn(o.children ?? []),
+      ]);
     const tabs = [];
     for (const offer of await read()) {
       const elementId = String(offer.element?.elementId);
@@ -524,7 +601,16 @@ export function documentKit(world: PageWorld): void {
       // A configured Part Studio offers its parts only for a configuration, so they are asked for in
       // its default one, built as the Insert dialog builds it.
       const make = (name: string, fields: Record<string, unknown>) => Object.assign(new (messageClass(name))(), fields);
-      const unitWords: Record<string, string> = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft', yard: 'yd', degree: 'deg', radian: 'rad' };
+      const unitWords: Record<string, string> = {
+        millimeter: 'mm',
+        centimeter: 'cm',
+        meter: 'm',
+        inch: 'in',
+        foot: 'ft',
+        yard: 'yd',
+        degree: 'deg',
+        radian: 'rad',
+      };
       const values = inputs.map((input) => {
         const kind = input.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
         const range = (input.rangeAndDefault ?? {}) as { units?: string; defaultValue?: number };
@@ -532,15 +618,30 @@ export function documentKit(world: PageWorld): void {
         const parameterId = input.parameterId;
         if (kind === 'Enum') return make('bsedit.GBTMParameterEnum', { parameterId, enumName: input.enumName, value: input.defaultValue, namespace: '' });
         if (kind === 'Quantity') {
-          if (!Number.isFinite(range.defaultValue)) throw fail('not-available', `Onshape gave ${String(input.parameterName)} in ${name} without its default, so cadflow cannot ask for its parts in the default configuration.`);
+          if (!Number.isFinite(range.defaultValue))
+            throw fail(
+              'not-available',
+              `Onshape gave ${String(input.parameterName)} in ${name} without its default, so cadflow cannot ask for its parts in the default configuration.`,
+            );
           const units = range.units ?? '';
-          return make('bsedit.GBTMParameterQuantity', { parameterId, units, isInteger: input.quantityType === 1, expression: `${String(range.defaultValue)} ${unitWords[units] ?? units}`.trim() });
+          return make('bsedit.GBTMParameterQuantity', {
+            parameterId,
+            units,
+            isInteger: input.quantityType === 1,
+            expression: `${String(range.defaultValue)} ${unitWords[units] ?? units}`.trim(),
+          });
         }
         if (kind === 'Boolean' || kind === 'String') return make(`bsedit.GBTMParameter${kind}`, { parameterId, value: input.defaultValue });
         // A kind of input cadflow does not know could be encoded wrong.
-        throw fail('not-available', `${String(input.parameterName)} in ${name} is a kind of input cadflow does not know (${kind}), so it cannot ask for its parts.`);
+        throw fail(
+          'not-available',
+          `${String(input.parameterName)} in ${name} is a kind of input cadflow does not know (${kind}), so it cannot ask for its parts.`,
+        );
       });
-      const encoded = () => Promise.resolve(call(encoding, 'encodeElementBTMConfiguration', args.document, elementId, values, true)).catch((error: unknown) => Promise.reject(refusal(error, what)));
+      const encoded = () =>
+        Promise.resolve(call(encoding, 'encodeElementBTMConfiguration', args.document, elementId, values, true)).catch((error: unknown) =>
+          Promise.reject(refusal(error, what)),
+        );
       const configuration = await bounded(encoded, `It read nothing of ${what}.`);
       const own = (await read(elementId, configuration)).filter((o) => o.element?.elementId === elementId);
       tabs.push({ elementId, name, type: 'partStudio', parts: partsIn(own) });
@@ -551,8 +652,10 @@ export function documentKit(world: PageWorld): void {
   // The record is of the document Onshape loaded last, so it counts only once it is the one open.
   function documentName(): string {
     const current = call(use('documentProperties'), 'getCurrentDocument') as { id?: unknown; name?: unknown } | null;
-    if (!current || current.id !== (use('documentModel') as Model).get('documentId')) throw fail('not-available', 'Onshape has not finished opening the document. Ask again in a moment.');
-    if (typeof current.name !== 'string') throw fail('not-available', "document.name is off: Onshape's record of the document holds no name. Onshape itself is fine.");
+    if (!current || current.id !== (use('documentModel') as Model).get('documentId'))
+      throw fail('not-available', 'Onshape has not finished opening the document. Ask again in a moment.');
+    if (typeof current.name !== 'string')
+      throw fail('not-available', "document.name is off: Onshape's record of the document holds no name. Onshape itself is fine.");
     return current.name;
   }
 
@@ -603,7 +706,10 @@ export function documentKit(world: PageWorld): void {
     // Left as a fresh message makes them, every point reads 0,0,0.
     message.measurementReference = null;
     message.customOriginCoordinateSystem = null;
-    const answer = ((await ask(connection, message, 'Measure again.')) ?? {}) as { error?: unknown; measurements?: (Any & { measurementType: number; value: number; startPoint?: Vector; endPoint?: Vector })[] };
+    const answer = ((await ask(connection, message, 'Measure again.')) ?? {}) as {
+      error?: unknown;
+      measurements?: (Any & { measurementType: number; value: number; startPoint?: Vector; endPoint?: Vector })[];
+    };
     if (answer.error !== 0) throw fail('rejected', `Onshape cannot measure ${asked}. It measures faces, edges and points, not whole parts.`);
     const measured = (answer.measurements ?? []).flatMap((m) => {
       const kind = measurementKinds[m.measurementType];
@@ -620,7 +726,12 @@ export function documentKit(world: PageWorld): void {
     const ids = idsOf(args.ids, 'partStudio.measure the faces, edges and points to measure');
     if (ids.length === 0) throw new RangeError('Give partStudio.measure at least one id.');
     const elementId = String(tabOf(0, 'a Part Studio').get('elementId'));
-    return measure(use('measure'), elementId, ids.map((id) => Object.assign(new (messageClass('bsedit.GBTMIndividualQuery'))(), { deterministicIds: [id] })), ids.join(', '));
+    return measure(
+      use('measure'),
+      elementId,
+      ids.map((id) => Object.assign(new (messageClass('bsedit.GBTMIndividualQuery'))(), { deterministicIds: [id] })),
+      ids.join(', '),
+    );
   }
   // The instances at the top of the Assembly, as the 3D view draws them: each one's path starts with
   // it. An Assembly that just opened is drawn a while after its tab shows.
@@ -642,10 +753,18 @@ export function documentKit(world: PageWorld): void {
         return !lists.has(steps[0]!) && kind(path) === 'Instance' && steps.slice(0, -1).every((_, i) => kind(steps.slice(0, i + 1).join('.')) === 'Folder');
       })
       .map(([path, node]) => ({ id: path.split('.').at(-1)!, name: String(node.displayName ?? '') }));
-    const ids = asked.map((given) => (names.some((item) => item.id === given) || !names.some((item) => item.name === given) ? given : oneNamed(given, names, ['instance', 'instances'], 'This Assembly')));
+    const ids = asked.map((given) =>
+      names.some((item) => item.id === given) || !names.some((item) => item.name === given)
+        ? given
+        : oneNamed(given, names, ['instance', 'instances'], 'This Assembly'),
+    );
     const known = new Set(await topInstances(elementId));
     const missing = ids.find((id) => !known.has(id));
-    if (missing) throw fail('not-found', `The Assembly shows no instance ${missing} at its top or in its folders. A suppressed instance is not shown and counts for nothing. Read the instances with assembly.tree().`);
+    if (missing)
+      throw fail(
+        'not-found',
+        `The Assembly shows no instance ${missing} at its top or in its folders. A suppressed instance is not shown and counts for nothing. Read the instances with assembly.tree().`,
+      );
     return ids;
   };
   async function measureAssembly(args: Any): Promise<unknown> {
@@ -655,18 +774,26 @@ export function documentKit(world: PageWorld): void {
     const entities = (Array.isArray(args.entities) ? (args.entities as Any[]) : []).map((e) => {
       const { instance, path, id } = (e ?? {}) as Any;
       if (named(id) && path === undefined && named(instance)) return { path: [instance as string], id: id as string };
-      if (named(id) && instance === undefined && Array.isArray(path) && path.length > 0 && path.every(named)) return { path: path as string[], id: id as string };
+      if (named(id) && instance === undefined && Array.isArray(path) && path.length > 0 && path.every(named))
+        return { path: path as string[], id: id as string };
       return null;
     });
     if (entities.length === 0 || entities.includes(null))
-      throw new RangeError('Give assembly.measure a list of at least one face, edge or point of an instance, each as { instance, id }, { path, id } or an Item the selection gives.');
+      throw new RangeError(
+        'Give assembly.measure a list of at least one face, edge or point of an instance, each as { instance, id }, { path, id } or an Item the selection gives.',
+      );
     const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
     // Taken before the wait, so the message goes to this tab even if another shows by then.
     const connection = use('measure');
     const given = entities as { path: string[]; id: string }[];
-    const tops = await knownInstances(elementId, given.map((e) => e.path[0]!));
+    const tops = await knownInstances(
+      elementId,
+      given.map((e) => e.path[0]!),
+    );
     for (const [i, e] of given.entries()) e.path = [tops[i]!, ...e.path.slice(1)];
-    const queries = given.map((e) => Object.assign(new (messageClass('assembly.GBTMIndividualQueryWithOccurrence'))(), { path: e.path, deterministicIds: [e.id] }));
+    const queries = given.map((e) =>
+      Object.assign(new (messageClass('assembly.GBTMIndividualQueryWithOccurrence'))(), { path: e.path, deterministicIds: [e.id] }),
+    );
     return measure(connection, elementId, queries, given.map((e) => `${e.id} of ${e.path.join(' > ')}`).join(', '));
   }
 
@@ -685,15 +812,18 @@ export function documentKit(world: PageWorld): void {
     const model = use('documentModel') as Model;
     const element = use('activeElement') as { get(key: string): unknown };
     const type = element.get('elementType');
-    if (type !== 0 && type !== 1) throw fail('wrong-place', 'A read of the model works only in a Part Studio or an Assembly, and the tab on screen is neither.');
+    if (type !== 0 && type !== 1)
+      throw fail('wrong-place', 'A read of the model works only in a Part Studio or an Assembly, and the tab on screen is neither.');
     const [documentId, workspaceId, elementId] = [model.get('documentId'), model.get('workspaceId'), element.get('elementId')];
-    if (typeof workspaceId !== 'string' || workspaceId === '') throw fail('wrong-place', 'A read of the model works only in a workspace, and the tab shows a version.');
+    if (typeof workspaceId !== 'string' || workspaceId === '')
+      throw fail('wrong-place', 'A read of the model works only in a workspace, and the tab shows a version.');
     const version = model.get('microversionId');
     const microversion = typeof version === 'string' ? version : (version as { theId?: unknown } | undefined)?.theId;
     if (typeof documentId !== 'string' || typeof elementId !== 'string' || typeof microversion !== 'string') throw shapeless();
     return { documentId, workspaceId, elementId, place: type === 0 ? 'partStudio' : 'assembly', microversion };
   }
-  const configurationOf = (tab: Omit<Observation, 'configuration'>): Promise<string> | string => (tab.place === 'partStudio' ? partStudioConfiguration() : assemblyConfiguration(tab.elementId));
+  const configurationOf = (tab: Omit<Observation, 'configuration'>): Promise<string> | string =>
+    tab.place === 'partStudio' ? partStudioConfiguration() : assemblyConfiguration(tab.elementId);
   // Every input's value, defaults filled in, as partStudio.configuration reads them: Onshape's own
   // record of the values may leave out one at its default, which would make one configuration two.
   async function partStudioConfiguration(): Promise<string> {
@@ -719,13 +849,18 @@ export function documentKit(world: PageWorld): void {
     } catch (error) {
       // A tab that is not a Part Studio or an Assembly in a workspace is another tab; anything else
       // that fails is cadflow's, and says so.
-      if (error instanceof Failure && error.code === 'wrong-place') throw fail('wrong-target', 'The tab on screen is no longer the Part Studio or Assembly this read was made against, so cadflow reads nothing else in its place.');
+      if (error instanceof Failure && error.code === 'wrong-place')
+        throw fail(
+          'wrong-target',
+          'The tab on screen is no longer the Part Studio or Assembly this read was made against, so cadflow reads nothing else in its place.',
+        );
       throw error;
     }
     if (now.documentId !== asked.documentId || now.workspaceId !== asked.workspaceId || now.elementId !== asked.elementId || now.place !== asked.place)
       throw fail('wrong-target', 'The tab on screen is not the one this read was made against, so cadflow reads nothing else in its place.');
     if (now.microversion !== asked.microversion) throw fail('stale', 'The model changed since this read was made against it. Read it again.');
-    if ((await configurationOf(now)) !== asked.configuration) throw fail('stale', 'Another configuration shows since this read was made against it. Read it again.');
+    if ((await configurationOf(now)) !== asked.configuration)
+      throw fail('stale', 'Another configuration shows since this read was made against it. Read it again.');
   }
   // These hold to the contract's schemas by hand: Zod in Onshape's world would leave its globals
   // on the page's window. A test checks them against the schemas.
@@ -733,23 +868,44 @@ export function documentKit(world: PageWorld): void {
   const observationOf = (value: unknown): Observation => {
     const o = value as Partial<Record<keyof Observation, unknown>> | null;
     const fields = ['documentId', 'workspaceId', 'elementId', 'place', 'configuration', 'microversion'];
-    if (typeof o !== 'object' || o === null || Array.isArray(o) || Object.keys(o).some((key) => !fields.includes(key)) || !isRefId(o.documentId) || !isRefId(o.workspaceId) || !isRefId(o.elementId) || typeof o.configuration !== 'string' || !isRefId(o.microversion) || (o.place !== 'partStudio' && o.place !== 'assembly'))
+    if (
+      typeof o !== 'object' ||
+      o === null ||
+      Array.isArray(o) ||
+      Object.keys(o).some((key) => !fields.includes(key)) ||
+      !isRefId(o.documentId) ||
+      !isRefId(o.workspaceId) ||
+      !isRefId(o.elementId) ||
+      typeof o.configuration !== 'string' ||
+      !isRefId(o.microversion) ||
+      (o.place !== 'partStudio' && o.place !== 'assembly')
+    )
       throw new RangeError('Give the observation as model.observation answers it.');
-    return { documentId: o.documentId, workspaceId: o.workspaceId, elementId: o.elementId, place: o.place, configuration: o.configuration, microversion: o.microversion };
+    return {
+      documentId: o.documentId,
+      workspaceId: o.workspaceId,
+      elementId: o.elementId,
+      place: o.place,
+      configuration: o.configuration,
+      microversion: o.microversion,
+    };
   };
 
   // A read measures at most this many edges, within this long; the rest answer `limit`, so a big
   // selection never holds the tab's connection for minutes, and never passes for complete.
   const mostEdges = 100;
   const edgesWithin = 30_000;
-  type EdgeLength = { edge: EdgeRef; length: { value: number; unit: 'mm' } } | { edge: EdgeRef; error: { code: 'not-an-edge' | 'not-found' | 'limit' | 'failed'; message: string } };
+  type EdgeLength =
+    | { edge: EdgeRef; length: { value: number; unit: 'mm' } }
+    | { edge: EdgeRef; error: { code: 'not-an-edge' | 'not-found' | 'limit' | 'failed'; message: string } };
   const refsOf = (value: unknown): EdgeRef[] => {
     if (!Array.isArray(value)) throw new RangeError('Give the edges as a list, each as { id } or, in an Assembly, { path, id }.');
     // Edges past what one read measures each still answer `limit`, so the list itself is bounded too.
     if (value.length > 10_000) throw new RangeError('Give at most 10,000 edges; one read measures the first 100.');
     return value.map((given) => {
       const { id: edgeId, path } = (typeof given === 'object' && given !== null && !Array.isArray(given) ? given : {}) as { id?: unknown; path?: unknown };
-      if (!isRefId(edgeId) || (path !== undefined && (!Array.isArray(path) || path.length === 0 || path.length > 50 || !path.every(isRefId)))) throw new RangeError('Give each edge as { id } or, in an Assembly, { path, id }, as the selection gives it.');
+      if (!isRefId(edgeId) || (path !== undefined && (!Array.isArray(path) || path.length === 0 || path.length > 50 || !path.every(isRefId))))
+        throw new RangeError('Give each edge as { id } or, in an Assembly, { path, id }, as the selection gives it.');
       return path === undefined ? { id: edgeId } : { id: edgeId, path: path as string[] };
     });
   };
@@ -766,12 +922,23 @@ export function documentKit(world: PageWorld): void {
     for (const [i, edge] of edges.entries()) {
       const left = deadline - Date.now();
       if (i >= mostEdges || left <= 0) {
-        answers.push({ edge, error: { code: 'limit', message: i >= mostEdges ? `A read measures at most ${mostEdges} edges.` : 'The read ran out of time before this edge.' } });
+        answers.push({
+          edge,
+          error: { code: 'limit', message: i >= mostEdges ? `A read measures at most ${mostEdges} edges.` : 'The read ran out of time before this edge.' },
+        });
         continue;
       }
       const assembly = observation.place === 'assembly';
       if (assembly !== (edge.path !== undefined)) {
-        answers.push({ edge, error: { code: 'not-found', message: assembly ? 'In an Assembly, name the edge with the path of its instance.' : 'A Part Studio has no instances: name the edge by its id alone.' } });
+        answers.push({
+          edge,
+          error: {
+            code: 'not-found',
+            message: assembly
+              ? 'In an Assembly, name the edge with the path of its instance.'
+              : 'A Part Studio has no instances: name the edge by its id alone.',
+          },
+        });
         continue;
       }
       const query = assembly
@@ -793,8 +960,10 @@ export function documentKit(world: PageWorld): void {
       const measured = answer.measurements ?? [];
       const found = measured.find((m) => m.measurementType === 10 && Number.isFinite(m.value));
       if (found) answers.push({ edge, length: { value: mm(found.value), unit: 'mm' } });
-      else if (answer.error == null && measured.length === 0) answers.push({ edge, error: { code: 'failed', message: `Onshape gave no answer for ${edge.id}.` } });
-      else if (answer.error !== 0 || measured.length > 0) answers.push({ edge, error: { code: 'not-an-edge', message: `${edge.id} is not an edge: Onshape measures no length of it.` } });
+      else if (answer.error == null && measured.length === 0)
+        answers.push({ edge, error: { code: 'failed', message: `Onshape gave no answer for ${edge.id}.` } });
+      else if (answer.error !== 0 || measured.length > 0)
+        answers.push({ edge, error: { code: 'not-an-edge', message: `${edge.id} is not an edge: Onshape measures no length of it.` } });
       else answers.push({ edge, error: { code: 'not-found', message: `Onshape has no edge ${edge.id}${assembly ? ` on ${edge.path!.join(' > ')}` : ''}.` } });
     }
     return { observation, edges: answers, complete: answers.every((a) => 'length' in a) };
@@ -816,8 +985,23 @@ export function documentKit(world: PageWorld): void {
   // nine values about the centroid then the least and most of each. With densities and a part with
   // no material, it has no mass and its centroid is nonsense, so the centroid is then asked for
   // again without densities, which gives the center of volume.
-  type MassAnswer = { error?: unknown; massProp: { volume: number[]; surfaceArea: number[]; centroid: number[]; inertia: number[]; mass: number[]; hasMass: boolean }; entitiesMissingMass?: string[] };
-  const nothing = { mass: 0, volume: 0, area: 0, centroid: [0, 0, 0], inertia: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], withoutMaterial: [] };
+  type MassAnswer = {
+    error?: unknown;
+    massProp: { volume: number[]; surfaceArea: number[]; centroid: number[]; inertia: number[]; mass: number[]; hasMass: boolean };
+    entitiesMissingMass?: string[];
+  };
+  const nothing = {
+    mass: 0,
+    volume: 0,
+    area: 0,
+    centroid: [0, 0, 0],
+    inertia: [
+      [0, 0, 0],
+      [0, 0, 0],
+      [0, 0, 0],
+    ],
+    withoutMaterial: [],
+  };
   // Both questions go to the tab's own connection, even if another tab shows by then.
   async function massProperties(connection: unknown, make: (useDensities: boolean) => Any): Promise<unknown> {
     const get = async (useDensities: boolean) => {
@@ -837,7 +1021,13 @@ export function documentKit(world: PageWorld): void {
       volume: round(first.massProp.volume[0]! * 1e9),
       area: round(first.massProp.surfaceArea[0]! * 1e6),
       centroid: massProp.centroid.slice(0, 3).map(mm),
-      inertia: hasMass ? [[i[0]!, i[1]!, i[2]!], [i[3]!, i[4]!, i[5]!], [i[6]!, i[7]!, i[8]!]].map((row) => row.map(inertia)) : null,
+      inertia: hasMass
+        ? [
+            [i[0]!, i[1]!, i[2]!],
+            [i[3]!, i[4]!, i[5]!],
+            [i[6]!, i[7]!, i[8]!],
+          ].map((row) => row.map(inertia))
+        : null,
       withoutMaterial,
     };
   }
@@ -851,19 +1041,29 @@ export function documentKit(world: PageWorld): void {
     if (!(await until(shown, showsWithin))) throw fail('failed', 'Onshape did not show the Part Studio in time.');
     const parts = (call(tab, 'getVisibleBodiesParts') as { id: string; name?: unknown }[]).map((p) => ({ id: p.id, name: String(p.name ?? p.id) }));
     // Each part by its id or name.
-    const asked = args.parts === undefined ? parts.map((p) => p.id) : idsOf(args.parts, 'partStudio.massProperties the parts').map((given) => oneNamed(given, parts, ['part', 'parts'], 'This Part Studio'));
+    const asked =
+      args.parts === undefined
+        ? parts.map((p) => p.id)
+        : idsOf(args.parts, 'partStudio.massProperties the parts').map((given) => oneNamed(given, parts, ['part', 'parts'], 'This Part Studio'));
     if (asked.length === 0) return nothing;
-    return massProperties(connection, (useDensities) => Object.assign(new (messageClass('ui.GBTUiMassPropCall'))(), { elementId, entityIds: asked, useDensities }));
+    return massProperties(connection, (useDensities) =>
+      Object.assign(new (messageClass('ui.GBTUiMassPropCall'))(), { elementId, entityIds: asked, useDensities }),
+    );
   }
   async function assemblyMass(args: Any): Promise<unknown> {
     const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
     // Taken before the wait, so the message goes to this tab even if another shows by then.
     const connection = use('massProperties');
-    const asked = await knownInstances(elementId, args.instances === undefined ? await topInstances(elementId) : idsOf(args.instances, 'assembly.massProperties the instances'));
+    const asked = await knownInstances(
+      elementId,
+      args.instances === undefined ? await topInstances(elementId) : idsOf(args.instances, 'assembly.massProperties the instances'),
+    );
     if (asked.length === 0) return nothing;
     // Onshape leaves suppressed instances out by itself.
     const occurrences = () => asked.map((id) => Object.assign(new (messageClass('assembly.GBTOccurrence'))(), { path: [id] }));
-    return massProperties(connection, (useDensities) => Object.assign(new (messageClass('ui.assembly.GBTUiAssemblyMassPropCall'))(), { elementId, occurrences: occurrences(), useDensities }));
+    return massProperties(connection, (useDensities) =>
+      Object.assign(new (messageClass('ui.assembly.GBTUiAssemblyMassPropCall'))(), { elementId, occurrences: occurrences(), useDensities }),
+    );
   }
 
   const functions: Record<string, ToolkitFunction> = {
@@ -882,13 +1082,25 @@ export function documentKit(world: PageWorld): void {
         return edgeLengths(edges, args.observation === undefined ? await observe() : observationOf(args.observation));
       },
     },
-    'selection.edgeLengths': { places: ['partStudio', 'assembly'], needs: ['documentModel', 'activeElement', 'configurations', 'measure', 'selected'], run: selectedEdgeLengths },
+    'selection.edgeLengths': {
+      places: ['partStudio', 'assembly'],
+      needs: ['documentModel', 'activeElement', 'configurations', 'measure', 'selected'],
+      run: selectedEdgeLengths,
+    },
     'partStudio.massProperties': { needs: ['documentModel', 'massProperties'], run: partStudioMass },
     'assembly.massProperties': { needs: ['documentModel', 'massProperties'], run: assemblyMass },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
-    'document.workspaces': { needs: ['documentModel', 'workspaceList'], run: async () => (await workspacesOf((use('documentModel') as Model).get('documentId'), 'document.workspaces')).map(({ id, name }) => ({ id, name })) },
+    'document.workspaces': {
+      needs: ['documentModel', 'workspaceList'],
+      run: async () => (await workspacesOf((use('documentModel') as Model).get('documentId'), 'document.workspaces')).map(({ id, name }) => ({ id, name })),
+    },
     'document.switchWorkspace': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'navigation'], run: switchWorkspace },
-    'document.branch': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'documentServices', 'branching', 'navigation'], run: makeBranch },
+    'document.branch': {
+      bound: 'from',
+      inTurn: true,
+      needs: ['documentModel', 'workspaceList', 'documentServices', 'branching', 'navigation'],
+      run: makeBranch,
+    },
     'document.deletable': {
       own: true,
       // What the delete needs, so a delete that would be off is refused before anyone is asked.
@@ -899,11 +1111,17 @@ export function documentKit(world: PageWorld): void {
       },
     },
     'document.deleteWorkspace': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'workspaceList', 'branching'], run: deleteWorkspace },
-    'assembly.billOfMaterials': { needs: ['documentModel', 'billOfMaterials'], run: async () => {
+    'assembly.billOfMaterials': {
+      needs: ['documentModel', 'billOfMaterials'],
+      run: async () => {
         const open = tabNames();
         return (await table(assemblyId())).table.tableRows.map((row) => rowOf(row, open));
-      } },
-    'variableStudio.variables': { needs: ['documentModel', 'variableTable'], run: async () => (await pushed(variableTable, studioId().elementId)).table.tableRows.map(variableOf) },
+      },
+    },
+    'variableStudio.variables': {
+      needs: ['documentModel', 'variableTable'],
+      run: async () => (await pushed(variableTable, studioId().elementId)).table.tableRows.map(variableOf),
+    },
     'document.addVariableStudio': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'newTab'], run: addVariableStudio },
   };
 

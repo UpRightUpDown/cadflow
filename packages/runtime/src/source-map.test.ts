@@ -46,10 +46,27 @@ afterEach(() => {
 async function built(options: { sourcemap: boolean | 'inline'; out?: string } = { sourcemap: true }) {
   const folder = mkdtempSync(join(tmpdir(), 'cadflow-dev-'));
   mkdirSync(join(folder, 'src'));
-  writeFileSync(join(folder, 'src', 'helper.ts'), ['export function count(parts: number): number {', '  const doubled: number = parts * 2;', '  throw new Error(`Cannot count ${doubled} parts.`);', '}', ''].join('\n'));
-  writeFileSync(join(folder, 'src', 'page.ts'), ['import { count } from "./helper.ts";', '', 'declare const cadflow: unknown;', 'export const unused = typeof cadflow;', 'count(2);', ''].join('\n'));
+  writeFileSync(
+    join(folder, 'src', 'helper.ts'),
+    [
+      'export function count(parts: number): number {',
+      '  const doubled: number = parts * 2;',
+      '  throw new Error(`Cannot count ${doubled} parts.`);',
+      '}',
+      '',
+    ].join('\n'),
+  );
+  writeFileSync(
+    join(folder, 'src', 'page.ts'),
+    ['import { count } from "./helper.ts";', '', 'declare const cadflow: unknown;', 'export const unused = typeof cadflow;', 'count(2);', ''].join('\n'),
+  );
   const out = options.out ?? 'dist/page.js';
-  await build({ cwd: folder, input: join(folder, 'src', 'page.ts'), output: { file: join(folder, out), format: 'iife', sourcemap: options.sourcemap }, logLevel: 'silent' });
+  await build({
+    cwd: folder,
+    input: join(folder, 'src', 'page.ts'),
+    output: { file: join(folder, out), format: 'iife', sourcemap: options.sourcemap },
+    logLevel: 'silent',
+  });
   return { folder, page: out, code: readFileSync(join(folder, out), 'utf8') };
 }
 
@@ -148,7 +165,10 @@ describe('SourceMaps', () => {
     expect(maps.places(folder, page, code, frames)[0]?.file).toBe('src/helper.ts');
     // A build that rewrites only the map, here naming the helper by another path. Swapped in by a
     // rename, since a rewrite in place of the same size can keep its times on Windows' clock.
-    writeFileSync(join(folder, 'dist', 'page.js.map.new'), map.replace('"src/helper.ts"', '"lib/helper.ts"').replace('"../src/helper.ts"', '"../lib/helper.ts"'));
+    writeFileSync(
+      join(folder, 'dist', 'page.js.map.new'),
+      map.replace('"src/helper.ts"', '"lib/helper.ts"').replace('"../src/helper.ts"', '"../lib/helper.ts"'),
+    );
     renameSync(join(folder, 'dist', 'page.js.map.new'), join(folder, 'dist', 'page.js.map'));
     expect(maps.places(folder, page, code, frames)[0]?.file).toBe('lib/helper.ts');
     // Gone, then back.

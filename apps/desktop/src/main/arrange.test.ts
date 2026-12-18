@@ -6,7 +6,13 @@ import { arrange as arranged, fit, focusedTab, insert, move, order, show, startL
 const pane = (id: number, tabs: number[], active = tabs[0]!): Pane => ({ kind: 'pane', id, tabs, active });
 const x = (id: number, first: LayoutNode, second: LayoutNode, ratio = 0.5): LayoutNode => ({ kind: 'split', id, axis: 'x', ratio, first, second });
 const y = (id: number, first: LayoutNode, second: LayoutNode, ratio = 0.5): LayoutNode => ({ kind: 'split', id, axis: 'y', ratio, first, second });
-const space = (id: number, root: LayoutNode | null, focus: number | null = root ? firstPane(root) : null, zoom: number | null = null) => ({ id, name: `Space ${id}`, root, focus, zoom });
+const space = (id: number, root: LayoutNode | null, focus: number | null = root ? firstPane(root) : null, zoom: number | null = null) => ({
+  id,
+  name: `Space ${id}`,
+  root,
+  focus,
+  zoom,
+});
 const firstPane = (node: LayoutNode): number => (node.kind === 'pane' ? node.id : firstPane(node.first));
 const spaces = (...list: ReturnType<typeof space>[]): Layout => ({ spaces: list, current: list[0]!.id, sidebar: true });
 
@@ -22,7 +28,11 @@ const arrange = (layout: Layout, action: LayoutAction) => holds(arranged(layout,
 function draw(layout: Layout, from: number | null = null): string {
   const now = currentSpace(layout);
   const of = (node: LayoutNode | null | undefined): string =>
-    !node ? '' : node.kind === 'pane' ? `${node.id === now.focus ? '>' : ''}[${node.tabs.map((tab) => `${tab}${tab === node.active ? '*' : ''}`).join(' ')}]` : `${node.axis}(${of(node.first)} ${of(node.second)})`;
+    !node
+      ? ''
+      : node.kind === 'pane'
+        ? `${node.id === now.focus ? '>' : ''}[${node.tabs.map((tab) => `${tab}${tab === node.active ? '*' : ''}`).join(' ')}]`
+        : `${node.axis}(${of(node.first)} ${of(node.second)})`;
   return of(from === null ? now.root : findNode(now.root, from));
 }
 
@@ -39,7 +49,8 @@ function holds(layout: Layout): Layout {
   };
   for (const each of layout.spaces) {
     walk(each.root);
-    if (each.root ? findNode(each.root, each.focus)?.kind !== 'pane' : each.focus !== null || each.zoom !== null) wrong.push(`space ${each.id} focuses no pane of its own`);
+    if (each.root ? findNode(each.root, each.focus)?.kind !== 'pane' : each.focus !== null || each.zoom !== null)
+      wrong.push(`space ${each.id} focuses no pane of its own`);
     if (each.zoom !== null && !findNode(findNode(each.root, each.zoom) ?? null, each.focus)) wrong.push(`space ${each.id} zooms away from its focus`);
     if (each.zoom !== null && each.zoom === each.root?.id) wrong.push(`space ${each.id} zooms on the whole of it`);
   }
@@ -59,7 +70,7 @@ describe('closing a tab', () => {
     expect(draw(holds(take(take(start, 3), 2)))).toBe('>[1*]');
   });
 
-  it("closes a pane with its last tab: its split gives way to the other side, whose nearest pane takes the focus", () => {
+  it('closes a pane with its last tab: its split gives way to the other side, whose nearest pane takes the focus', () => {
     const start = spaces(space(1, x(20, pane(10, [1]), y(21, pane(11, [2]), pane(12, [3]))), 10));
     const after = holds(take(start, 1));
     expect(draw(after)).toBe('y(>[2*] [3*])');
@@ -267,7 +278,12 @@ describe('spaces', () => {
 
   it('refuses a space that is not there', () => {
     const start = spaces(space(1, pane(10, [1])));
-    for (const action of [{ type: 'select', space: 9 }, { type: 'rename', space: 9, name: 'Robot' }, { type: 'remove', space: 9 }, { type: 'send', space: 9 }] as const) {
+    for (const action of [
+      { type: 'select', space: 9 },
+      { type: 'rename', space: 9, name: 'Robot' },
+      { type: 'remove', space: 9 },
+      { type: 'send', space: 9 },
+    ] as const) {
       expect(() => arrange(start, action)).toThrow(expect.objectContaining({ code: 'space-not-found' }));
     }
   });
@@ -349,17 +365,45 @@ describe('a long run of random edits', () => {
   it('keeps every layout whole, and the pages tiling the window at any size', () => {
     let seed = 41071;
     const rand = (n: number) => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) >>> 4) % n;
-    const pick = <T,>(list: readonly T[]): T => list[rand(list.length)]!;
+    const pick = <T>(list: readonly T[]): T => list[rand(list.length)]!;
     const nodes = (node: LayoutNode | null): LayoutNode[] => (!node ? [] : node.kind === 'pane' ? [node] : [node, ...nodes(node.first), ...nodes(node.second)]);
-    const types = ['create', 'remove', 'nextSpace', 'nextPane', 'previousPane', 'send', 'sidebar', 'dock', 'dock', 'splitRight', 'splitDown', 'merge', 'zoom', 'out', 'reset', 'balance'] as const;
+    const types = [
+      'create',
+      'remove',
+      'nextSpace',
+      'nextPane',
+      'previousPane',
+      'send',
+      'sidebar',
+      'dock',
+      'dock',
+      'splitRight',
+      'splitDown',
+      'merge',
+      'zoom',
+      'out',
+      'reset',
+      'balance',
+    ] as const;
     let state = startLayout([1, 2]);
     const ids = counter(state);
     const live = new Set([1, 2]);
     let next = 3;
     for (let i = 0; i < 4000; i++) {
-      const kind = live.size < 2 ? 'insert' : live.size > 40 ? 'take' : pick(['insert', 'insert', 'take', 'take', 'show', 'step', 'move', 'arrange', 'arrange', 'arrange'] as const);
+      const kind =
+        live.size < 2
+          ? 'insert'
+          : live.size > 40
+            ? 'take'
+            : pick(['insert', 'insert', 'take', 'take', 'show', 'step', 'move', 'arrange', 'arrange', 'arrange'] as const);
       const tab = pick([...live]);
-      const action = { type: pick(types), space: pick(state.spaces).id, tab, target: pick(state.spaces.flatMap((each) => nodes(each.root)))?.id ?? 0, edge: pick(['left', 'right', 'top', 'bottom', 'center'] as const) };
+      const action = {
+        type: pick(types),
+        space: pick(state.spaces).id,
+        tab,
+        target: pick(state.spaces.flatMap((each) => nodes(each.root)))?.id ?? 0,
+        edge: pick(['left', 'right', 'top', 'bottom', 'center'] as const),
+      };
       const before = JSON.stringify(state);
       try {
         if (kind === 'insert') {
@@ -373,7 +417,8 @@ describe('a long run of random edits', () => {
         else if (kind === 'move') state = move(state, tab, rand(live.size), ids);
         else state = arranged(state, action as LayoutAction, ids);
       } catch (error) {
-        if ((error as { code?: string }).code !== 'not-available') throw new Error(`step ${i}, ${kind} ${JSON.stringify(action)} on ${before}: ${String(error)}`, { cause: error });
+        if ((error as { code?: string }).code !== 'not-available')
+          throw new Error(`step ${i}, ${kind} ${JSON.stringify(action)} on ${before}: ${String(error)}`, { cause: error });
       }
       holds(state);
       expect(new Set(order(state))).toEqual(live);
@@ -383,7 +428,8 @@ describe('a long run of random edits', () => {
       // The focused tab is on screen, or there is none and nothing is.
       expect(panes.find((each) => each.tab === focusedTab(state))?.tab ?? null).toBe(focusedTab(state));
       const parts = [...panes, ...seams].map((each) => each.bounds);
-      for (const box of parts) expect(box.x >= left && box.y >= 40 && box.x + box.width <= width && box.y + box.height <= height && box.width > 0 && box.height > 0).toBe(true);
+      for (const box of parts)
+        expect(box.x >= left && box.y >= 40 && box.x + box.width <= width && box.y + box.height <= height && box.width > 0 && box.height > 0).toBe(true);
       expect(parts.reduce((sum, box) => sum + box.width * box.height, 0)).toBe(panes.length > 0 ? (width - left) * (height - 40) : 0);
     }
     // Thousands of checked edits take seconds on a busy machine.

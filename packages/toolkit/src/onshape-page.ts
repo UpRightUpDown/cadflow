@@ -2,7 +2,20 @@
 // watched. apps/docs/src/content/docs/contribute/internals/onshape/index.mdoc says what it relies on and why. It runs in the page's own
 // world, as onshape-base.ts says.
 
-import { call, fail, get, has, inDocument, Missing, oneNamed, shapeless, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
+import {
+  call,
+  fail,
+  get,
+  has,
+  inDocument,
+  Missing,
+  oneNamed,
+  shapeless,
+  type PageWorld,
+  type Piece,
+  type Place,
+  type ToolkitFunction,
+} from './onshape-base.ts';
 import type { Dialogs } from './onshape-dialogs.ts';
 
 /** What can be watched in Onshape's page: the selection, what is under the pointer, the model's version, and a feature's dialog opening. */
@@ -47,7 +60,10 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         // Readiness waits on this flag, so it is checked here, where its loss is told.
         if (typeof element.featuresInitialized !== 'boolean') throw new Missing('Found, but not in the shape cadflow expects.');
         const fits = (node: unknown) =>
-          has(node, 'get') && typeof get(node, 'featureId') === 'string' && typeof get(node, 'name') === 'string' && typeof get(node, 'hasRegenError') === 'number';
+          has(node, 'get') &&
+          typeof get(node, 'featureId') === 'string' &&
+          typeof get(node, 'name') === 'string' &&
+          typeof get(node, 'hasRegenError') === 'number';
         if (!Array.isArray(nodes)) throw new Missing('Not found.');
         if (!nodes.every(fits)) throw new Missing('Found, but not in the shape cadflow expects.');
         return nodes;
@@ -59,7 +75,9 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       find: () => {
         const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as Any | undefined;
         const controller = typeof found?.getOpenDocumentController === 'function' ? (found.getOpenDocumentController as () => unknown)() : undefined;
-        const list = has(controller, 'getActivePartListController') ? (controller as { getActivePartListController: () => { partListModel?: unknown } | null }).getActivePartListController()?.partListModel : undefined;
+        const list = has(controller, 'getActivePartListController')
+          ? (controller as { getActivePartListController: () => { partListModel?: unknown } | null }).getActivePartListController()?.partListModel
+          : undefined;
         if (list == null) throw new Missing('Not found.');
         if (!has(list, 'getPartsArray')) throw new Missing('Found, but not in the shape cadflow expects.');
         return list;
@@ -139,7 +157,9 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       find: () => {
         const viewer = use('viewer');
         const managers = has(viewer, 'getModelViewManagers') ? (viewer as { getModelViewManagers: () => unknown }).getModelViewManagers() : null;
-        const manager = has(managers, 'getManager') ? (managers as { getManager: () => { assemblies?: Record<string, { occurrences?: unknown }> } | null }).getManager() : null;
+        const manager = has(managers, 'getManager')
+          ? (managers as { getManager: () => { assemblies?: Record<string, { occurrences?: unknown }> } | null }).getManager()
+          : null;
         if (manager?.assemblies == null) throw new Missing('Not found.');
         const found = manager.assemblies[String(get(use('activeElement'), 'elementId'))]?.occurrences;
         if (typeof found !== 'object' || found === null) throw new Missing('Found, but not in the shape cadflow expects.');
@@ -152,7 +172,9 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       places: ['partStudio'],
       find: () => {
         const viewer = use('viewer');
-        const managers = has(viewer, 'getModelViewManagers', 'hasPendingBodiesToLoad') ? (viewer as { getModelViewManagers: () => unknown }).getModelViewManagers() : null;
+        const managers = has(viewer, 'getModelViewManagers', 'hasPendingBodiesToLoad')
+          ? (viewer as { getModelViewManagers: () => unknown }).getModelViewManagers()
+          : null;
         const manager = has(managers, 'getManager') ? (managers as { getManager: () => unknown }).getManager() : null;
         if (manager == null || typeof manager !== 'object') throw new Missing('Not found.');
         if (!('displayedPartStudio' in manager)) throw new Missing('Found, but not in the shape cadflow expects.');
@@ -165,10 +187,17 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       places: ['assembly'],
       find: () => {
         const viewer = use('viewer');
-        const managers = has(viewer, 'getModelViewManagers', 'hasPendingBodiesToLoad') ? (viewer as { getModelViewManagers: () => unknown }).getModelViewManagers() : null;
+        const managers = has(viewer, 'getModelViewManagers', 'hasPendingBodiesToLoad')
+          ? (viewer as { getModelViewManagers: () => unknown }).getModelViewManagers()
+          : null;
         const manager = has(managers, 'getManager') ? (managers as { getManager: () => unknown }).getManager() : null;
         if (manager == null || typeof manager !== 'object') throw new Missing('Not found.');
-        if (!has(manager, 'getPartStudioDataFromOccurrence') || typeof (manager as { assemblies?: unknown }).assemblies !== 'object' || (manager as { assemblies?: unknown }).assemblies === null) throw new Missing('Found, but not in the shape cadflow expects.');
+        if (
+          !has(manager, 'getPartStudioDataFromOccurrence') ||
+          typeof (manager as { assemblies?: unknown }).assemblies !== 'object' ||
+          (manager as { assemblies?: unknown }).assemblies === null
+        )
+          throw new Missing('Found, but not in the shape cadflow expects.');
         return { viewer, manager };
       },
     },
@@ -219,7 +248,8 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
     const found = typeof manager?.[getter] === 'function' ? (manager[getter] as () => unknown)() : undefined;
     if (found == null) throw new Missing('Not found.');
     const shaped = found as { models?: unknown; eventObservable?: { subscribe?: unknown } };
-    if (!Array.isArray(shaped.models) || typeof shaped.eventObservable?.subscribe !== 'function') throw new Missing('Found, but not in the shape cadflow expects.');
+    if (!Array.isArray(shaped.models) || typeof shaped.eventObservable?.subscribe !== 'function')
+      throw new Missing('Found, but not in the shape cadflow expects.');
     return found as ReturnType<typeof list>;
   }
   // An entry's id, as Onshape keeps it. An instance's is its path from the top of the Assembly.
@@ -236,7 +266,8 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
   const tabsOf = (document: unknown) => {
     if (!has(document, 'getElements')) throw new Missing('Found the document, but not its tabs.');
     const tabs = (document as { getElements(): unknown[] }).getElements();
-    if (!tabs.every((tab) => typeof get(tab, 'elementId') === 'string' && typeof get(tab, 'name') === 'string')) throw new Missing("Found the document's tabs, but not in the shape cadflow expects.");
+    if (!tabs.every((tab) => typeof get(tab, 'elementId') === 'string' && typeof get(tab, 'name') === 'string'))
+      throw new Missing("Found the document's tabs, but not in the shape cadflow expects.");
     return tabs
       .toSorted((a, b) => Number(get(a, 'index') ?? 0) - Number(get(b, 'index') ?? 0))
       .map((tab) => ({
@@ -300,7 +331,8 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
   const queried = (queries: Msg[]) => {
     const named = queries.map((q) => {
       const ids = ((q.deterministicIds ?? []) as string[]).map((id) => ({ id }));
-      if (classOf(q) === 'IndividualSketchRegionQuery') return ids.length > 0 ? ids : typeof q.featureId === 'string' && q.featureId !== '' ? [{ sketchRegions: q.featureId }] : undefined;
+      if (classOf(q) === 'IndividualSketchRegionQuery')
+        return ids.length > 0 ? ids : typeof q.featureId === 'string' && q.featureId !== '' ? [{ sketchRegions: q.featureId }] : undefined;
       return classOf(q) === 'IndividualQuery' && ids.length > 0 ? ids : undefined;
     });
     return named.every((n) => n !== undefined) ? named.flat() : undefined;
@@ -326,20 +358,53 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       // lose the rest when set back: the array reads only when every item reads whole.
       case 'ParameterArray': {
         const items = ((p.items ?? []) as Msg[]).map((item) => (item.parameters ?? []) as Msg[]);
-        return items.every((item) => item.every((inner) => classOf(inner) !== 'ParameterArray' && valueOf(inner) !== undefined)) ? items.map((item) => valuesOf(item)) : undefined;
+        return items.every((item) => item.every((inner) => classOf(inner) !== 'ParameterArray' && valueOf(inner) !== undefined))
+          ? items.map((item) => valuesOf(item))
+          : undefined;
       }
       default:
         return undefined;
     }
   };
   const valuesOf = (parameters: Msg[]) =>
-    Object.fromEntries(
-      parameters
-        .map((p) => [String(p.parameterId), valueOf(p)] as const)
-        .filter(([, v]) => v !== undefined),
-    );
+    Object.fromEntries(parameters.map((p) => [String(p.parameterId), valueOf(p)] as const).filter(([, v]) => v !== undefined));
   // Onshape's kinds of sketch constraint, by the number its messages carry.
-  const constraintNames = ['none', 'coincident', 'parallel', 'vertical', 'horizontal', 'perpendicular', 'concentric', 'mirror', 'midpoint', 'tangent', 'equal', 'length', 'distance', 'angle', 'radius', 'normal', 'fix', 'projected', 'offset', 'circularPattern', 'pierce', 'linearPattern', 'majorDiameter', 'minorDiameter', 'quadrant', 'diameter', 'silhouetted', 'centerlineDimension', 'intersected', 'rho', 'equalCurvature', 'bezierDegree', 'freeze', 'equalCurvatureG3'];
+  const constraintNames = [
+    'none',
+    'coincident',
+    'parallel',
+    'vertical',
+    'horizontal',
+    'perpendicular',
+    'concentric',
+    'mirror',
+    'midpoint',
+    'tangent',
+    'equal',
+    'length',
+    'distance',
+    'angle',
+    'radius',
+    'normal',
+    'fix',
+    'projected',
+    'offset',
+    'circularPattern',
+    'pierce',
+    'linearPattern',
+    'majorDiameter',
+    'minorDiameter',
+    'quadrant',
+    'diameter',
+    'silhouetted',
+    'centerlineDimension',
+    'intersected',
+    'rho',
+    'equalCurvature',
+    'bezierDegree',
+    'freeze',
+    'equalCurvatureG3',
+  ];
 
   // Geometry, from what the 3D view keeps of each part it drew: nothing is asked of Onshape's server.
   // Onshape keeps meters in the part's own frame; the api speaks millimeters in the tab's frame.
@@ -347,7 +412,11 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
   type Mesh = { points?: ArrayLike<number>; indices?: ArrayLike<number>; primitiveType?: number };
   type Meta = { bodyId?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: Mesh };
   type Body = { isTessellationLoaded?: unknown; constituentBodyIds_?: unknown };
-  type Studio = { id?: unknown; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } }; bodyComponent?: { idToMetaData?: Record<string, Meta | undefined>; bodyMetaData?: Record<string, Body | undefined> } };
+  type Studio = {
+    id?: unknown;
+    microversionIdAndConfiguration?: { microversion?: { theId?: unknown } };
+    bodyComponent?: { idToMetaData?: Record<string, Meta | undefined>; bodyMetaData?: Record<string, Body | undefined> };
+  };
   type Occurrence = { partIds?: unknown; occurrenceData?: { occurrence?: unknown; transform?: Record<string, number> } };
   // Where a part's own frame sits in the tab's: an instance's transform, row by row, or none.
   // `mirrored` when the frame turns a part inside out, so that a loop's way round reverses.
@@ -388,7 +457,10 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
     if (typeof geometry.surfaceType === 'number') {
       const surface = (['plane', 'cylinder', 'cone', 'sphere', 'torus'] as const)[geometry.surfaceType] ?? 'other';
       if (surface === 'other') return { kind: 'face', id, surface };
-      const values = Array.isArray(geometry.surfaceParameters) || ArrayBuffer.isView(geometry.surfaceParameters) ? Array.from(geometry.surfaceParameters as ArrayLike<number>, Number) : [];
+      const values =
+        Array.isArray(geometry.surfaceParameters) || ArrayBuffer.isView(geometry.surfaceParameters)
+          ? Array.from(geometry.surfaceParameters as ArrayLike<number>, Number)
+          : [];
       const origin = frame.at(values.slice(0, 3));
       const direction = frame.turn(values.slice(3, 6));
       const radius = values[9]!;
@@ -399,7 +471,14 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       // plane its normal turns over, and on a cylinder the material is outside it, a hole.
       const flipped = geometry.flipComputedNormals === true;
       if (surface === 'plane') return { kind: 'face', id, surface, ...at, ...(facing ? { normal: unitOf(direction.map((n) => (flipped ? -n : n))) } : {}) };
-      const shape = { kind: 'face', id, surface, ...at, ...(facing ? { axis: unitOf(direction) } : {}), ...(Number.isFinite(radius) && radius > 0 ? { radius: roundTo(radius * 1000, 1e4) } : {}) };
+      const shape = {
+        kind: 'face',
+        id,
+        surface,
+        ...at,
+        ...(facing ? { axis: unitOf(direction) } : {}),
+        ...(Number.isFinite(radius) && radius > 0 ? { radius: roundTo(radius * 1000, 1e4) } : {}),
+      };
       if (surface !== 'cylinder') return shape;
       if (!finite(origin) || !facing) return { ...shape, hole: flipped };
       // Where the face starts and stops along its axis, from the points it is drawn with.
@@ -431,24 +510,39 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       const normal = cross(ab, ac);
       const across = dot(normal, normal);
       if (across === 0) return { kind: 'edge', id, curve };
-      const center = stepAlong(start, 1, cross(normal, ab).map((n, i) => (n * dot(ac, ac) + cross(ac, normal)[i]! * dot(ab, ab)) / (2 * across)));
+      const center = stepAlong(
+        start,
+        1,
+        cross(normal, ab).map((n, i) => (n * dot(ac, ac) + cross(ac, normal)[i]! * dot(ab, ab)) / (2 * across)),
+      );
       // Onshape keeps no direction for the circle: its axis points along the positive side of its largest part.
       const axis = unitOf(normal);
       const biggest = axis.reduce((best, n, i) => (Math.abs(n) > Math.abs(axis[best]!) ? i : best), 0);
-      return { kind: 'edge', id, curve, center: inMm(center), axis: axis[biggest]! < 0 ? axis.map((n) => -n + 0) : axis, radius: roundTo(Math.hypot(...sub(start, center)) * 1000, 1e4) };
+      return {
+        kind: 'edge',
+        id,
+        curve,
+        center: inMm(center),
+        axis: axis[biggest]! < 0 ? axis.map((n) => -n + 0) : axis,
+        radius: roundTo(Math.hypot(...sub(start, center)) * 1000, 1e4),
+      };
     }
     const point = pointsOf(meta)[0];
     return point ? { kind: 'vertex', id, point: inMm(frame.at(point)) } : null;
   };
   type Shown = { microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } };
   type StudioGeometry = { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: { displayedPartStudio?: Studio | null } };
-  type AssemblyGeometry = { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: Drawn['manager'] & { assemblies: Record<string, (Shown & { occurrences?: Drawn['occurrences'] }) | undefined> } };
+  type AssemblyGeometry = {
+    viewer: { hasPendingBodiesToLoad: () => boolean };
+    manager: Drawn['manager'] & { assemblies: Record<string, (Shown & { occurrences?: Drawn['occurrences'] }) | undefined> };
+  };
   // Whether the 3D view shows the tab `elementId` as it is now: at the model's version, with nothing
   // left to load. `now`: whether it shows that tab at all. The view draws another tab, or a change,
   // a moment after the feature list or tree shows it.
   function viewShows(elementId: unknown, now: boolean): boolean {
     const version = (get(use('activeElement'), 'microversionId') as { theId?: unknown } | undefined)?.theId;
-    const at = (shown: Shown, viewer: { hasPendingBodiesToLoad: () => boolean }) => now || (shown.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad());
+    const at = (shown: Shown, viewer: { hasPendingBodiesToLoad: () => boolean }) =>
+      now || (shown.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad());
     if (place() === 'assembly') {
       const { viewer, manager } = use('assemblyGeometry') as AssemblyGeometry;
       const shown = manager.assemblies[String(elementId)];
@@ -458,7 +552,11 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
     const studio = manager.displayedPartStudio;
     if (studio == null || studio.id !== elementId) return false;
     // The tab's own Part Studio in another shape is Onshape's page changing, not the view catching up.
-    if (typeof studio.bodyComponent?.idToMetaData !== 'object' || studio.bodyComponent.idToMetaData === null || typeof studio.microversionIdAndConfiguration?.microversion?.theId !== 'string') {
+    if (
+      typeof studio.bodyComponent?.idToMetaData !== 'object' ||
+      studio.bodyComponent.idToMetaData === null ||
+      typeof studio.microversionIdAndConfiguration?.microversion?.theId !== 'string'
+    ) {
       throw new Missing("Found the 3D view's geometry, but not in the shape cadflow expects.");
     }
     return at(studio, viewer);
@@ -478,7 +576,13 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
   // The view's events as it draws anew, the model's as it changes, and the document's as another tab
   // comes on screen are each a moment to look again, then once more after Onshape's own handling of
   // the event, in case it sets what it tells of after telling.
-  const drawEvents = ['BODIES_LOADED', 'NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED', 'DISPLAYED_PART_STUDIO', 'ELEMENT_VIEW_INITIALIZED', 'ASSEMBLY_DATA_PROCESSED'];
+  const drawEvents = [
+    'BODIES_LOADED',
+    'NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED',
+    'DISPLAYED_PART_STUDIO',
+    'ELEMENT_VIEW_INITIALIZED',
+    'ASSEMBLY_DATA_PROCESSED',
+  ];
   // With a feature's dialog open the view shows its preview, which never is the model as it is, so
   // then the view showing the tab is enough.
   const drawn: WaitDrawn = (what, owner = '') => {
@@ -578,14 +682,19 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         return !lists.has(steps[0]!) && kind(path) === 'Instance' && steps.slice(0, -1).every((_, i) => kind(steps.slice(0, i + 1).join('.')) === 'Folder');
       })
       .map(([path, node]) => ({ id: path.split('.').at(-1)!, name: String(node.displayName ?? '') }));
-    return instances.some((item) => item.id === given) || !instances.some((item) => item.name === given) ? given : oneNamed(given, instances, ['instance', 'instances'], 'This Assembly');
+    return instances.some((item) => item.id === given) || !instances.some((item) => item.name === given)
+      ? given
+      : oneNamed(given, instances, ['instance', 'instances'], 'This Assembly');
   };
   // An instance at the top by its id or name, or any instance by its path from the top, as a picked Item has it.
   const pathOf = (given: unknown): string[] => {
     const { instance, path } = (given ?? {}) as { instance?: unknown; path?: unknown };
     if (path === undefined && typeof instance === 'string' && instance !== '') return [instanceId(instance)];
-    if (instance === undefined && Array.isArray(path) && path.length > 0 && path.every((step) => typeof step === 'string' && step !== '')) return path as string[];
-    throw new RangeError('Name each instance by its id at the top of the Assembly, as { instance }, or by its path from the top, as { path }, as assembly.tree and the selection give them, but not both.');
+    if (instance === undefined && Array.isArray(path) && path.length > 0 && path.every((step) => typeof step === 'string' && step !== ''))
+      return path as string[];
+    throw new RangeError(
+      'Name each instance by its id at the top of the Assembly, as { instance }, or by its path from the top, as { path }, as assembly.tree and the selection give them, but not both.',
+    );
   };
   // The bodies that make parts: each part's own, and a composite part's with it.
   const madeOf = (parts: string[], bodies: Body[]) =>
@@ -668,14 +777,20 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         const points = loop.edges.flatMap(drawn);
         return Math.hypot(...[0, 1, 2].map((i) => Math.max(...points.map((p) => p[i]!)) - Math.min(...points.map((p) => p[i]!))));
       };
-      const sized = loops.map((loop) => ({ loop, size: size(loop) })).sort((a, b) => b.size - a.size).map(({ loop }) => loop);
+      const sized = loops
+        .map((loop) => ({ loop, size: size(loop) }))
+        .sort((a, b) => b.size - a.size)
+        .map(({ loop }) => loop);
       if (!normal) return sized;
       // On a flat face, the outline runs counterclockwise seen from the side the face faces, and the
       // loops inside it clockwise. A loop is a polygon of its vertices and its edges' middles.
       return sized.map((loop, i) => {
         if (loop.edges.length < 2 || loop.vertices.length !== loop.edges.length) return loop;
         const polygon = loop.edges.flatMap((edge, n) => [drawn(loop.vertices[n]!)[0]!, centerOf(drawn(edge))]);
-        const turn = polygon.reduce((sum, p, n) => stepAlong(sum, 1, cross(sub(p, polygon[0]!), sub(polygon[(n + 1) % polygon.length]!, polygon[0]!))), [0, 0, 0]);
+        const turn = polygon.reduce(
+          (sum, p, n) => stepAlong(sum, 1, cross(sub(p, polygon[0]!), sub(polygon[(n + 1) % polygon.length]!, polygon[0]!))),
+          [0, 0, 0],
+        );
         const counterclockwise = dot(turn, normal) > 0 !== frame.mirrored;
         if (counterclockwise === (i === 0)) return loop;
         return { edges: [...loop.edges].reverse(), vertices: [loop.vertices[0]!, ...loop.vertices.slice(1).reverse()] };
@@ -683,7 +798,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
     };
     const normalOf = (face: string) => {
       const geometry = meta[face]!.geometries![0]!;
-      if (geometry.surfaceType !== 0 || !Array.isArray(geometry.surfaceParameters) && !ArrayBuffer.isView(geometry.surfaceParameters)) return null;
+      if (geometry.surfaceType !== 0 || (!Array.isArray(geometry.surfaceParameters) && !ArrayBuffer.isView(geometry.surfaceParameters))) return null;
       const normal = Array.from(geometry.surfaceParameters as ArrayLike<number>, Number).slice(3, 6);
       return finite(normal) ? normal.map((n) => (geometry.flipComputedNormals === true ? -n : n)) : null;
     };
@@ -695,14 +810,18 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
     };
   };
   const notDrawn = (where: string[]) =>
-    fail('failed', `Onshape has not drawn ${where.join(', ')} yet, so cadflow cannot read ${where.length === 1 ? 'its' : 'their'} geometry. Try again once the 3D view has loaded ${where.length === 1 ? 'it' : 'them'}.`);
+    fail(
+      'failed',
+      `Onshape has not drawn ${where.join(', ')} yet, so cadflow cannot read ${where.length === 1 ? 'its' : 'their'} geometry. Try again once the 3D view has loaded ${where.length === 1 ? 'it' : 'them'}.`,
+    );
   // `now`: as the view draws it now (see drawnStudio).
   const studioGeometry = (now: boolean) => ({
     places: ['partStudio'] as Place[],
     needs: ['activeElement', 'viewer', 'partGeometry'],
     run: (args: Record<string, unknown>) => {
       const ids = args.ids;
-      if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new RangeError('ids must be a list of ids, such as selection.changed gives.');
+      if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string'))
+        throw new RangeError('ids must be a list of ids, such as selection.changed gives.');
       const none = frameOf(undefined);
       return drawnStudio(now).then(({ meta }) => (ids as string[]).map((id) => itemOf(id, Object.hasOwn(meta, id) ? meta[id] : undefined, none)));
     },
@@ -770,7 +889,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       run: (args) => {
         const node = featureNode(args.id);
         const message = get(node, 'featureMsg') as { parameters?: unknown } | undefined;
-        if (!Array.isArray(message?.parameters)) throw new Missing("Found the feature, but not in the shape cadflow expects.");
+        if (!Array.isArray(message?.parameters)) throw new Missing('Found the feature, but not in the shape cadflow expects.');
         // A custom feature's namespace names its Feature Studio; Onshape's own has none.
         return { ...listed(node), custom: Boolean(get(node, 'namespace')), parameters: valuesOf(message.parameters as Msg[]) };
       },
@@ -785,7 +904,8 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         // A name that is no sketch is refused at once, before any wait.
         const isSketch = () => {
           const node = featureNode(args.id);
-          if (get(node, 'isSketch') !== true) throw new RangeError(`${String(args.id)} is not a sketch. Give the name or id of a sketch, as partStudio.features gives them.`);
+          if (get(node, 'isSketch') !== true)
+            throw new RangeError(`${String(args.id)} is not a sketch. Give the name or id of a sketch, as partStudio.features gives them.`);
           return node;
         };
         isSketch();
@@ -798,69 +918,103 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         const current = () => {
           const element = use('activeElement');
           if (get(element, 'elementId') !== elementId) throw fail('failed', 'The tab on screen changed while cadflow read the sketch.');
-          const studio = (use('sketchGeometry') as { getManager: () => { displayedPartStudio?: { id?: unknown; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } } | null } | null }).getManager()?.displayedPartStudio;
+          const studio = (
+            use('sketchGeometry') as {
+              getManager: () => {
+                displayedPartStudio?: { id?: unknown; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } } | null;
+              } | null;
+            }
+          ).getManager()?.displayedPartStudio;
           const version = (get(element, 'microversionId') as { theId?: unknown } | undefined)?.theId;
           if (studio == null || studio.id !== elementId) return false;
-          return Boolean(get(element, 'idEditingFeature')) || (studio.microversionIdAndConfiguration?.microversion?.theId === version && viewer.hasPendingBodiesToLoad?.() !== true);
+          return (
+            Boolean(get(element, 'idEditingFeature')) ||
+            (studio.microversionIdAndConfiguration?.microversion?.theId === version && viewer.hasPendingBodiesToLoad?.() !== true)
+          );
         };
         return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => {
-        const node = isSketch();
-        const id = String(get(node, 'featureId'));
-        const sketch = get(node, 'featureMsg') as { entities?: Msg[]; constraints?: Msg[] } | undefined;
-        const m = (get(node, 'computedDataMsg') as { planeMatrix?: Record<string, number> } | undefined)?.planeMatrix;
-        if (!Array.isArray(sketch?.entities) || !Array.isArray(sketch.constraints)) throw new Missing('Found the sketch, but not in the shape cadflow expects.');
-        const unbuilt = `Onshape has not built sketch ${id}, so cadflow cannot say where its entities are. Onshape builds no sketch that is suppressed or below the rollback bar.`;
-        if (!m) throw fail('failed', unbuilt);
-        // The plane's columns are its x, its y and its normal, then its origin.
-        const origin = [m.m03!, m.m13!, m.m23!];
-        const [x, y] = [[m.m00!, m.m10!, m.m20!], [m.m01!, m.m11!, m.m21!]];
-        if (![...origin, ...x, ...y].every(Number.isFinite)) throw new Missing('Found the sketch, but not in the shape cadflow expects.');
-        // The view draws in single precision, so a ten-thousandth of a millimeter is as close as it goes.
-        const round = (mm: number) => Math.round(mm * 1e4) / 1e4 + 0;
-        const managers = use('sketchGeometry') as { getManager: () => { displayedPartStudio?: { sketchComponent?: unknown } } | null };
-        const view = managers.getManager()?.displayedPartStudio?.sketchComponent as { retrieveSketchEntityDeterministicId(feature: string, entity: string): string | null; idToMetaData: Record<string, { meshIncrement?: { points?: ArrayLike<number> } } | undefined> } | undefined;
-        if (!has(view, 'retrieveSketchEntityDeterministicId') || typeof view?.idToMetaData !== 'object' || view.idToMetaData === null) throw new Missing('Found the 3D view, but not where it draws sketches.');
-        const drawn = (entity: string): [number, number] => {
-          const found = view.retrieveSketchEntityDeterministicId(id, entity);
-          const points = found ? view.idToMetaData[found]?.meshIncrement?.points : undefined;
-          if (!points || points.length < 3) throw fail('failed', unbuilt);
-          const d = [points[0]! - origin[0]!, points[1]! - origin[1]!, points[2]! - origin[2]!];
-          const along = (axis: number[]) => (d[0]! * axis[0]! + d[1]! * axis[1]! + d[2]! * axis[2]!) * 1000;
-          return [round(along(x)), round(along(y))];
-        };
-        const apart = (a: [number, number], b: [number, number]) => round(Math.hypot(a[0] - b[0], a[1] - b[1]));
-        const entities = sketch.entities.map((e) => {
-          const [entity, construction] = [String(e.entityId), e.isConstruction === true];
-          const geometry = (e.geometry as Msg | undefined)?.getMessageName().replace('bsedit.GBTCurveGeometry', '') ?? '';
-          if (classOf(e) === 'SketchPoint') return { point: entity, at: drawn(entity) };
-          if (classOf(e) === 'SketchCurveSegment' && geometry === 'Line') return { line: entity, from: drawn(String(e.startPointId)), to: drawn(String(e.endPointId)), construction };
-          if (geometry === 'Circle') {
-            const center = drawn(String(e.centerId));
-            if (classOf(e) === 'SketchCurve') return { circle: entity, center, radius: apart(center, drawn(entity)), construction };
-            const [from, to] = [drawn(String(e.startPointId)), drawn(String(e.endPointId))];
-            return { arc: entity, center, radius: apart(center, from), from, to, clockwise: (e.geometry as Msg).clockwise === true, construction };
-          }
-          const other = /Text/.test(classOf(e)) ? 'text' : /Image/.test(classOf(e)) ? 'image' : /Spline/.test(geometry) ? 'spline' : geometry === 'Ellipse' ? 'ellipse' : geometry === 'Conic' ? 'conic' : 'curve';
-          return { other: entity, kind: other, construction };
-        });
-        const constraints = sketch.constraints.map((c) => {
-          const parameters = (c.parameters ?? []) as Msg[];
-          const holds = parameters.filter((p) => classOf(p) === 'ParameterString' && String(p.parameterId).startsWith('local') && p.value).map((p) => String(p.value));
-          const external = parameters.filter((p) => classOf(p) === 'ParameterQueryList').flatMap((p) => ((p.queries ?? []) as Msg[]).flatMap((q) => (q.deterministicIds ?? []) as string[]));
-          // Onshape's dimension tool also keeps where the label sits, in quantities whose ids start with label.
-          const value = parameters.find((p) => classOf(p) === 'ParameterQuantity' && !String(p.parameterId).startsWith('label'))?.expression;
-          const direction = parameters.find((p) => classOf(p) === 'ParameterEnum' && p.parameterId === 'direction')?.value;
-          return {
-            id: String(c.entityId),
-            type: constraintNames[c.constraintType as number] ?? 'other',
-            holds,
-            ...(external.length > 0 ? { external } : {}),
-            ...(value === undefined ? {} : { value: String(value) }),
-            ...(direction === undefined ? {} : { direction: String(direction).toLowerCase() }),
+          const node = isSketch();
+          const id = String(get(node, 'featureId'));
+          const sketch = get(node, 'featureMsg') as { entities?: Msg[]; constraints?: Msg[] } | undefined;
+          const m = (get(node, 'computedDataMsg') as { planeMatrix?: Record<string, number> } | undefined)?.planeMatrix;
+          if (!Array.isArray(sketch?.entities) || !Array.isArray(sketch.constraints))
+            throw new Missing('Found the sketch, but not in the shape cadflow expects.');
+          const unbuilt = `Onshape has not built sketch ${id}, so cadflow cannot say where its entities are. Onshape builds no sketch that is suppressed or below the rollback bar.`;
+          if (!m) throw fail('failed', unbuilt);
+          // The plane's columns are its x, its y and its normal, then its origin.
+          const origin = [m.m03!, m.m13!, m.m23!];
+          const [x, y] = [
+            [m.m00!, m.m10!, m.m20!],
+            [m.m01!, m.m11!, m.m21!],
+          ];
+          if (![...origin, ...x, ...y].every(Number.isFinite)) throw new Missing('Found the sketch, but not in the shape cadflow expects.');
+          // The view draws in single precision, so a ten-thousandth of a millimeter is as close as it goes.
+          const round = (mm: number) => Math.round(mm * 1e4) / 1e4 + 0;
+          const managers = use('sketchGeometry') as { getManager: () => { displayedPartStudio?: { sketchComponent?: unknown } } | null };
+          const view = managers.getManager()?.displayedPartStudio?.sketchComponent as
+            | {
+                retrieveSketchEntityDeterministicId(feature: string, entity: string): string | null;
+                idToMetaData: Record<string, { meshIncrement?: { points?: ArrayLike<number> } } | undefined>;
+              }
+            | undefined;
+          if (!has(view, 'retrieveSketchEntityDeterministicId') || typeof view?.idToMetaData !== 'object' || view.idToMetaData === null)
+            throw new Missing('Found the 3D view, but not where it draws sketches.');
+          const drawn = (entity: string): [number, number] => {
+            const found = view.retrieveSketchEntityDeterministicId(id, entity);
+            const points = found ? view.idToMetaData[found]?.meshIncrement?.points : undefined;
+            if (!points || points.length < 3) throw fail('failed', unbuilt);
+            const d = [points[0]! - origin[0]!, points[1]! - origin[1]!, points[2]! - origin[2]!];
+            const along = (axis: number[]) => (d[0]! * axis[0]! + d[1]! * axis[1]! + d[2]! * axis[2]!) * 1000;
+            return [round(along(x)), round(along(y))];
           };
-        });
-        const mm = (v: number[]) => v.map((n) => round(n * 1000));
-        return { id, name: listed(node).name, plane: { origin: mm(origin), x: x.map((n) => n + 0), y: y.map((n) => n + 0) }, entities, constraints };
+          const apart = (a: [number, number], b: [number, number]) => round(Math.hypot(a[0] - b[0], a[1] - b[1]));
+          const entities = sketch.entities.map((e) => {
+            const [entity, construction] = [String(e.entityId), e.isConstruction === true];
+            const geometry = (e.geometry as Msg | undefined)?.getMessageName().replace('bsedit.GBTCurveGeometry', '') ?? '';
+            if (classOf(e) === 'SketchPoint') return { point: entity, at: drawn(entity) };
+            if (classOf(e) === 'SketchCurveSegment' && geometry === 'Line')
+              return { line: entity, from: drawn(String(e.startPointId)), to: drawn(String(e.endPointId)), construction };
+            if (geometry === 'Circle') {
+              const center = drawn(String(e.centerId));
+              if (classOf(e) === 'SketchCurve') return { circle: entity, center, radius: apart(center, drawn(entity)), construction };
+              const [from, to] = [drawn(String(e.startPointId)), drawn(String(e.endPointId))];
+              return { arc: entity, center, radius: apart(center, from), from, to, clockwise: (e.geometry as Msg).clockwise === true, construction };
+            }
+            const other = /Text/.test(classOf(e))
+              ? 'text'
+              : /Image/.test(classOf(e))
+                ? 'image'
+                : /Spline/.test(geometry)
+                  ? 'spline'
+                  : geometry === 'Ellipse'
+                    ? 'ellipse'
+                    : geometry === 'Conic'
+                      ? 'conic'
+                      : 'curve';
+            return { other: entity, kind: other, construction };
+          });
+          const constraints = sketch.constraints.map((c) => {
+            const parameters = (c.parameters ?? []) as Msg[];
+            const holds = parameters
+              .filter((p) => classOf(p) === 'ParameterString' && String(p.parameterId).startsWith('local') && p.value)
+              .map((p) => String(p.value));
+            const external = parameters
+              .filter((p) => classOf(p) === 'ParameterQueryList')
+              .flatMap((p) => ((p.queries ?? []) as Msg[]).flatMap((q) => (q.deterministicIds ?? []) as string[]));
+            // Onshape's dimension tool also keeps where the label sits, in quantities whose ids start with label.
+            const value = parameters.find((p) => classOf(p) === 'ParameterQuantity' && !String(p.parameterId).startsWith('label'))?.expression;
+            const direction = parameters.find((p) => classOf(p) === 'ParameterEnum' && p.parameterId === 'direction')?.value;
+            return {
+              id: String(c.entityId),
+              type: constraintNames[c.constraintType as number] ?? 'other',
+              holds,
+              ...(external.length > 0 ? { external } : {}),
+              ...(value === undefined ? {} : { value: String(value) }),
+              ...(direction === undefined ? {} : { direction: String(direction).toLowerCase() }),
+            };
+          });
+          const mm = (v: number[]) => v.map((n) => round(n * 1000));
+          return { id, name: listed(node).name, plane: { origin: mm(origin), x: x.map((n) => n + 0), y: y.map((n) => n + 0) }, entities, constraints };
         });
       },
     },
@@ -870,14 +1024,34 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       places: ['partStudio'],
       needs: ['activeElement', 'configurations'],
       run: () => {
-        const service = use('configurations') as { getElementConfiguration(id: string): { configurationParameters?: unknown } | undefined; getElementConfigurationPlainObject(id: string): Record<string, unknown> | null };
+        const service = use('configurations') as {
+          getElementConfiguration(id: string): { configurationParameters?: unknown } | undefined;
+          getElementConfigurationPlainObject(id: string): Record<string, unknown> | null;
+        };
         const elementId = String(get(use('activeElement'), 'elementId'));
         const found = service.getElementConfiguration(elementId)?.configurationParameters ?? [];
         if (!Array.isArray(found)) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
-        type Input = { getMessageName(): string; parameterId: string; parameterName: string; defaultValue?: unknown; quantityType?: number; options?: { option: string; optionName: string }[]; rangeAndDefault?: { units?: string; minValue?: number; maxValue?: number; defaultValue?: number } };
+        type Input = {
+          getMessageName(): string;
+          parameterId: string;
+          parameterName: string;
+          defaultValue?: unknown;
+          quantityType?: number;
+          options?: { option: string; optionName: string }[];
+          rangeAndDefault?: { units?: string; minValue?: number; maxValue?: number; defaultValue?: number };
+        };
         const types: Record<string, string> = { Enum: 'list', Boolean: 'checkbox', Quantity: 'quantity', String: 'text' };
         // Onshape's units, as an expression writes them.
-        const unitWords: Record<string, string> = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft', yard: 'yd', degree: 'deg', radian: 'rad' };
+        const unitWords: Record<string, string> = {
+          millimeter: 'mm',
+          centimeter: 'cm',
+          meter: 'm',
+          inch: 'in',
+          foot: 'ft',
+          yard: 'yd',
+          degree: 'deg',
+          radian: 'rad',
+        };
         const inputs = found.map((wrapper) => {
           const input = (wrapper as { gbtConfigurationParameter: Input }).gbtConfigurationParameter;
           const kind = input.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
@@ -885,17 +1059,27 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
           const range = input.rangeAndDefault ?? {};
           const units = String(range.units ?? '');
           // A kind cadflow does not know, or a number without its range, would be read wrong.
-          if (!type || (type === 'quantity' && ![range.minValue, range.maxValue, range.defaultValue].every(Number.isFinite))) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
+          if (!type || (type === 'quantity' && ![range.minValue, range.maxValue, range.defaultValue].every(Number.isFinite)))
+            throw new Missing('Found the configuration, but not in the shape cadflow expects.');
           const about =
             type === 'list'
               ? { options: (input.options ?? []).map((o) => ({ id: o.option, name: o.optionName })), default: String(input.defaultValue) }
               : type === 'quantity'
-                ? { units, min: Number(range.minValue), max: Number(range.maxValue), default: units ? `${Number(range.defaultValue)} ${unitWords[units] ?? units}` : String(Number(range.defaultValue)) }
+                ? {
+                    units,
+                    min: Number(range.minValue),
+                    max: Number(range.maxValue),
+                    default: units ? `${Number(range.defaultValue)} ${unitWords[units] ?? units}` : String(Number(range.defaultValue)),
+                  }
                 : type === 'checkbox'
                   ? { default: input.defaultValue === true }
                   : { default: String(input.defaultValue ?? '') };
           // A number input by its kind, in the words a new input takes.
-          const shownType = type === 'quantity' ? ({ 1: 'integer', 2: 'real', 3: 'length', 4: 'angle' } as Record<number, string>)[input.quantityType ?? 0] ?? (units === '' ? 'real' : units === 'degree' || units === 'radian' ? 'angle' : 'length') : type;
+          const shownType =
+            type === 'quantity'
+              ? (({ 1: 'integer', 2: 'real', 3: 'length', 4: 'angle' } as Record<number, string>)[input.quantityType ?? 0] ??
+                (units === '' ? 'real' : units === 'degree' || units === 'radian' ? 'angle' : 'length'))
+              : type;
           return { id: input.parameterId, name: input.parameterName, type: shownType, ...about };
         });
         // The plain configuration gives each value as text, a checkbox's as 'true' or 'false', and
@@ -905,7 +1089,8 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
           inputs.map((i) => {
             const shown = Object.hasOwn(set, i.id) ? set[i.id] : undefined;
             if (shown === undefined) return [i.id, i.default];
-            if (typeof shown !== 'string' || (i.type === 'checkbox' && shown !== 'true' && shown !== 'false')) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
+            if (typeof shown !== 'string' || (i.type === 'checkbox' && shown !== 'true' && shown !== 'false'))
+              throw new Missing('Found the configuration, but not in the shape cadflow expects.');
             return [i.id, i.type === 'checkbox' ? shown === 'true' : shown];
           }),
         );
@@ -918,7 +1103,17 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       needs: ['activeElement', 'featureSpecSets'],
       run: () => {
         type Spec = { getMessageName(): string; parameterId: string; parameterName?: string; options?: string[]; optionNames?: string[]; parameters?: Spec[] };
-        const kinds: Record<string, string> = { Boolean: 'boolean', Enum: 'choice', Quantity: 'quantity', String: 'text', Query: 'geometry', FeatureList: 'features', LookupTablePath: 'lookup', Array: 'list', ReferencePartStudio: 'partStudio' };
+        const kinds: Record<string, string> = {
+          Boolean: 'boolean',
+          Enum: 'choice',
+          Quantity: 'quantity',
+          String: 'text',
+          Query: 'geometry',
+          FeatureList: 'features',
+          LookupTablePath: 'lookup',
+          Array: 'list',
+          ReferencePartStudio: 'partStudio',
+        };
         const parameter = (p: Spec): Record<string, unknown> => {
           const kind = kinds[p.getMessageName().replace('bsedit.GBTParameterSpec', '')] ?? 'other';
           return {
@@ -932,14 +1127,17 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; parameters: Spec[] } }[];
         // The spec set of the Part Studio the call started on, so a wait never reads another tab's.
         const elementId = String(get(use('activeElement'), 'elementId'));
-        const specs = () => (use('featureSpecSets') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: Specs } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
+        const specs = () =>
+          (use('featureSpecSets') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: Specs } | undefined> })
+            .partStudioElementIdToFeatureSpecSet[elementId]?.specs;
         // Onshape loads the specs a while after the Part Studio shows.
-        return settle(() => Array.isArray(specs()), null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(() =>
-          specs()!
-            .map((s) => s.gbtSpec!)
-            // Only Onshape's own: a custom feature's spec is its Feature Studio's, and a change adds none.
-            .filter((g) => g && g.namespace === '')
-            .map((g) => ({ type: g.featureType, name: g.featureTypeName, parameters: g.parameters.map(parameter) })),
+        return settle(() => Array.isArray(specs()), null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(
+          () =>
+            specs()!
+              .map((s) => s.gbtSpec!)
+              // Only Onshape's own: a custom feature's spec is its Feature Studio's, and a change adds none.
+              .filter((g) => g && g.namespace === '')
+              .map((g) => ({ type: g.featureType, name: g.featureTypeName, parameters: g.parameters.map(parameter) })),
         );
       },
     },
@@ -958,7 +1156,9 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         };
         const hex = (color: Uint8Array) => `#${Array.from(color, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
         // The list draws a sheet metal part's flat and bend lines under the part, not as parts.
-        const listed = (use('parts') as { getPartsArray: () => Part[] }).getPartsArray().filter((part) => !part.isFlattenedSheetMetalBody && !part.isBendCenterLineBody);
+        const listed = (use('parts') as { getPartsArray: () => Part[] })
+          .getPartsArray()
+          .filter((part) => !part.isFlattenedSheetMetalBody && !part.isBendCenterLineBody);
         return listed.map((part) => {
           const m = part.material;
           const density = m?.properties?.DENS;
@@ -967,7 +1167,9 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
           return {
             id: part.id,
             name: part.name,
-            material: m?.id ? { name: String(m.name ?? ''), library: m.libraryName || null, density: density?.units === 'kg/m^3' ? Number(density.value) : null } : null,
+            material: m?.id
+              ? { name: String(m.name ?? ''), library: m.libraryName || null, density: density?.units === 'kg/m^3' ? Number(density.value) : null }
+              : null,
             color: own ? hex(own.color!) : null,
             opacity: own ? Math.round(((own.opacity ?? 255) / 255) * 100) / 100 : 1,
             hidden: part.isHidden === true,
@@ -989,7 +1191,16 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         const given = args.part;
         return drawnStudio().then(({ meta, bodies }) => {
           // A part the view draws by its id, or one the part list names.
-          const part = Object.hasOwn(bodies, given) ? given : oneNamed(given, (use('parts') as { getPartsArray(): { id: unknown; name: unknown }[] }).getPartsArray().map((p) => ({ id: String(p.id), name: String(p.name) })), ['part', 'parts'], 'This Part Studio');
+          const part = Object.hasOwn(bodies, given)
+            ? given
+            : oneNamed(
+                given,
+                (use('parts') as { getPartsArray(): { id: unknown; name: unknown }[] })
+                  .getPartsArray()
+                  .map((p) => ({ id: String(p.id), name: String(p.name) })),
+                ['part', 'parts'],
+                'This Part Studio',
+              );
           const body = Object.hasOwn(bodies, part) ? bodies[part] : undefined;
           if (!body) throw fail('not-found', `The Part Studio on screen does not draw ${given} now.`);
           if (body.isTessellationLoaded === false) throw notDrawn([part]);
@@ -1060,7 +1271,10 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
           mates?: string[];
         };
         const tree = use('assemblyTree') as Map<string, TreeNode>;
-        const occurrences = use('occurrences') as Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }>;
+        const occurrences = use('occurrences') as Record<
+          string,
+          { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }
+        >;
         const documentId = String(get(use('documentModel'), 'documentId'));
         // Tab names are extra: a tab list cadflow cannot read leaves a source its ids.
         const tabNames = new Map<string, string>();
@@ -1070,10 +1284,20 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         // Onshape's own word on each version an instance comes from, by the version's id and the
         // tab's, as its instance list marks it. Onshape fills it a moment after the Assembly opens,
         // and never marks standard content or an instance from a revision this way.
-        const versions = (use('documentModel') as { externalOutOfDateReferenceData?: { versionIdAndElementIdToVersionInfo?: Record<string, { isOutOfDate?: boolean } | undefined> } | null }).externalOutOfDateReferenceData?.versionIdAndElementIdToVersionInfo ?? {};
+        const versions =
+          (
+            use('documentModel') as {
+              externalOutOfDateReferenceData?: { versionIdAndElementIdToVersionInfo?: Record<string, { isOutOfDate?: boolean } | undefined> } | null;
+            }
+          ).externalOutOfDateReferenceData?.versionIdAndElementIdToVersionInfo ?? {};
         const outOfDate = (node: TreeNode) => {
           const from = node.referenceData;
-          return node.standardContent !== true && node.revisionData?.isValidRevisionReference?.() !== true && !!from?.versionId && versions[`${from.versionId}${from.elementId ?? ''}`]?.isOutOfDate === true;
+          return (
+            node.standardContent !== true &&
+            node.revisionData?.isValidRevisionReference?.() !== true &&
+            !!from?.versionId &&
+            versions[`${from.versionId}${from.elementId ?? ''}`]?.isOutOfDate === true
+          );
         };
         // Onshape's tree keeps only ids; a tab of this workspace is named by the tab bar.
         const sourceOf = (from: string, versionId: string, elementId: string, partId: string) => ({
@@ -1117,7 +1341,12 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
             id: ids.at(-1)!,
             path: ids,
             name: String(node.displayName ?? ''),
-            source: sourceOf(node.referenceData?.documentId || documentId, String(node.referenceData?.versionId ?? ''), String(node.referenceData?.elementId ?? ''), String(node.partOrFeatureId ?? '')),
+            source: sourceOf(
+              node.referenceData?.documentId || documentId,
+              String(node.referenceData?.versionId ?? ''),
+              String(node.referenceData?.elementId ?? ''),
+              String(node.partOrFeatureId ?? ''),
+            ),
             outOfDate: outOfDate(node),
             position: [mm(t.m03), mm(t.m13), mm(t.m23)],
             axes: { x: [unit(t.m00), unit(t.m10), unit(t.m20)], y: [unit(t.m01), unit(t.m11), unit(t.m21)], z: [unit(t.m02), unit(t.m12), unit(t.m22)] },
@@ -1138,7 +1367,9 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
               return steps.slice(0, -1).every((_, i) => kind(tree.get(`${at}.${steps.slice(0, i + 1).join('.')}`)) === 'Folder') && !lists.has(steps[0]!);
             })
             .map(([path, node]) => instanceAt(path, node, [...ids, path.split('.').at(-1)!]));
-        const instances = top.filter(([path, node]) => inFolders(path) && kind(node) === 'Instance').map(([path, node]) => instanceAt(path, node, [path.split('.').at(-1)!]));
+        const instances = top
+          .filter(([path, node]) => inFolders(path) && kind(node) === 'Instance')
+          .map(([path, node]) => instanceAt(path, node, [path.split('.').at(-1)!]));
         const folders = top
           .filter(([path, node]) => inFolders(path) && kind(node) === 'Folder')
           .map(([path, node]) => ({
@@ -1154,7 +1385,9 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         // What the mate list holds sits under `mateList.`, in its own folders.
         const inMateFolders = (path: string) => {
           const steps = path.split('.');
-          return steps[0] === 'mateList' && steps.length > 1 && steps.slice(1, -1).every((_, i) => kind(tree.get(steps.slice(0, i + 2).join('.'))) === 'Folder');
+          return (
+            steps[0] === 'mateList' && steps.length > 1 && steps.slice(1, -1).every((_, i) => kind(tree.get(steps.slice(0, i + 2).join('.'))) === 'Folder')
+          );
         };
         const mateParent = (path: string) => (path.split('.').length > 2 ? path.split('.').at(-2)! : null);
         // In the order of the mate list: each folder where it sits, its contents after it, each level
@@ -1168,7 +1401,8 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
               const at = `mateList.${steps.slice(0, i + 1).join('.')}`;
               return [tree.get(at)?.indexInParent ?? 0, held.get(at) ?? 0];
             });
-        const before = (x: number[], y: number[]): number => (x.length === 0 || y.length === 0 ? x.length - y.length : x[0]! - y[0]! || before(x.slice(1), y.slice(1)));
+        const before = (x: number[], y: number[]): number =>
+          x.length === 0 || y.length === 0 ? x.length - y.length : x[0]! - y[0]! || before(x.slice(1), y.slice(1));
         const features = top
           .filter(([path]) => inMateFolders(path))
           .map(([path, node]) => [path.split('.').at(-1)!, node, path] as const)
@@ -1205,17 +1439,33 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
           }));
         const connectors = features
           .filter(([, node]) => kind(node) === 'MateConnector')
-          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node), folder: mateParent(path), hidden: hidden(node) }));
+          .map(([id, node, path]) => ({
+            id,
+            name: String(node.displayName ?? ''),
+            instance: node.occurrences?.[0] ?? null,
+            ...state(node),
+            folder: mateParent(path),
+            hidden: hidden(node),
+          }));
         const relations = features
           .filter(([, node]) => kind(node) === 'MateRelation')
-          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), type: camel(node.relationType), mates: [...(node.mates ?? [])], ...state(node), folder: mateParent(path) }));
+          .map(([id, node, path]) => ({
+            id,
+            name: String(node.displayName ?? ''),
+            type: camel(node.relationType),
+            mates: [...(node.mates ?? [])],
+            ...state(node),
+            folder: mateParent(path),
+          }));
         const mateFolders = features
           .filter(([, node]) => kind(node) === 'Folder')
           .map(([id, node, path]) => ({
             id,
             name: String(node.displayName ?? ''),
             folder: mateParent(path),
-            holds: features.filter(([, , inner]) => inner.startsWith(`${path}.`) && inner.split('.').length === path.split('.').length + 1).map(([inner]) => inner),
+            holds: features
+              .filter(([, , inner]) => inner.startsWith(`${path}.`) && inner.split('.').length === path.split('.').length + 1)
+              .map(([inner]) => inner),
           }));
         // Patterns, mirrors and replicates sit at the top by their own ids, with what they make under them.
         const patterns = top
@@ -1231,10 +1481,12 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         const view = args.view;
         if (typeof view !== 'string' || !(view in views)) throw new RangeError(`view must be one of ${Object.keys(views).join(', ')}.`);
         const shown = () => (use('shownView') as { getAttribute: (name: string) => unknown }).getAttribute('data-view-shown') === views[view] && still();
-        return drawn('view.turnTo').then(viewStill).then(() => {
-          (use('standardViews') as { animateToStandardView: (name: string) => void }).animateToStandardView(views[view]!);
-          return settle(shown, undefined, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
-        });
+        return drawn('view.turnTo')
+          .then(viewStill)
+          .then(() => {
+            (use('standardViews') as { animateToStandardView: (name: string) => void }).animateToStandardView(views[view]!);
+            return settle(shown, undefined, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
+          });
       },
     },
     'view.fit': {
@@ -1296,7 +1548,11 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
           // The tab's own edits and undos, a configuration switch, which Onshape loads as a new model
           // without a new microversion, and a change to another tab, which this one may use, as an
           // Assembly uses its Part Studios: what moves the observation a read of the model names.
-          const heard: [Emitter, string][] = [[element, 'change:microversionId'], [element, 'change:bulkModelUpdate'], [document, 'change:microversionId']];
+          const heard: [Emitter, string][] = [
+            [element, 'change:microversionId'],
+            [element, 'change:bulkModelUpdate'],
+            [document, 'change:microversionId'],
+          ];
           // Both are checked first, so a watch never starts half heard and cannot be stopped.
           if (!heard.every(([emitter]) => typeof emitter?.on === 'function' && typeof emitter.off === 'function')) return null;
           for (const [emitter, event] of heard) emitter.on(event, changed);

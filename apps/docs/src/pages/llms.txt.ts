@@ -12,7 +12,8 @@ export const GET: APIRoute = async () => {
   const folder = ({ id }: (typeof pages)[number]) => (sections.some((s) => s.base === id) ? '' : id.slice(0, id.lastIndexOf('/') + 1));
   const order = ({ data }: (typeof pages)[number]) => data.sidebar.order ?? Number.MAX_SAFE_INTEGER;
   pages.sort((a, b) => folder(a).localeCompare(folder(b)) || order(a) - order(b) || a.id.localeCompare(b.id));
-  const line = (page: (typeof pages)[number]) => `- [${page.data.title}](${site}${markdownPath(page.id)})${page.data.description ? `: ${page.data.description}` : ''}`;
+  const line = (page: (typeof pages)[number]) =>
+    `- [${page.data.title}](${site}${markdownPath(page.id)})${page.data.description ? `: ${page.data.description}` : ''}`;
   const text = [
     '# cadflow',
     '',

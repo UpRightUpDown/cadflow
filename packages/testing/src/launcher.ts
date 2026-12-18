@@ -58,7 +58,17 @@ export const examplePackages = join(import.meta.dirname, '../packages');
  * ended at once unless `tour` is true, so pictures show the shell as a person has it after the tour.
  */
 export async function launchApp(
-  options: { run?: string; theme?: 'light' | 'dark'; test?: TestRun; env?: NodeJS.ProcessEnv; args?: string[]; onshape?: string; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
+  options: {
+    run?: string;
+    theme?: 'light' | 'dark';
+    test?: TestRun;
+    env?: NodeJS.ProcessEnv;
+    args?: string[];
+    onshape?: string;
+    packages?: string[];
+    files?: Record<string, string>;
+    tour?: boolean;
+  } = {},
 ): Promise<LaunchedApp & { run: string }> {
   const run = options.run ?? mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
   const userFolder = join(run, 'user');
@@ -71,7 +81,12 @@ export async function launchApp(
   const env = { ...process.env, ...options.env };
   const theme = options.theme ?? options.test?.theme ?? readTestRun(env).theme ?? 'dark';
   const start = { userFolder, profile: join(run, 'profile'), test: { ...options.test, theme }, env, args: options.args };
-  const { client, exited, quit, tab: checked } = options.onshape ? await startSignedIn(start, options.onshape) : { ...(await startWithDevtools(start)), tab: undefined };
+  const {
+    client,
+    exited,
+    quit,
+    tab: checked,
+  } = options.onshape ? await startSignedIn(start, options.onshape) : { ...(await startWithDevtools(start)), tab: undefined };
   try {
     // The tab the session was checked in: a scenario opens the tabs it works in.
     if (checked !== undefined) await client.call(tabsClose, { id: checked });
@@ -136,7 +151,7 @@ export async function launchApp(
       // A window that cannot be pictured stops the recording below, with a note, not the step.
       await shoot().catch(() => 0);
       const capturing = (async () => {
-        for (let same = 0; !watch.ended || (same < 2 && Date.now() - watch.ended < 5000); ) {
+        for (let same = 0; !watch.ended || (same < 2 && Date.now() - watch.ended < 5000);) {
           const started = await shoot();
           same = watch.ended && started >= watch.ended && frames.at(-1)!.png === frames.at(-2)?.png ? same + 1 : 0;
         }
@@ -173,14 +188,20 @@ export async function launchOnshape(
 ): Promise<LaunchedApp & { run: string; document: string; assembly: string; startVersion: string }> {
   const document = process.env.CADFLOW_SCENARIO_DOCUMENT;
   const assembly = process.env.CADFLOW_SCENARIO_ASSEMBLY;
-  if (!document || !assembly) throw new Error('This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.');
+  if (!document || !assembly)
+    throw new Error(
+      'This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.',
+    );
   if (!workspaceTab(document) || !workspaceTab(assembly) || documentIdOf(document) !== documentIdOf(assembly)) {
-    throw new Error(`CADFLOW_SCENARIO_DOCUMENT (${document}) and CADFLOW_SCENARIO_ASSEMBLY (${assembly}) must be the addresses of two tabs in a workspace of the same Onshape document: https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>.`);
+    throw new Error(
+      `CADFLOW_SCENARIO_DOCUMENT (${document}) and CADFLOW_SCENARIO_ASSEMBLY (${assembly}) must be the addresses of two tabs in a workspace of the same Onshape document: https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>.`,
+    );
   }
   const app = await launchApp({ ...options, onshape: document });
   const name = `scenario ${basename(app.run)}`;
   // Said when a branch may outlive its run: a later run deletes it, as it does a killed run's.
-  const kept = (stays: string, why: Error) => `This run's branch ${name} ${stays} in the scratch document, as deleting it failed: ${why.message} The next run on this computer deletes it.`;
+  const kept = (stays: string, why: Error) =>
+    `This run's branch ${name} ${stays} in the scratch document, as deleting it failed: ${why.message} The next run on this computer deletes it.`;
   let branch: string;
   try {
     claimRun(app.run);

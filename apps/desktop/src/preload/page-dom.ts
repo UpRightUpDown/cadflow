@@ -14,7 +14,8 @@ function box(element: HTMLElement, style: Partial<CSSStyleDeclaration>): HTMLEle
 
 export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boolean) => void }): PageDom {
   const make = (style: Partial<CSSStyleDeclaration>) => box(document.createElement('div'), { position: 'absolute', pointerEvents: 'none', ...style });
-  const stack = (style: Partial<CSSStyleDeclaration>) => make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', maxWidth: '50%', maxHeight: '100%', boxSizing: 'border-box', ...style });
+  const stack = (style: Partial<CSSStyleDeclaration>) =>
+    make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', maxWidth: '50%', maxHeight: '100%', boxSizing: 'border-box', ...style });
   // One fixed layer over the page, made when the first host is, holding every slot. The toolkit
   // moves it to where it stacks in Onshape's page.
   let root: HTMLElement | null = null;
@@ -28,7 +29,10 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
     }
     root = box(document.createElement('div'), { position: 'fixed', inset: '0', pointerEvents: 'none', contain: 'layout style' });
     root.setAttribute('data-cadflow-screens', '');
-    slots.side = box(make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px', right: '0', bottom: '0', width: `${sideWidth}px`, boxSizing: 'border-box' }), { position: 'fixed' });
+    slots.side = box(
+      make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px', right: '0', bottom: '0', width: `${sideWidth}px`, boxSizing: 'border-box' }),
+      { position: 'fixed' },
+    );
     slots.view = make({ overflow: 'hidden' });
     slots['top-left'] = stack({ top: '0', left: '0' });
     slots['top-right'] = stack({ top: '0', right: '0', alignItems: 'flex-end' });
@@ -40,7 +44,16 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
     slots.pointer = make({ inset: '0' });
     // A row for one of Onshape's dialogs waits here, unseen, until the toolkit moves it into the dialog.
     slots.dialog = make({ display: 'none' });
-    slots.view.append(slots.point, slots.pointer, slots['top-left'], slots['top-right'], slots['bottom-left'], slots['bottom-right'], slots.prompt, slots.message);
+    slots.view.append(
+      slots.point,
+      slots.pointer,
+      slots['top-left'],
+      slots['top-right'],
+      slots['bottom-left'],
+      slots['bottom-right'],
+      slots.prompt,
+      slots.message,
+    );
     root.append(slots.side, slots.view, slots.dialog);
     document.documentElement.append(root);
   }
@@ -174,7 +187,8 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       }
       if (!host.place) return;
       delete host.place;
-      for (const name of ['position', 'left', 'right', 'top', 'bottom', 'width', 'height', 'maxWidth', 'maxHeight', 'display', 'flexDirection'] as const) host.element.style[name] = '';
+      for (const name of ['position', 'left', 'right', 'top', 'bottom', 'width', 'height', 'maxWidth', 'maxHeight', 'display', 'flexDirection'] as const)
+        host.element.style[name] = '';
     },
     theme(next) {
       theme = next;

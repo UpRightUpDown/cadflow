@@ -9,12 +9,22 @@ const menus: { label: string; role?: MenuItemConstructorOptions['role']; section
   {
     // macOS names the first menu after the app whatever it is called here.
     label: 'cadflow',
-    sections: [[{ role: 'about' }, 'app.updates'], ['app.screens'], ['app.path'], [{ role: 'services' }], [{ role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }], ['app.quit']],
+    sections: [
+      [{ role: 'about' }, 'app.updates'],
+      ['app.screens'],
+      ['app.path'],
+      [{ role: 'services' }],
+      [{ role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }],
+      ['app.quit'],
+    ],
   },
   { label: 'File', sections: [['file.tabs'], ['file.close'], ['file.packages']] },
   {
     label: 'Edit',
-    sections: [[{ role: 'undo' }, { role: 'redo' }], [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }]],
+    sections: [
+      [{ role: 'undo' }, { role: 'redo' }],
+      [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }],
+    ],
   },
   {
     label: 'View',

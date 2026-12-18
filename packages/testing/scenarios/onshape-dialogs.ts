@@ -121,8 +121,14 @@ try {
   await typeText(tab, 'stock 6061');
   await drawn();
   const featureId = heard[0]!.featureId;
-  assert.equal(await evaluate(`return globalThis.kept.get(${JSON.stringify(featureId)}) ?? null;`), 'stock 6061', 'What the person typed did not reach the row.');
-  const after = await evaluate('return [document.querySelector("#feature-dialog")?.getAttribute("feature-type") ?? null, globalThis.heard.length, globalThis.keys];');
+  assert.equal(
+    await evaluate(`return globalThis.kept.get(${JSON.stringify(featureId)}) ?? null;`),
+    'stock 6061',
+    'What the person typed did not reach the row.',
+  );
+  const after = await evaluate(
+    'return [document.querySelector("#feature-dialog")?.getAttribute("feature-type") ?? null, globalThis.heard.length, globalThis.keys];',
+  );
   assert.deepEqual(after, ['extrude', 1, 0], 'A key typed in the row reached Onshape.');
   saw('keys typed in the row reached the row and none reached Onshape');
 
@@ -141,9 +147,12 @@ try {
   saw("the end type's list showed and took the click over cadflow's layer; clicking Through all redrew the rows without Depth, and the row stayed");
   // Solid to Thin: Onshape makes the rows anew, and the row comes back among them.
   await press(tab, await spot('Thin', '#feature-dialog', '[data-cadflow-screen]'));
-  await until("Thin's rows", `return [...document.querySelectorAll('#feature-dialog .os-parameter-list-item')].some((row) => /thick/i.test(row.getAttribute('data-parameter-id')));`);
+  await until(
+    "Thin's rows",
+    `return [...document.querySelectorAll('#feature-dialog .os-parameter-list-item')].some((row) => /thick/i.test(row.getAttribute('data-parameter-id')));`,
+  );
   assert.equal(await until('the row to come back when Onshape made the rows anew', rowShows), 1, 'The row came back more than once.');
-  saw("clicking Thin made the rows anew, and the row came back once");
+  saw('clicking Thin made the rows anew, and the row came back once');
   await app.screenshot('redrawn');
 
   // Closing the dialog takes the row with it.
@@ -160,14 +169,18 @@ try {
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
   await press(tab, await spot('Extrude 1', 'body', '#feature-dialog'), { clicks: 2 });
   assert.equal(await until("Acme's row as Extrude 1 was edited again", rowShows), 1, "Acme's row showed more than once as Extrude 1 was edited again.");
-  assert.deepEqual(await evaluate('return globalThis.shown.at(-1);'), { featureId: edited.featureId, value: 'Misumi' }, 'The row did not show what was kept for Extrude 1.');
+  assert.deepEqual(
+    await evaluate('return globalThis.shown.at(-1);'),
+    { featureId: edited.featureId, value: 'Misumi' },
+    'The row did not show what was kept for Extrude 1.',
+  );
   saw('double-clicking Extrude 1 in the feature list showed the row with what was kept for it');
   await app.screenshot('edited');
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
   tab.close();
 
   // A sketch's dialog has the shape the check looks for, so cadflow tells it.
-  const sketching = ((await evaluate('return globalThis.heard.length;')) as number);
+  const sketching = (await evaluate('return globalThis.heard.length;')) as number;
   await evaluate("return await cadflow.onshape.run('newSketch');");
   saw(`a sketch's dialog was told: ${(await heardAfter("the sketch's dialog", sketching)).at(-1)!.feature}`);
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
@@ -199,7 +212,7 @@ try {
     return null;`,
     'globex.panel',
   );
-  await logLine(client, "these are off: dialogShape", changed);
+  await logLine(client, 'these are off: dialogShape', changed);
   const broken = await evaluate(
     "return [document.querySelectorAll('[data-cadflow-screen]').length, !!document.querySelector('#feature-dialog')];",
     'globex.panel',

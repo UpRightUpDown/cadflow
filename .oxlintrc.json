@@ -1,15 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": [
-    "eslint",
-    "typescript",
-    "unicorn",
-    "react",
-    "vitest"
-  ],
-  "jsPlugins": [
-    "./lint/oxlint-plugin-cadflow/src/plugin.ts"
-  ],
+  "plugins": ["eslint", "typescript", "unicorn", "react", "vitest"],
+  "jsPlugins": ["./lint/oxlint-plugin-cadflow/src/plugin.ts"],
   "categories": {
     "correctness": "error",
     "suspicious": "warn"
@@ -18,12 +10,7 @@
     "builtin": true,
     "es2024": true
   },
-  "ignorePatterns": [
-    "**/out/**",
-    "**/dist/**",
-    "**/fixtures/**",
-    "**/.astro/**"
-  ],
+  "ignorePatterns": ["**/out/**", "**/dist/**", "**/fixtures/**", "**/.astro/**"],
   "options": {
     "reportUnusedDisableDirectives": "error"
   },

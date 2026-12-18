@@ -1,7 +1,20 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { appFiles, appLink, examplesOf, manifestProblems, manifestSchema, packagesDocs, readSources, renderLlms, renderReference, renderTypes, typeOf, type Sources } from './api-docs.ts';
+import {
+  appFiles,
+  appLink,
+  examplesOf,
+  manifestProblems,
+  manifestSchema,
+  packagesDocs,
+  readSources,
+  renderLlms,
+  renderReference,
+  renderTypes,
+  typeOf,
+  type Sources,
+} from './api-docs.ts';
 import { root } from './run.ts';
 
 const declarations = readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8');
@@ -45,8 +58,25 @@ describe('renderReference', () => {
   const page = (slug: string) => pages.find((p) => p.slug === slug)?.text ?? '';
 
   it('splits the reference into pages, each with a title for the site and no edit link', () => {
-    expect(pages.map((p) => p.slug)).toEqual(['cadflow', 'document', 'selection', 'model', 'part-studio', 'variable-studio', 'assembly', 'view', 'screen', 'host', 'types', 'manifest', 'operations', 'operations-commands', 'operations-packages']);
-    for (const { text } of pages) expect(text).toMatch(/^---\n# Made by scripts\/docs\.ts.*\ntitle: ".+"\ndescription: ".+"\neditUrl: false\nsidebar:\n {2}order: \d+\n---\n/);
+    expect(pages.map((p) => p.slug)).toEqual([
+      'cadflow',
+      'document',
+      'selection',
+      'model',
+      'part-studio',
+      'variable-studio',
+      'assembly',
+      'view',
+      'screen',
+      'host',
+      'types',
+      'manifest',
+      'operations',
+      'operations-commands',
+      'operations-packages',
+    ]);
+    for (const { text } of pages)
+      expect(text).toMatch(/^---\n# Made by scripts\/docs\.ts.*\ntitle: ".+"\ndescription: ".+"\neditUrl: false\nsidebar:\n {2}order: \d+\n---\n/);
   });
 
   it('gives each function its signature, places, errors and example', () => {
@@ -54,26 +84,43 @@ describe('renderReference', () => {
     const turnTo = text.slice(text.indexOf('## `cadflow.view.turnTo`'), text.indexOf('## `cadflow.view.fit`'));
     expect(turnTo).toContain('turnTo(view: StandardView): Promise<void>;');
     expect(turnTo).toContain('**Works in:** a Part Studio, an Assembly.');
-    expect(turnTo).toContain('- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.');
+    expect(turnTo).toContain(
+      '- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or another tab came on screen before Onshape drew the model.',
+    );
     expect(turnTo).toContain("await cadflow.view.turnTo('top');");
     expect(turnTo).toContain('**Types:** [`StandardView`](/packages/types/standardview/).');
   });
 
   it("opens an area's page with a table of its functions", () => {
-    expect(page('view')).toMatch(/^---[\s\S]*?---\n\n\| Function \| What it does \|\n\|---\|---\|\n\| \[`cadflow\.view\.turnTo`\]\(#cadflowviewturnto\) \| Turns the view/);
+    expect(page('view')).toMatch(
+      /^---[\s\S]*?---\n\n\| Function \| What it does \|\n\|---\|---\|\n\| \[`cadflow\.view\.turnTo`\]\(#cadflowviewturnto\) \| Turns the view/,
+    );
   });
 
   it("lists every type once, under the area of the namespace that uses it, and puts none on an area's page", () => {
     const types = renderTypes(declarations);
     const listed = [...page('types').matchAll(/^## (.+)$|^\| \[`(\w+)`\]\(\/packages\/types\/(\w+)\/\)/gm)];
-    const under = listed.reduce<{ area: string; found: string[] }>((at, [, area, name]) => (area ? { ...at, area } : { ...at, found: [...at.found, `${at.area}: ${name}`] }), { area: '', found: [] }).found;
+    const under = listed.reduce<{ area: string; found: string[] }>(
+      (at, [, area, name]) => (area ? { ...at, area } : { ...at, found: [...at.found, `${at.area}: ${name}`] }),
+      { area: '', found: [] },
+    ).found;
     expect(under.map((u) => u.split(': ')[1]).toSorted()).toEqual(types.map((t) => t.title).toSorted());
-    expect(under).toEqual(expect.arrayContaining(['The 3D view: StandardView', 'The cadflow object: EventMap', 'Assemblies: MateSettings', 'Interfaces: ReactApi', 'Interfaces: ButtonProps']));
+    expect(under).toEqual(
+      expect.arrayContaining([
+        'The 3D view: StandardView',
+        'The cadflow object: EventMap',
+        'Assemblies: MateSettings',
+        'Interfaces: ReactApi',
+        'Interfaces: ButtonProps',
+      ]),
+    );
     for (const slug of ['cadflow', 'view', 'assembly']) expect(page(slug)).not.toMatch(/^#+ `?(StandardView|EventMap|MateSettings)`?$/m);
   });
 
   it('has every manifest field and every operation', () => {
-    expect(page('manifest')).toContain('| `commands[].places` | `("app" \\| "onshape" \\| "partStudio" \\| "assembly" \\| "variableStudio" \\| "drawing")[]` | no |');
+    expect(page('manifest')).toContain(
+      '| `commands[].places` | `("app" \\| "onshape" \\| "partStudio" \\| "assembly" \\| "variableStudio" \\| "drawing")[]` | no |',
+    );
     expect(page('manifest')).toContain('### `choice`');
     expect(page('operations-packages')).toContain('## `packages.reload`');
     expect(page('operations')).toContain('## `docs.read`');
@@ -84,14 +131,16 @@ describe('renderTypes', () => {
   const types = renderTypes(declarations);
   const type = (name: string) => types.find((t) => t.title === name)?.text ?? '';
 
-  it("gives each type a page outside the sidebar, by its name in lower case", () => {
+  it('gives each type a page outside the sidebar, by its name in lower case', () => {
     expect(types.find((t) => t.title === 'StandardView')?.slug).toBe('standardview');
     for (const { text } of types) expect(text).toMatch(/^---\n# Made by scripts\/docs\.ts.*\ntitle: ".+"\ndescription: ".+"\neditUrl: false\n---\n/);
   });
 
   it('links the functions and types that use it, and the types it names', () => {
     expect(type('StandardView')).toContain('**Used by:** [`cadflow.view.turnTo`](/packages/reference/view/#cadflowviewturnto)');
-    expect(type('EventMap')).toMatch(/\*\*Used by:\*\* .*\[`cadflow\.events\.emit`\]\(\/packages\/reference\/cadflow\/#cadfloweventsemit\), .*\[`Handler`\]\(\/packages\/types\/handler\/\)/);
+    expect(type('EventMap')).toMatch(
+      /\*\*Used by:\*\* .*\[`cadflow\.events\.emit`\]\(\/packages\/reference\/cadflow\/#cadfloweventsemit\), .*\[`Handler`\]\(\/packages\/types\/handler\/\)/,
+    );
     expect(type('ScreenTools')).toBe('');
   });
 });
@@ -157,7 +206,12 @@ describe('renderLlms', () => {
 
   it('links only to reference pages and guides that exist', () => {
     const links = [...llms.matchAll(/\]\((?!https?:)([^)#]+)/g)].map((m) => m[1]!);
-    const known = ['guides/first.md', ...renderReference(declarations).map((p) => `reference/${p.slug}.md`), ...renderTypes(declarations).map((p) => `types/${p.slug}.md`), 'changes.md'];
+    const known = [
+      'guides/first.md',
+      ...renderReference(declarations).map((p) => `reference/${p.slug}.md`),
+      ...renderTypes(declarations).map((p) => `types/${p.slug}.md`),
+      'changes.md',
+    ];
     expect(links).toEqual(expect.arrayContaining(['guides/first.md', 'reference/cadflow.md', 'reference/operations.md', 'types/standardview.md']));
     expect(links.filter((link) => !known.includes(link) && !guideExists(link))).toEqual([]);
   });
@@ -187,7 +241,8 @@ describe('appFiles', () => {
   it('serves each page as plain Markdown, with no Markdoc tag or site path left', () => {
     const pages = Object.entries(files).filter(([file]) => file.endsWith('.md'));
     expect(pages.length).toBeGreaterThan(30);
-    for (const [file, text] of pages) expect({ file, left: /\{%|\]\(\/(?!\/)/.exec(text.replaceAll(/```[\s\S]*?```/g, ''))?.[0] }).toEqual({ file, left: undefined });
+    for (const [file, text] of pages)
+      expect({ file, left: /\{%|\]\(\/(?!\/)/.exec(text.replaceAll(/```[\s\S]*?```/g, ''))?.[0] }).toEqual({ file, left: undefined });
   });
 });
 

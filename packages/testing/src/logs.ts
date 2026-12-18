@@ -12,7 +12,7 @@ export async function logMark(client: ControlClient): Promise<number> {
  * It gives up after about `within` ms, so a line that never comes fails the run and names the line.
  */
 export async function logLine(client: ControlClient, text: string, after: number, within = 120_000): Promise<string> {
-  for (const end = Date.now() + within; Date.now() < end; ) {
+  for (const end = Date.now() + within; Date.now() < end;) {
     const { lines, next } = await client.call(logsRead, { after, grep: text, wait: true });
     if (lines[0]) return `${lines[0].source}: ${lines[0].message}`;
     after = next;

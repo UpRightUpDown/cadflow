@@ -31,13 +31,23 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
   // A refusal is `failed`, which says why wherever the person asked; `not-available` from a command
   // of cadflow's own would go unsaid (sayFailures).
   const launcher = (): string => {
-    if (options.launcher === null) throw new OperationError('failed', 'A cadflow run from source has no command line of its own to put on your PATH. Run npx cadflow in the repository instead.');
+    if (options.launcher === null)
+      throw new OperationError(
+        'failed',
+        'A cadflow run from source has no command line of its own to put on your PATH. Run npx cadflow in the repository instead.',
+      );
     if (options.appImage) {
-      throw new OperationError('failed', 'An AppImage has its files only while it runs, so it puts no cadflow command on your PATH. On Linux, run npx cadflow in a clone of cadflow\'s repository instead.');
+      throw new OperationError(
+        'failed',
+        "An AppImage has its files only while it runs, so it puts no cadflow command on your PATH. On Linux, run npx cadflow in a clone of cadflow's repository instead.",
+      );
     }
     // macOS runs a downloaded app from a temporary copy until it is moved, and the copy goes when it quits.
     if (options.launcher.includes('/AppTranslocation/')) {
-      throw new OperationError('failed', 'macOS runs this cadflow from a temporary copy, which goes when it quits. Move cadflow to your Applications folder, start it from there, then try again.');
+      throw new OperationError(
+        'failed',
+        'macOS runs this cadflow from a temporary copy, which goes when it quits. Move cadflow to your Applications folder, start it from there, then try again.',
+      );
     }
     return options.launcher;
   };
@@ -70,7 +80,10 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
       const link = join(folder, 'cadflow');
       // A terminal looks in /usr/local/bin already. The folder in the home folder it may not, and an app
       // started from the Dock has too short a PATH to tell.
-      const told = folder === options.folders.at(-1) && !options.path.split(delimiter).includes(folder) ? ` Add ${folder} to your PATH if your terminal does not find it.` : '';
+      const told =
+        folder === options.folders.at(-1) && !options.path.split(delimiter).includes(folder)
+          ? ` Add ${folder} to your PATH if your terminal does not find it.`
+          : '';
       const found = await readlink(link).catch(() => null);
       if (found === target) return `The cadflow command line is already on your PATH, as ${link}.${told}`;
       // Another cadflow's link, or one to nothing, gives way; anything else, such as an npm link, stays.
@@ -85,7 +98,9 @@ export function commandLine(options: Options): { add: () => Promise<string>; rem
     remove: async () => {
       launcher();
       const links = options.folders.map((folder) => join(folder, 'cadflow'));
-      const ours = (await Promise.all(links.map(async (link) => (launcherLink((await readlink(link).catch(() => null)) ?? '') ? link : null)))).filter((link) => link !== null);
+      const ours = (await Promise.all(links.map(async (link) => (launcherLink((await readlink(link).catch(() => null)) ?? '') ? link : null)))).filter(
+        (link) => link !== null,
+      );
       if (ours.length === 0) return 'The cadflow command line was not on your PATH.';
       await Promise.all(ours.map((link) => onDisk(`remove ${link}`, () => rm(link))));
       return `The cadflow command line is off your PATH: ${ours.join(' and ')} ${ours.length === 1 ? 'is' : 'are'} gone.`;
@@ -118,7 +133,13 @@ function plain(path: string): string {
 
 async function writable(folders: string[]): Promise<string> {
   for (const folder of folders) {
-    if (await access(folder, constants.W_OK).then(() => true, () => false)) return folder;
+    if (
+      await access(folder, constants.W_OK).then(
+        () => true,
+        () => false,
+      )
+    )
+      return folder;
   }
   const last = folders.at(-1)!;
   await onDisk(`make ${last}`, () => mkdir(last, { recursive: true }));
@@ -141,7 +162,10 @@ function launcherLink(target: string): boolean {
 
 // Through a link, from the link's own folder, as a terminal would.
 async function exists(path: string): Promise<boolean> {
-  return await access(path).then(() => true, () => false);
+  return await access(path).then(
+    () => true,
+    () => false,
+  );
 }
 
 // Node has no registry API, so reg.exe reads and writes Path. Its export and import carry a value's
@@ -177,7 +201,8 @@ export function parsePath(text: string, key: string): PathValue {
   const start = lines.findIndex((each) => heading.test(each));
   // reg export names the key as it was asked for. An export of another key, or an empty one, read as
   // this key's would put that key's Path, or none, in place of the person's.
-  if (lines[start]?.toLowerCase() !== `[hkey_current_user\\${key}]`.toLowerCase()) throw new OperationError('failed', 'cadflow could not read your PATH, so it left it alone.');
+  if (lines[start]?.toLowerCase() !== `[hkey_current_user\\${key}]`.toLowerCase())
+    throw new OperationError('failed', 'cadflow could not read your PATH, so it left it alone.');
   for (const line of lines.slice(start + 1)) {
     if (heading.test(line)) break;
     const found = /^"((?:[^"\\]|\\.)*)"=(.*)$/.exec(line);
@@ -187,7 +212,12 @@ export function parsePath(text: string, key: string): PathValue {
     if (data.startsWith('"')) return { name, type: 'hex(1)', value: unescape(data.slice(1, -1)) };
     const hex = /^hex\(([12])\):(.*)$/.exec(data);
     if (!hex) throw new OperationError('failed', 'Your PATH is stored as a kind of value cadflow does not change, so it left it alone.');
-    const bytes = Buffer.from(hex[2]!.split(',').filter(Boolean).map((byte) => Number.parseInt(byte, 16)));
+    const bytes = Buffer.from(
+      hex[2]!
+        .split(',')
+        .filter(Boolean)
+        .map((byte) => Number.parseInt(byte, 16)),
+    );
     return { name, type: `hex(${hex[1]})` as PathValue['type'], value: bytes.toString('utf16le').replace(/\0+$/, '') };
   }
   return { name: 'Path', type: 'hex(2)', value: '' };
@@ -219,7 +249,10 @@ async function withFile<T>(use: (file: string) => Promise<T>): Promise<T> {
 async function reg(args: string[], folder: string): Promise<void> {
   try {
     // By its full path: Windows would look for a bare name in the folder cadflow runs in first.
-    await run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe'), args, { windowsHide: true, env: { ...process.env, TEMP: folder, TMP: folder } });
+    await run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe'), args, {
+      windowsHide: true,
+      env: { ...process.env, TEMP: folder, TMP: folder },
+    });
   } catch (error) {
     const said = String((error as { stderr?: unknown }).stderr ?? '').trim();
     throw new OperationError('failed', `cadflow could not change your PATH${said ? `: ${said}` : '.'}`, { cause: error });

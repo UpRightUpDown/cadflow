@@ -29,7 +29,8 @@ export function pack(folder: string, out: string): { archive: string; release: s
       // The release folder itself, when it sits inside the package folder, is left out too.
       if (item.name.startsWith('.') || item.name === 'node_modules' || path === target) continue;
       if (item.isDirectory()) walk(path);
-      else if (item.isFile() && !(dir === root && item.name === releaseRecord)) files.push({ path: relative(root, path).split(sep).join('/'), data: readFileSync(path) });
+      else if (item.isFile() && !(dir === root && item.name === releaseRecord))
+        files.push({ path: relative(root, path).split(sep).join('/'), data: readFileSync(path) });
     }
   };
   walk(root);

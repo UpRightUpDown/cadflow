@@ -65,7 +65,12 @@ export const short = command({
   input: { edges: pick(measured), under: positiveLength('2 mm'), over: positiveLength(undefined, { optional: true }) },
   output: measured,
   run({ edges, under, over }) {
-    const checks: [Is<typeof edges, Edge<'length'>[]>, Is<typeof under, Length>, Is<typeof over, Length | undefined>, Is<Edge<undefined>, { id: string; path?: string[] }>] = [true, true, true, true];
+    const checks: [
+      Is<typeof edges, Edge<'length'>[]>,
+      Is<typeof under, Length>,
+      Is<typeof over, Length | undefined>,
+      Is<Edge<undefined>, { id: string; path?: string[] }>,
+    ] = [true, true, true, true];
     return checks.length > 0 ? edges.filter((edge) => edge.length.lt(under)) : [];
   },
 });

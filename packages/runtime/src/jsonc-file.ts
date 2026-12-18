@@ -106,8 +106,7 @@ function remove(text: string, path: JSONPath): string {
   const parent = root && (path.length > 1 ? findNodeAtLocation(root, path.slice(0, -1)) : root);
   const siblings = parent?.children ?? [];
   const key = path.at(-1);
-  const index =
-    parent?.type === 'array' ? (key as number) : siblings.findIndex((property) => property.children?.[0]?.value === key);
+  const index = parent?.type === 'array' ? (key as number) : siblings.findIndex((property) => property.children?.[0]?.value === key);
   const item = siblings[index];
   if (!item) return text;
   const previous = siblings[index - 1];

@@ -6,7 +6,22 @@
 // It runs in the page's own world, as onshape-base.ts says. Nothing here changes the model or the
 // person's own settings, and nothing sends anything to Onshape but the named views' read.
 
-import { call, fail, Failure, has, Missing, oneNamed, sendToOnshape, shapeless, type Any, type CallFlags, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
+import {
+  call,
+  fail,
+  Failure,
+  has,
+  Missing,
+  oneNamed,
+  sendToOnshape,
+  shapeless,
+  type Any,
+  type CallFlags,
+  type PageWorld,
+  type Piece,
+  type Place,
+  type ToolkitFunction,
+} from './onshape-base.ts';
 
 import { drawnNeeds, type WaitDrawn } from './onshape-page.ts';
 
@@ -31,7 +46,10 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     getOrthographicCamera(): { top: number; bottom: number };
   };
   type PartStudio = {
-    bodyComponent: { bodyMetaData: Record<string, unknown>; getBodyOccurrenceData(part: string, at: number): { getVisibility(): number; setVisibility(value: number): void } | null };
+    bodyComponent: {
+      bodyMetaData: Record<string, unknown>;
+      getBodyOccurrenceData(part: string, at: number): { getVisibility(): number; setVisibility(value: number): void } | null;
+    };
   };
   type Selection = { suppressInteriorHighlight: boolean; getIdForCollection(): string };
   type List = { models: Selection[]; add(selections: Selection[]): void; remove(selections: Selection[]): void; on(event: string, fn: () => void): void };
@@ -53,11 +71,21 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   };
   // Each kind of Onshape's highlight and its color, fill then edge, red, green, blue and alpha from 0 to 1.
   type Kinds = {
-    reference: { highlights: Record<string, { color1: number[]; colorBorder: number[] } | undefined>; updateHighlightColor(type: string, rgb?: number[]): void };
+    reference: {
+      highlights: Record<string, { color1: number[]; colorBorder: number[] } | undefined>;
+      updateHighlightColor(type: string, rgb?: number[]): void;
+    };
     resources: { invalidateHighlightTexture(): void };
   };
   type Shown = { getVisibility(): number; setVisibility(value: number): void };
-  type PictureCamera = { eye: ArrayLike<number>; clone(): PictureCamera; copyFrom(camera: unknown): void; setViewPositionAndOrientation(eye: ArrayLike<number>, direction: ArrayLike<number>, up: ArrayLike<number>): void; setExtents(extents: number[]): void; getFrame(): unknown };
+  type PictureCamera = {
+    eye: ArrayLike<number>;
+    clone(): PictureCamera;
+    copyFrom(camera: unknown): void;
+    setViewPositionAndOrientation(eye: ArrayLike<number>, direction: ArrayLike<number>, up: ArrayLike<number>): void;
+    setExtents(extents: number[]): void;
+    getFrame(): unknown;
+  };
   type PictureKit = {
     viewer: Any & {
       getCamera(): PictureCamera;
@@ -69,14 +97,25 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     fitter: { getZoomFitTargetCamera(frame: unknown, bounds: unknown, withoutPanels: boolean): PictureCamera | null };
     canvas: { width: number; height: number; toDataURL(type: string): string };
   };
-  type Preferences = { isolateGhostSliderValue: number; isolateTranslucentSliderValue: number; isolateMakeTranslucentModeEnabled: boolean; isolateEnableSelectionDesire: boolean };
+  type Preferences = {
+    isolateGhostSliderValue: number;
+    isolateTranslucentSliderValue: number;
+    isolateMakeTranslucentModeEnabled: boolean;
+    isolateEnableSelectionDesire: boolean;
+  };
   type Isolate = {
     isInIsolateMode(): boolean;
     isolateSelections(list: List): void;
     clearAllIsolateNoAnimation(): void;
     getContextSliderConfig(): { sliderMax: number };
     getContextTranslucencySliderConfig(): { sliderMax: number };
-    currentIsolateManager: { dialog?: { destroySubject?: { subscribe(fn: () => void): unknown } } | null; enableTranslucentMode(): void; disableTranslucentMode(exit: boolean, keepRequest: boolean): void; updateActiveModeOpacity(): void; isInPickingMode: boolean };
+    currentIsolateManager: {
+      dialog?: { destroySubject?: { subscribe(fn: () => void): unknown } } | null;
+      enableTranslucentMode(): void;
+      disableTranslucentMode(exit: boolean, keepRequest: boolean): void;
+      updateActiveModeOpacity(): void;
+      isInPickingMode: boolean;
+    };
   };
   const { root: any, use, btTs, messageClass, place } = world;
   // An id Onshape does not show yet: just after a tab opens, its parts are drawn a moment later.
@@ -142,7 +181,9 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   // name: a name only when no id is given.
   const itemId = (given: string) => {
     const listed = shownNames();
-    return listed.some((item) => item.id === given) || !listed.some((item) => item.name === given) ? given : oneNamed(given, listed, shownWords(), shownWhere());
+    return listed.some((item) => item.id === given) || !listed.some((item) => item.name === given)
+      ? given
+      : oneNamed(given, listed, shownWords(), shownWhere());
   };
 
   const pieces: Record<string, Piece> = {
@@ -175,7 +216,8 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
         const reference = has(found, 'getReferenceHighlights') ? call(found, 'getReferenceHighlights') : null;
         const resources = has(found, 'getResources') ? call(found, 'getResources') : null;
         if (!reference || !resources) throw new Missing('Not found.');
-        if (!has(reference, 'updateHighlightColor') || typeof (reference as Any).highlights !== 'object' || !has(resources, 'invalidateHighlightTexture')) throw shapeless();
+        if (!has(reference, 'updateHighlightColor') || typeof (reference as Any).highlights !== 'object' || !has(resources, 'invalidateHighlightTexture'))
+          throw shapeless();
         const look = (kind: string) => (reference as Kinds['reference']).highlights[kind] as Any | undefined;
         if (!spareKinds.every((kind) => Array.isArray(look(kind)?.color1) && Array.isArray(look(kind)?.colorBorder))) throw shapeless();
         return { reference, resources } as Kinds;
@@ -196,7 +238,9 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       places: ['partStudio', 'assembly'],
       find: () => {
         const found = activeViewer();
-        const isolate = has(found, 'getIsolatedOccurrenceManager') ? (found as { getIsolatedOccurrenceManager(): unknown }).getIsolatedOccurrenceManager() : null;
+        const isolate = has(found, 'getIsolatedOccurrenceManager')
+          ? (found as { getIsolatedOccurrenceManager(): unknown }).getIsolatedOccurrenceManager()
+          : null;
         const preferences = has(found, 'getViewerPreferences') ? (found as { getViewerPreferences(): Any }).getViewerPreferences() : null;
         if (!isolate || !preferences) throw new Missing('Not found.');
         const current = (isolate as Any).currentIsolateManager;
@@ -219,7 +263,12 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
         const viewer = graphicsNames()?.getActiveViewer;
         const found = typeof viewer === 'function' ? (viewer as () => unknown)() : undefined;
         if (found == null) throw new Missing('Not found.');
-        if (!has(found, 'getCamera', 'animateToView', 'requestDraw', 'getAnimationController') || !has((found as Viewer).getCamera(), 'isPerspective', 'getPerspectiveCamera', 'getOrthographicCamera') || !has((found as Viewer).getAnimationController(), 'isCameraAnimating')) throw shapeless();
+        if (
+          !has(found, 'getCamera', 'animateToView', 'requestDraw', 'getAnimationController') ||
+          !has((found as Viewer).getCamera(), 'isPerspective', 'getPerspectiveCamera', 'getOrthographicCamera') ||
+          !has((found as Viewer).getAnimationController(), 'isCameraAnimating')
+        )
+          throw shapeless();
         return found;
       },
     },
@@ -237,7 +286,8 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       places: ['partStudio', 'assembly'],
       find: () => {
         const names = graphicsNames();
-        if (!has(names, 'loadSectionPlanesFromParameters', 'removeSectionPlanes', 'getCurrentSectionPlaneParameters', 'getMaxSectionPlanes')) throw new Missing('Not found.');
+        if (!has(names, 'loadSectionPlanesFromParameters', 'removeSectionPlanes', 'getCurrentSectionPlaneParameters', 'getMaxSectionPlanes'))
+          throw new Missing('Not found.');
         if (documentController().elementConnection == null) throw shapeless();
         return names;
       },
@@ -278,11 +328,14 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       places: ['partStudio', 'assembly'],
       find: () => {
         if (place() === 'assembly') {
-          const tree = (documentModel().getActiveElement() as { definition?: { assemblyTree?: { pathToNodes?: unknown } } } | null)?.definition?.assemblyTree?.pathToNodes;
+          const tree = (documentModel().getActiveElement() as { definition?: { assemblyTree?: { pathToNodes?: unknown } } } | null)?.definition?.assemblyTree
+            ?.pathToNodes;
           if (!(tree instanceof Map)) throw new Missing('Not found.');
           return instancesIn(tree as Map<string, { getMessageName(): string; displayName?: unknown }>);
         }
-        const list = has(documentController(), 'getActivePartListController') ? (call(documentController(), 'getActivePartListController') as { partListModel?: unknown } | null)?.partListModel : undefined;
+        const list = has(documentController(), 'getActivePartListController')
+          ? (call(documentController(), 'getActivePartListController') as { partListModel?: unknown } | null)?.partListModel
+          : undefined;
         if (list == null) throw new Missing('Not found.');
         if (!has(list, 'getPartsArray')) throw shapeless();
         return (call(list, 'getPartsArray') as { id: unknown; name: unknown }[]).map((p) => ({ id: String(p.id), name: String(p.name) }));
@@ -319,7 +372,10 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
         .then(start)
         .then(
           (value) => (clearTimeout(timer), resolve(value)),
-          (error: unknown) => (clearTimeout(timer), reject(error instanceof Failure ? error : fail('failed', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
+          (error: unknown) => (
+            clearTimeout(timer),
+            reject(error instanceof Failure ? error : fail('failed', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))
+          ),
         );
     });
 
@@ -327,7 +383,8 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   // Adding 0 makes -0 plain 0.
   const mm = (meters: number) => Math.round(meters * 1e6) / 1e3 + 0;
   const vectorOf = (given: unknown, what: string): Vector => {
-    if (!Array.isArray(given) || given.length !== 3 || !given.every((n) => typeof n === 'number' && Number.isFinite(n))) throw new RangeError(`${what} is three numbers, such as [0, 0, 1].`);
+    if (!Array.isArray(given) || given.length !== 3 || !given.every((n) => typeof n === 'number' && Number.isFinite(n)))
+      throw new RangeError(`${what} is three numbers, such as [0, 0, 1].`);
     return given as Vector;
   };
   const unit = (v: Vector, what: string): Vector => {
@@ -355,23 +412,28 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
 
   // Whether the view shows a camera, in meters: where it looks from and along, its up, its projection,
   // and the height an orthographic view shows.
-  const shows = (viewer: Viewer, want: { eye: ArrayLike<number>; direction: ArrayLike<number>; up: ArrayLike<number>; perspective: boolean; height: number }) => () => {
-    const c = viewer.getCamera();
-    // An orthographic view shows the same from anywhere along its direction, and Onshape moves its
-    // eye there to keep the model in front of it.
-    const moved = Array.from(c.eye, (n, i) => n - want.eye[i]!) as Vector;
-    const along = want.perspective ? 0 : dot(moved, Array.from(want.direction) as Vector);
-    const off = moved.map((n, i) => n - along * want.direction[i]!);
-    const extent = want.perspective || Math.abs(c.top - c.bottom - want.height) <= 1e-6 * want.height;
-    return c.isPerspective() === want.perspective && near(off, [0, 0, 0], 1e-6) && near(c.direction, want.direction, 1e-6) && near(c.up, want.up, 1e-6) && extent;
-  };
+  const shows =
+    (viewer: Viewer, want: { eye: ArrayLike<number>; direction: ArrayLike<number>; up: ArrayLike<number>; perspective: boolean; height: number }) => () => {
+      const c = viewer.getCamera();
+      // An orthographic view shows the same from anywhere along its direction, and Onshape moves its
+      // eye there to keep the model in front of it.
+      const moved = Array.from(c.eye, (n, i) => n - want.eye[i]!) as Vector;
+      const along = want.perspective ? 0 : dot(moved, Array.from(want.direction) as Vector);
+      const off = moved.map((n, i) => n - along * want.direction[i]!);
+      const extent = want.perspective || Math.abs(c.top - c.bottom - want.height) <= 1e-6 * want.height;
+      return (
+        c.isPerspective() === want.perspective && near(off, [0, 0, 0], 1e-6) && near(c.direction, want.direction, 1e-6) && near(c.up, want.up, 1e-6) && extent
+      );
+    };
 
   // A camera as setCamera and picture take it, with only the fields `allowed`.
   function cameraOf(given: unknown, fn: string, allowed: string[]): Any {
-    if (typeof given !== 'object' || given === null || Array.isArray(given)) throw new RangeError(`Give ${fn} a camera, such as { eye: [100, -100, 100], direction: [-1, 1, -1], up: [0, 0, 1] }.`);
+    if (typeof given !== 'object' || given === null || Array.isArray(given))
+      throw new RangeError(`Give ${fn} a camera, such as { eye: [100, -100, 100], direction: [-1, 1, -1], up: [0, 0, 1] }.`);
     const camera = given as Any;
     for (const key of Object.keys(camera)) if (!allowed.includes(key)) throw new RangeError(`A camera for ${fn} has ${allowed.join(', ')}, not ${key}.`);
-    if (camera.height !== undefined && camera.height !== null && !(typeof camera.height === 'number' && Number.isFinite(camera.height) && camera.height > 0)) throw new RangeError('height is the millimeters the view shows top to bottom, more than 0.');
+    if (camera.height !== undefined && camera.height !== null && !(typeof camera.height === 'number' && Number.isFinite(camera.height) && camera.height > 0))
+      throw new RangeError('height is the millimeters the view shows top to bottom, more than 0.');
     return camera;
   }
   // Where a camera looks, as unit vectors. The up the view shows is the one square to where it looks.
@@ -407,11 +469,20 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
         isPerspective: perspective,
         angle: now.getPerspectiveCamera().angle,
       });
-    await turnView(start, shows(viewer, { eye, direction, up, perspective, height: 2 * half }), 'Onshape did not turn the view to that camera. It may still be loading the model: try again.');
+    await turnView(
+      start,
+      shows(viewer, { eye, direction, up, perspective, height: 2 * half }),
+      'Onshape did not turn the view to that camera. It may still be loading the model: try again.',
+    );
     return cameraNow();
   }
 
-  type NamedView = Any & { viewMatrix: number[]; cameraViewport?: number[]; isPerspective: boolean; sectionPlaneParameters?: { center: Any; normal: Any; tangent: Any }[] };
+  type NamedView = Any & {
+    viewMatrix: number[];
+    cameraViewport?: number[];
+    isPerspective: boolean;
+    sectionPlaneParameters?: { center: Any; normal: Any; tangent: Any }[];
+  };
   async function namedViews(): Promise<Record<string, NamedView>> {
     const connection = use('namedViews');
     const ask = Object.assign(new (messageClass('ui.GBTUiGetNamedViewsCall'))(), { elementId: documentModel().getActiveElement()?.get('elementId') });
@@ -439,16 +510,35 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       else {
         const v3 = (p: Any) => new Float64Array([Number(p.x), Number(p.y), Number(p.z)]);
         const v4 = (p: Any) => new Float64Array([Number(p.x), Number(p.y), Number(p.z), 0]);
-        call(sections, 'loadSectionPlanesFromParameters', planes.map((p) => ({ center: v3(p.center), normal: v4(p.normal), tangent: v4(p.tangent) })), documentController().elementConnection, viewer);
+        call(
+          sections,
+          'loadSectionPlanesFromParameters',
+          planes.map((p) => ({ center: v3(p.center), normal: v4(p.normal), tangent: v4(p.tangent) })),
+          documentController().elementConnection,
+          viewer,
+        );
       }
     };
     const m = view.viewMatrix;
-    const camera = { eye: m.slice(12, 15), direction: m.slice(8, 11).map((n) => -n), up: m.slice(4, 7), perspective: view.isPerspective === true, height: view.isPerspective === true ? 0 : view.cameraViewport![0]! - view.cameraViewport![1]! };
+    const camera = {
+      eye: m.slice(12, 15),
+      direction: m.slice(8, 11).map((n) => -n),
+      up: m.slice(4, 7),
+      perspective: view.isPerspective === true,
+      height: view.isPerspective === true ? 0 : view.cameraViewport![0]! - view.cameraViewport![1]!,
+    };
     await turnView(start, shows(viewer, camera), `Onshape did not turn the view to ${args.name}. It may still be loading the model: try again.`);
   }
 
   // The render modes Onshape's view menu offers, by plain names. Its mode 5 is not one of them.
-  const modes: Record<string, number> = { shaded: 0, shadedWithoutEdges: 1, shadedWithHiddenEdges: 2, hiddenEdgesRemoved: 3, hiddenEdgesVisible: 4, translucent: 6 };
+  const modes: Record<string, number> = {
+    shaded: 0,
+    shadedWithoutEdges: 1,
+    shadedWithHiddenEdges: 2,
+    hiddenEdgesRemoved: 3,
+    hiddenEdgesVisible: 4,
+    translucent: 6,
+  };
   const modeName = (n: number) => Object.keys(modes).find((name) => modes[name] === n) ?? 'analysis';
   function setRenderMode(args: Any): unknown {
     const mode = args.mode;
@@ -456,7 +546,8 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     call(use('renderModes'), 'updateRenderingMode', modes[mode]);
     // Onshape keeps its mode while an analysis needs it, and says why in a notice of its own.
     const now = (use('viewCamera') as Viewer).getRenderingMode();
-    if (now !== modes[mode]) throw fail('rejected', `Onshape kept the view ${modeName(now)}, as it does while an analysis such as interference detection is on.`);
+    if (now !== modes[mode])
+      throw fail('rejected', `Onshape kept the view ${modeName(now)}, as it does while an analysis such as interference detection is on.`);
     return mode;
   }
 
@@ -478,7 +569,11 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       // Any direction in the plane does for its tangent: the section view draws the cut the same.
       const across: Vector = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
       const tangent = unit(cross(n, across), 'tangent');
-      return { center: new Float64Array(vectorOf(point, `Plane ${i + 1}'s point`).map((v) => v / 1000)), normal: new Float64Array([...n, 0]), tangent: new Float64Array([...tangent, 0]) };
+      return {
+        center: new Float64Array(vectorOf(point, `Plane ${i + 1}'s point`).map((v) => v / 1000)),
+        normal: new Float64Array([...n, 0]),
+        tangent: new Float64Array([...tangent, 0]),
+      };
     });
     const viewer = use('viewCamera') as Viewer;
     call(sections, 'removeSectionPlanes');
@@ -498,16 +593,21 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     return given.map((item: unknown) => {
       if (named(item)) return itemId(item as string);
       const { instance, path, id } = (item ?? {}) as { instance?: unknown; path?: unknown; id?: unknown };
-      if (named(id) && path === undefined && named(instance)) return { instance: place() === 'assembly' ? itemId(instance as string) : (instance as string), id: id as string };
-      if (named(id) && instance === undefined && Array.isArray(path) && path.length > 0 && path.every(named)) return { path: path as string[], id: id as string };
-      throw new RangeError('Each item is an id, such as "JHD", or in an Assembly a face or edge of an instance, as { instance, id }, { path, id } or an Item the selection gives.');
+      if (named(id) && path === undefined && named(instance))
+        return { instance: place() === 'assembly' ? itemId(instance as string) : (instance as string), id: id as string };
+      if (named(id) && instance === undefined && Array.isArray(path) && path.length > 0 && path.every(named))
+        return { path: path as string[], id: id as string };
+      throw new RangeError(
+        'Each item is an id, such as "JHD", or in an Assembly a face or edge of an instance, as { instance, id }, { path, id } or an Item the selection gives.',
+      );
     });
   };
   // A highlight is its items with one look, or a list of groups, each { items, color?, outline? }.
   const isGroup = (given: unknown) => typeof given === 'object' && given !== null && 'items' in given;
   function highlightGroups(args: Any): Highlighted[] {
     const grouped = Array.isArray(args.items) && args.items.some(isGroup);
-    if (grouped && (args.outline !== undefined || args.color !== undefined)) throw new RangeError('Give outline and color in each group, not beside the list of groups.');
+    if (grouped && (args.outline !== undefined || args.color !== undefined))
+      throw new RangeError('Give outline and color in each group, not beside the list of groups.');
     const given = grouped ? (args.items as unknown[]) : [{ items: args.items, outline: args.outline, color: args.color }];
     return given.map((group) => {
       if (!isGroup(group)) throw new RangeError('Give a list of items, or a list of groups, each { items, color?, outline? }, not both in one list.');
@@ -577,7 +677,11 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
         continue;
       }
       const free = spare.find((kind) => ![...kinds.values()].includes(kind));
-      if (!free) throw fail('busy', `A tab shows highlights in at most ${spareKinds.length} colors at once, besides the comment blue. Use a color already showing, or clear a highlight first.`);
+      if (!free)
+        throw fail(
+          'busy',
+          `A tab shows highlights in at most ${spareKinds.length} colors at once, besides the comment blue. Use a color already showing, or clear a highlight first.`,
+        );
       kinds.set(color, free);
     }
     return kinds;
@@ -611,7 +715,10 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       }
     } else {
       if (!ownAlphas.has(kind)) ownAlphas.set(kind, { fill: look().color1[3]!, edge: look().colorBorder[3]! });
-      reference.updateHighlightColor(kind, [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255));
+      reference.updateHighlightColor(
+        kind,
+        [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255),
+      );
       // Every lent color looks as the comment's does: half see-through, with a firmer edge.
       look().color1[3] = 0.5;
       look().colorBorder[3] = 0.8;
@@ -710,7 +817,8 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       list.on('reset', () => {
         try {
           const entry = drawn.get(kind);
-          if (entry && kit.manager.selectionListNameToListAndHighlightType.has(listNameOf(kind))) asComment(kit, kind, () => kit.manager.resetSelectionListHighlights(entry.list, listNameOf(kind), kind));
+          if (entry && kit.manager.selectionListNameToListAndHighlightType.has(listNameOf(kind)))
+            asComment(kit, kind, () => kit.manager.resetSelectionListHighlights(entry.list, listNameOf(kind), kind));
         } catch {
           // The kind goes back to Onshape, and the next highlight call draws cadflow's list anew.
           try {
@@ -749,7 +857,8 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   function isolate(owner: string, args: Record<string, unknown>): void {
     const given = items(args.items);
     const { opacity, internal, selectable } = args;
-    if (opacity !== undefined && (typeof opacity !== 'number' || !(opacity >= 0 && opacity <= 1))) throw new RangeError('opacity is a number from 0, unseen, to 1, as solid as Onshape allows.');
+    if (opacity !== undefined && (typeof opacity !== 'number' || !(opacity >= 0 && opacity <= 1)))
+      throw new RangeError('opacity is a number from 0, unseen, to 1, as solid as Onshape allows.');
     if (internal !== undefined && typeof internal !== 'boolean') throw new RangeError('internal is true or false.');
     if (selectable !== undefined && typeof selectable !== 'boolean') throw new RangeError('selectable is true or false.');
     const kit = use('isolate') as IsolateKit;
@@ -823,19 +932,24 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       const names = call(kit.viewer, 'getOccurrenceIdManager');
       const data = call(kit.viewer, 'getOccurrenceDataManager');
       // A sub-assembly that holds a kept instance stays too, or hiding it could hide what it holds.
-      return paths.filter((path) => !only.some((id) => within(path, id) || within(id, path))).flatMap((path) => (call(data, 'getOccurrenceData', call(names, 'getIdForName', path)) as Shown | null) ?? []);
+      return paths
+        .filter((path) => !only.some((id) => within(path, id) || within(id, path)))
+        .flatMap((path) => (call(data, 'getOccurrenceData', call(names, 'getIdForName', path)) as Shown | null) ?? []);
     }
     const parts = (manager.displayedPartStudio as PartStudio | null | undefined)?.bodyComponent;
     if (!parts) throw shapeless();
     for (const id of only) if (!(id in parts.bodyMetaData)) throw missing(id);
-    return Object.keys(parts.bodyMetaData).filter((part) => !only.includes(part)).flatMap((part) => parts.getBodyOccurrenceData(part, 0) ?? []);
+    return Object.keys(parts.bodyMetaData)
+      .filter((part) => !only.includes(part))
+      .flatMap((part) => parts.getBodyOccurrenceData(part, 0) ?? []);
   }
 
   // A picture of the view as it draws the model, from a camera of its own and with only some parts
   // or instances, drawn and read in one go with the person's view drawn again after it, so the
   // screen never shows it. Onshape's own print and image of the view draw the same way.
   async function picture(args: Any): Promise<{ format: 'png'; data: string; width: number; height: number }> {
-    for (const key of Object.keys(args)) if (!['camera', 'items', 'fit'].includes(key)) throw new RangeError(`picture takes camera, items and fit, not ${key}.`);
+    for (const key of Object.keys(args))
+      if (!['camera', 'items', 'fit'].includes(key)) throw new RangeError(`picture takes camera, items and fit, not ${key}.`);
     if (args.fit !== undefined && typeof args.fit !== 'boolean') throw new RangeError('fit is true or false.');
     const camera = args.camera === undefined ? null : cameraOf(args.camera, 'picture', ['eye', 'direction', 'up', 'height']);
     const turn = camera && turnOf(camera);

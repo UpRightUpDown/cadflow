@@ -58,17 +58,13 @@ describe('Settings', () => {
     const { settings } = settingsIn('{\n  "tabs.restore": false\n  "search.engine": "bing"\n}');
     expect(settings.get('tabs.restore')).toBe(false);
     expect(settings.get('search.engine')).toBe('bing');
-    expect(settings.problems).toEqual([
-      { file: 'settings.json', line: 3, message: 'On this line a comma is missing. The rest of the file is in use.' },
-    ]);
+    expect(settings.problems).toEqual([{ file: 'settings.json', line: 3, message: 'On this line a comma is missing. The rest of the file is in use.' }]);
   });
 
   it('names a setting written twice, uses the last, and changes it only once one is gone', () => {
     const { settings, path } = settingsIn('{\n  "search.engine": "google",\n  "search.engine": "bing"\n}');
     expect(settings.get('search.engine')).toBe('bing');
-    expect(settings.problems).toEqual([
-      { file: 'settings.json', line: 3, message: 'search.engine is set more than once. The last one that fits is in use.' },
-    ]);
+    expect(settings.problems).toEqual([{ file: 'settings.json', line: 3, message: 'search.engine is set more than once. The last one that fits is in use.' }]);
     expect(() => settings.set('search.engine', 'google')).toThrow(expect.objectContaining({ code: 'not-saved' }));
     expect(() => settings.reset('search.engine')).toThrow(expect.objectContaining({ code: 'not-saved' }));
     expect(readFileSync(path, 'utf8')).toContain('"search.engine": "bing"');
@@ -148,7 +144,19 @@ describe('Settings', () => {
     const heard: string[][] = [];
     settings.onChange((ids) => heard.push(ids));
     const remove = settings.define([
-      { id: 'acme.views.view', title: 'View', description: '', group: 'Acme views', package: 'acme.views', type: 'choice', options: [{ value: 'top', label: 'Top' }, { value: 'front', label: 'Front' }], default: 'front' },
+      {
+        id: 'acme.views.view',
+        title: 'View',
+        description: '',
+        group: 'Acme views',
+        package: 'acme.views',
+        type: 'choice',
+        options: [
+          { value: 'top', label: 'Top' },
+          { value: 'front', label: 'Front' },
+        ],
+        default: 'front',
+      },
     ]);
     expect(settings.get('acme.views.view')).toBe('top');
     expect(settings.problems).toEqual([]);
@@ -175,7 +183,7 @@ describe('Settings', () => {
     expect(settings.problems.map((p) => p.message)).toEqual(['cadflow has no setting named tabs.such.', 'cadflow has no setting named acme.views.veiw.']);
   });
 
-  it("forgets every value of the settings it picks, and only those", () => {
+  it('forgets every value of the settings it picks, and only those', () => {
     const { settings, path } = settingsIn(`{
   // mine
   "acme.notes.view": "top",
@@ -192,7 +200,17 @@ describe('Settings', () => {
     const common = { description: '', group: 'Acme', package: 'acme' };
     const kinds: SettingDefinition[] = [
       { ...common, id: 'acme.clearance', title: 'Clearance', type: 'number', default: 0.2, min: 0, max: 5 },
-      { ...common, id: 'acme.standards', title: 'Standards', type: 'choices', options: [{ value: 'iso', label: 'ISO' }, { value: 'din', label: 'DIN' }], default: ['iso'] },
+      {
+        ...common,
+        id: 'acme.standards',
+        title: 'Standards',
+        type: 'choices',
+        options: [
+          { value: 'iso', label: 'ISO' },
+          { value: 'din', label: 'DIN' },
+        ],
+        default: ['iso'],
+      },
       { ...common, id: 'acme.insert', title: 'Insert', type: 'key', default: '' },
       { ...common, id: 'acme.highlight', title: 'Highlight', type: 'color', default: '#e0792f' },
       { ...common, id: 'acme.prefixes', title: 'Prefixes', type: 'list', default: ['BP-'] },
@@ -234,7 +252,10 @@ describe('Settings', () => {
     });
 
     it("takes as the person's value just what a manifest takes as a default", () => {
-      const options = [{ value: 'iso', label: 'ISO' }, { value: 'din', label: 'DIN' }];
+      const options = [
+        { value: 'iso', label: 'ISO' },
+        { value: 'din', label: 'DIN' },
+      ];
       const cases: [object, unknown][] = [
         [{ type: 'boolean' }, true],
         [{ type: 'boolean' }, 'yes'],
@@ -289,7 +310,11 @@ describe('Settings', () => {
     it('writes the keys a setting waits on as it writes the keys themselves', () => {
       const { settings } = settingsIn();
       const when = { setting: 'acme.insert', is: 'mod+k' };
-      settings.define([...kinds, { ...common, id: 'acme.panel', title: 'Panel', type: 'text', default: '', when }, { ...common, id: 'acme.panelkey', title: 'Panel key', type: 'secret', when }]);
+      settings.define([
+        ...kinds,
+        { ...common, id: 'acme.panel', title: 'Panel', type: 'text', default: '', when },
+        { ...common, id: 'acme.panelkey', title: 'Panel key', type: 'secret', when },
+      ]);
       settings.set('acme.insert', 'Mod+K');
       expect(settings.list().find((s) => s.id === 'acme.panel')?.when?.is).toBe(settings.get('acme.insert'));
       expect(settings.list().find((s) => s.id === 'acme.panelkey')?.when?.is).toBe(settings.get('acme.insert'));
@@ -334,7 +359,7 @@ describe('Settings', () => {
       return { settings, path, secrets };
     }
 
-    it("reads a secret only for the package it was given to, after a restart too", () => {
+    it('reads a secret only for the package it was given to, after a restart too', () => {
       // What a removal whose clear failed leaves behind: acme.x's token, still in the store.
       const secrets = store();
       secrets.write('acme.x.token', 'sk-x', 'acme.x');
@@ -370,7 +395,7 @@ describe('Settings', () => {
       expect(settings.secret('acme.key')).toBeNull();
     });
 
-    it("forgets every secret kept for a package, and none of a package whose id starts with its", () => {
+    it('forgets every secret kept for a package, and none of a package whose id starts with its', () => {
       const { settings, secrets } = withSecret();
       settings.define([{ ...secret, id: 'acme.notes.key', package: 'acme.notes' }]);
       settings.set('acme.key', 'sk-123');
@@ -395,10 +420,18 @@ describe('Settings', () => {
       const refused = () => {
         throw new Error('The saved secrets could not be opened');
       };
-      const settings = new Settings([...definitions, secret], join(mkdtempSync(join(tmpdir(), 'cadflow-settings-')), 'settings.json'), { read: refused, has: refused, ownedBy: refused, write: refused, forget: refused });
+      const settings = new Settings([...definitions, secret], join(mkdtempSync(join(tmpdir(), 'cadflow-settings-')), 'settings.json'), {
+        read: refused,
+        has: refused,
+        ownedBy: refused,
+        write: refused,
+        forget: refused,
+      });
       settings.load();
       expect(() => settings.secret('acme.key')).toThrow(expect.objectContaining({ code: 'not-available', message: 'The saved secrets could not be opened' }));
-      expect(() => settings.set('acme.key', 'sk-123')).toThrow(expect.objectContaining({ code: 'not-saved', message: 'The saved secrets could not be opened' }));
+      expect(() => settings.set('acme.key', 'sk-123')).toThrow(
+        expect.objectContaining({ code: 'not-saved', message: 'The saved secrets could not be opened' }),
+      );
       expect(() => settings.reset('acme.key')).toThrow(expect.objectContaining({ code: 'not-saved' }));
       expect(() => settings.forgetSecretsOf('acme')).toThrow(expect.objectContaining({ code: 'not-saved' }));
       expect(settings.list().find((s) => s.id === 'acme.key')).toMatchObject({ value: '', changed: false });

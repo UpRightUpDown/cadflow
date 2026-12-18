@@ -51,7 +51,11 @@ writeFileSync(
 `,
 );
 
-const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) => (error instanceof ControlError ? error.code : String(error)),
+  );
 
 for (const theme of ['light', 'dark'] as const) {
   const { env, press } = keyboard();
@@ -136,7 +140,10 @@ for (const theme of ['light', 'dark'] as const) {
     const entry = listed[1]!.entry!;
     writeFileSync(join(userFolder, 'keys.json'), keysFile.replace('[', '[\n  { "keys": "Ctrl+Alt+Q", "command": "acme.presets.say" },'));
     await poll('the hand edit read', async () => (await client.call(keysList, {})).bindings.some((b) => b.keys === 'Ctrl+Alt+Q'));
-    assert.equal(await refusal(client.call(keysChange, { command: 'acme.presets.say', from: 'Ctrl+Alt+J', source: 'you', entry, args: { under: '1 mm' } })), 'binding-not-found');
+    assert.equal(
+      await refusal(client.call(keysChange, { command: 'acme.presets.say', from: 'Ctrl+Alt+J', source: 'you', entry, args: { under: '1 mm' } })),
+      'binding-not-found',
+    );
     assert.equal(await refusal(client.call(keysRemove, { keys: 'Ctrl+Alt+J', command: 'acme.presets.say', source: 'you', entry })), 'binding-not-found');
     const moved = (await client.call(keysList, {})).bindings.find((b) => b.keys === 'Ctrl+Alt+J')!.entry!;
     await client.call(keysChange, { command: 'acme.presets.say', from: 'Ctrl+Alt+J', source: 'you', entry: moved, args: { under: '1 mm' } });

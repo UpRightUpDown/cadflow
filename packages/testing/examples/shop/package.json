@@ -6,7 +6,14 @@
   "author": "Shop",
   "private": true,
   "type": "module",
-  "cadflow": { "source": "src/index.ts" },
-  "scripts": { "build": "cadflow build .", "check": "tsc" },
-  "devDependencies": { "typescript": "^7" }
+  "cadflow": {
+    "source": "src/index.ts"
+  },
+  "scripts": {
+    "build": "cadflow build .",
+    "check": "tsc"
+  },
+  "devDependencies": {
+    "typescript": "^7"
+  }
 }

@@ -15,7 +15,12 @@ function area(width: number) {
   const style: Record<string, string> = { width: `${width}px` };
   return {
     style,
-    getAttribute: (name: string) => (name === 'style' ? Object.entries(style).map(([key, value]) => `${key}: ${value};`).join(' ') : null),
+    getAttribute: (name: string) =>
+      name === 'style'
+        ? Object.entries(style)
+            .map(([key, value]) => `${key}: ${value};`)
+            .join(' ')
+        : null,
     getBoundingClientRect: () => ({ left: 0, top: 40, width: Number.parseFloat(style.width ?? '0'), height: 600 }),
   };
 }
@@ -27,7 +32,13 @@ function page() {
   const resized: string[] = [];
   const root = {
     addEventListener: () => {},
-    document: { querySelector: (selector: string) => (selector.includes('document-content-container') ? state.current : null), querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} },
+    document: {
+      querySelector: (selector: string) => (selector.includes('document-content-container') ? state.current : null),
+      querySelectorAll: () => [],
+      createElement: () => ({}),
+      body: null,
+      documentElement: {},
+    },
     MutationObserver: class {
       readonly #fn: () => void;
       constructor(fn: () => void) {
@@ -94,7 +105,10 @@ describe('onshapeScreen.makeRoom, other styles', () => {
 // cannot find.
 describe('onshapeScreen without btTs', () => {
   it('says which piece is missing', async () => {
-    const screen = onshapeScreen({ addEventListener: () => {}, document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} } });
+    const screen = onshapeScreen({
+      addEventListener: () => {},
+      document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} },
+    });
     expect(await screen.geometry('x')).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the hover') } });
     expect(screen.pointAt(1, 1)).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the pointDepth') } });
   });
@@ -105,11 +119,30 @@ describe('onshapeScreen without btTs', () => {
 const face = (id: string, extra: Record<string, unknown> = {}) => ({
   selectionId: id,
   type: 0,
-  entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fextrude'], geometries: [{ surfaceType: 0, surfaceParameters: [0.02, 0.01, 0.025, 0, 0, 1], flipComputedNormals: false }] },
+  entityMetaData: {
+    bodyId: 'JID',
+    bodyMetaData: { type: 0 },
+    featureIds: ['Fextrude'],
+    geometries: [{ surfaceType: 0, surfaceParameters: [0.02, 0.01, 0.025, 0, 0, 1], flipComputedNormals: false }],
+  },
   ...extra,
 });
-const vertex = { selectionId: 'JII', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fextrude'], geometries: [{ point: new Float32Array(0) }], meshIncrement: { getPoint: () => new Float32Array([0.04, 0, 0]) } } };
-const plane = { selectionId: 'JDC', type: 0, entityMetaData: { bodyId: 'JDD', featureIds: ['Top'], geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1], flipComputedNormals: false }] } };
+const vertex = {
+  selectionId: 'JII',
+  type: 0,
+  entityMetaData: {
+    bodyId: 'JID',
+    bodyMetaData: { type: 0 },
+    featureIds: ['Fextrude'],
+    geometries: [{ point: new Float32Array(0) }],
+    meshIncrement: { getPoint: () => new Float32Array([0.04, 0, 0]) },
+  },
+};
+const plane = {
+  selectionId: 'JDC',
+  type: 0,
+  entityMetaData: { bodyId: 'JDD', featureIds: ['Top'], geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1], flipComputedNormals: false }] },
+};
 
 function onshape(elementType: number, selected: unknown[], hovered: unknown[] = [], known: unknown[] = [], readers: Record<string, ToolkitFunction> = {}) {
   const listeners: ((event: { clientX: number; clientY: number }) => void)[] = [];
@@ -157,10 +190,23 @@ describe('onshapeScreen, the selection', () => {
       face('JIK'),
       vertex,
       plane,
-      { selectionId: 'JIF', type: 9, entityMetaData: { bodyId: 'JID', featureIds: ['Fextrude'], geometries: [{ point: new Float32Array([0.04, 0, 0.0125]) }] } },
+      {
+        selectionId: 'JIF',
+        type: 9,
+        entityMetaData: { bodyId: 'JID', featureIds: ['Fextrude'], geometries: [{ point: new Float32Array([0.04, 0, 0.0125]) }] },
+      },
       { selectionId: 'JID', type: 2, name: 'Part 1' },
       { selectionId: 'Fextrude', type: 1, featureType: 'extrude' },
-      { selectionId: 'JHole', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fhole'], geometries: [{ surfaceType: 1, surfaceParameters: new Float32Array([0.01, 0.01, 0, 0, 0, 1, 1, 0, 0, 0.003]) }] } },
+      {
+        selectionId: 'JHole',
+        type: 0,
+        entityMetaData: {
+          bodyId: 'JID',
+          bodyMetaData: { type: 0 },
+          featureIds: ['Fhole'],
+          geometries: [{ surfaceType: 1, surfaceParameters: new Float32Array([0.01, 0.01, 0, 0, 0, 1, 1, 0, 0, 0.003]) }],
+        },
+      },
     ]);
     expect(await screen.call('selection.items', {})).toEqual({
       value: [
@@ -195,7 +241,9 @@ describe('onshapeScreen, the selection', () => {
   });
 
   it('works only where there is a 3D view', async () => {
-    expect(await onshape(5, []).screen.call('selection.items', {})).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('Part Studio or an Assembly') } });
+    expect(await onshape(5, []).screen.call('selection.items', {})).toEqual({
+      error: { code: 'wrong-place', message: expect.stringContaining('Part Studio or an Assembly') },
+    });
   });
 });
 
@@ -229,12 +277,16 @@ describe('onshapeScreen, setting the selection', () => {
     const { screen } = onshape(0, []);
     expect(await screen.call('selection.set', { ids: 'JII' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await screen.call('selection.set', { ids: [3] })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(await screen.call('selection.set', { ids: [''] })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('list of Onshape ids') } });
+    expect(await screen.call('selection.set', { ids: [''] })).toEqual({
+      error: { code: 'invalid-args', message: expect.stringContaining('list of Onshape ids') },
+    });
     expect(await screen.call('selection.set', { ids: ['JII'], add: 'yes' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
   it('works only in a Part Studio', async () => {
-    expect(await onshape(1, [], [], [vertex]).screen.call('selection.set', { ids: ['JII'] })).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('only in a Part Studio') } });
+    expect(await onshape(1, [], [], [vertex]).screen.call('selection.set', { ids: ['JII'] })).toEqual({
+      error: { code: 'wrong-place', message: expect.stringContaining('only in a Part Studio') },
+    });
   });
 });
 
@@ -278,7 +330,11 @@ describe('onshapeScreen.geometry', () => {
       type: 0,
       occurrence: { path: ['M0AdgIf7eXytCL8vM'] },
       sourcePick: { occurrenceId: 20 },
-      entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, geometries: [{ surfaceType: 0, surfaceParameters: [0.02, 0, 0.025, 0, 1, 0, 0, 0, 1], flipComputedNormals: false }] },
+      entityMetaData: {
+        bodyId: 'JID',
+        bodyMetaData: { type: 0 },
+        geometries: [{ surfaceType: 0, surfaceParameters: [0.02, 0, 0.025, 0, 1, 0, 0, 0, 1], flipComputedNormals: false }],
+      },
     };
     const viewer = { getOccurrenceDataManager: () => ({ getOccurrenceData: (id: number) => (id === 20 ? { transform } : null) }) };
     const root = {
@@ -292,7 +348,9 @@ describe('onshapeScreen.geometry', () => {
   it('answers a face in an Assembly where its instance puts it, with the path to the instance', async () => {
     // Turned a quarter about z, and 25 mm down.
     const answer = await assembly([0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, -0.025, 1]).geometry('JIC');
-    expect(answer).toEqual({ value: { kind: 'face', id: 'JIC', path: ['M0AdgIf7eXytCL8vM'], surface: 'plane', origin: [0, 20, 0], normal: [-1, 0, 0], part: 'JID' } });
+    expect(answer).toEqual({
+      value: { kind: 'face', id: 'JIC', path: ['M0AdgIf7eXytCL8vM'], surface: 'plane', origin: [0, 20, 0], normal: [-1, 0, 0], part: 'JID' },
+    });
   });
 });
 
@@ -300,7 +358,21 @@ describe("the screen beside the page's reader", () => {
   // The screen, beside the page's one reader, which answers a face, edge or vertex of a part fully.
   function kit(selected: unknown[], hovered: unknown[] = [], elementType = 0) {
     const asked: unknown[] = [];
-    const read = (id: string, path?: unknown) => ({ kind: 'face', id, surface: 'cylinder', origin: [10, 10, 0], axis: [0, 0, 1], radius: 3, hole: true, ends: [[10, 10, 0], [10, 10, 5]], part: 'JID', ...(path ? { path } : {}) });
+    const read = (id: string, path?: unknown) => ({
+      kind: 'face',
+      id,
+      surface: 'cylinder',
+      origin: [10, 10, 0],
+      axis: [0, 0, 1],
+      radius: 3,
+      hole: true,
+      ends: [
+        [10, 10, 0],
+        [10, 10, 5],
+      ],
+      part: 'JID',
+      ...(path ? { path } : {}),
+    });
     const readers: Record<string, ToolkitFunction> = {
       'partStudio.drawnGeometry': {
         needs: [],
@@ -319,13 +391,39 @@ describe("the screen beside the page's reader", () => {
     };
     return { asked, screen: onshape(elementType, selected, hovered, [], readers).screen };
   }
-  const hole = { selectionId: 'JHole', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fhole'], geometries: [{ surfaceType: 1, surfaceParameters: [0.01, 0.01, 0, 0, 0, 1, 1, 0, 0, 0.003] }] } };
-  const filled = { kind: 'face', id: 'JHole', surface: 'cylinder', origin: [10, 10, 0], axis: [0, 0, 1], radius: 3, hole: true, ends: [[10, 10, 0], [10, 10, 5]], part: 'JID' };
+  const hole = {
+    selectionId: 'JHole',
+    type: 0,
+    entityMetaData: {
+      bodyId: 'JID',
+      bodyMetaData: { type: 0 },
+      featureIds: ['Fhole'],
+      geometries: [{ surfaceType: 1, surfaceParameters: [0.01, 0.01, 0, 0, 0, 1, 1, 0, 0, 0.003] }],
+    },
+  };
+  const filled = {
+    kind: 'face',
+    id: 'JHole',
+    surface: 'cylinder',
+    origin: [10, 10, 0],
+    axis: [0, 0, 1],
+    radius: 3,
+    hole: true,
+    ends: [
+      [10, 10, 0],
+      [10, 10, 5],
+    ],
+    part: 'JID',
+  };
 
   it("answers a selected face, edge or vertex of a part as the page's reader does, and the rest as the screen reads it", async () => {
     const { screen, asked } = kit([hole, plane, { selectionId: 'JID', type: 2, name: 'Part 1' }]);
     expect(await screen.call('selection.items', {})).toEqual({
-      value: [filled, { kind: 'face', id: 'JDC', surface: 'plane', origin: [0, 0, 0], normal: [0, 0, 1], feature: 'Top' }, { kind: 'part', id: 'JID', name: 'Part 1' }],
+      value: [
+        filled,
+        { kind: 'face', id: 'JDC', surface: 'plane', origin: [0, 0, 0], normal: [0, 0, 1], feature: 'Top' },
+        { kind: 'part', id: 'JID', name: 'Part 1' },
+      ],
     });
     expect(asked).toEqual([{ name: 'partStudio.drawnGeometry', args: { ids: ['JHole'] } }]);
   });
@@ -361,7 +459,16 @@ describe("the screen beside the page's reader", () => {
 // each a stacking context, with cadflow's layer where page-dom.ts first puts it, last in the page.
 // `held` is false for a document area no longer inside Onshape's box.
 function stacked({ document = true, held = true } = {}) {
-  type Box = { name: string; parentElement: Box | null; children: Box[]; style: Record<string, string>; append(child: Box): void; closest(selector: string): Box | null; getAttribute(name: string): string | null; isConnected: boolean };
+  type Box = {
+    name: string;
+    parentElement: Box | null;
+    children: Box[];
+    style: Record<string, string>;
+    append(child: Box): void;
+    closest(selector: string): Box | null;
+    getAttribute(name: string): string | null;
+    isConnected: boolean;
+  };
   const box = (name: string, parent: Box | null, style: Record<string, string> = {}): Box => {
     const made: Box = {
       name,
@@ -388,7 +495,8 @@ function stacked({ document = true, held = true } = {}) {
   const root = {
     addEventListener: () => {},
     document: {
-      querySelector: (selector: string) => (selector.includes('document-content-container') ? (document ? area : null) : selector === '[data-cadflow-screens]' ? layer : null),
+      querySelector: (selector: string) =>
+        selector.includes('document-content-container') ? (document ? area : null) : selector === '[data-cadflow-screens]' ? layer : null,
       querySelectorAll: () => [],
       body,
       documentElement: html,

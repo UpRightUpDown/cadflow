@@ -41,7 +41,8 @@ function diff(a: string[], b: string[]): Hunk[] {
   const lcs = new Uint32Array((n + 1) * (m + 1));
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      lcs[i * (m + 1) + j] = a[start + i] === b[start + j] ? lcs[(i + 1) * (m + 1) + j + 1]! + 1 : Math.max(lcs[(i + 1) * (m + 1) + j]!, lcs[i * (m + 1) + j + 1]!);
+      lcs[i * (m + 1) + j] =
+        a[start + i] === b[start + j] ? lcs[(i + 1) * (m + 1) + j + 1]! + 1 : Math.max(lcs[(i + 1) * (m + 1) + j]!, lcs[i * (m + 1) + j + 1]!);
     }
   }
   const hunks: Hunk[] = [];
@@ -79,7 +80,7 @@ export function mergeText(base: string, mine: string, theirs: string): string | 
   );
   const out: string[] = [];
   let at = 0;
-  for (let k = 0; k < hunks.length; ) {
+  for (let k = 0; k < hunks.length;) {
     // A group is the hunks whose base lines overlap or touch: one region either side may have changed.
     const group = [hunks[k]!];
     let end = hunks[k]!.aEnd;
@@ -164,7 +165,7 @@ export function unifiedDiff(before: string, after: string): string {
   const b = split(after);
   const hunks = diff(keys(a), keys(b));
   const out: string[] = [];
-  for (let k = 0; k < hunks.length; ) {
+  for (let k = 0; k < hunks.length;) {
     // Hunks closer than twice the context share one block, as diff -u prints them.
     const group = [hunks[k]!];
     for (k++; k < hunks.length && hunks[k]!.aStart - group.at(-1)!.aEnd <= 2 * context; k++) group.push(hunks[k]!);

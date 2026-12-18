@@ -18,14 +18,40 @@ import { fakeWorld } from './world-fake.ts';
 // loaded in place, and the real page runtime in vm worlds wired to the main process's side as a tab is.
 
 const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
-const manifest = { id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', page: 'dist/page.js', commands: [{ id: 'acme.count', title: 'Count', places: ['partStudio'] }] };
-const helper = ['export function count(parts: number): number {', '  if (parts > 1) {', '    throw new Error(`Cannot count ${parts} parts.`);', '  }', '  return parts;', '}', ''].join('\n');
-const working = ['import { count } from "./helper.ts";', '', 'declare const cadflow: { commands: { handle(id: string, fn: (args: { parts: number }) => unknown): void } };', 'cadflow.commands.handle("acme.count", (args) => count(args.parts));', ''].join('\n');
+const manifest = {
+  id: 'acme',
+  name: 'Acme',
+  version: '1.0.0',
+  developer: 'Acme',
+  page: 'dist/page.js',
+  commands: [{ id: 'acme.count', title: 'Count', places: ['partStudio'] }],
+};
+const helper = [
+  'export function count(parts: number): number {',
+  '  if (parts > 1) {',
+  '    throw new Error(`Cannot count ${parts} parts.`);',
+  '  }',
+  '  return parts;',
+  '}',
+  '',
+].join('\n');
+const working = [
+  'import { count } from "./helper.ts";',
+  '',
+  'declare const cadflow: { commands: { handle(id: string, fn: (args: { parts: number }) => unknown): void } };',
+  'cadflow.commands.handle("acme.count", (args) => count(args.parts));',
+  '',
+].join('\n');
 const failing = ['import { count } from "./helper.ts";', '', 'count(5);', ''].join('\n');
 
 async function rebuild(folder: string, page: string, out = 'dist'): Promise<void> {
   writeFileSync(join(folder, 'src', 'page.ts'), page);
-  await build({ cwd: folder, input: join(folder, 'src', 'page.ts'), output: { file: join(folder, out, 'page.js'), format: 'iife', sourcemap: true }, logLevel: 'silent' });
+  await build({
+    cwd: folder,
+    input: join(folder, 'src', 'page.ts'),
+    output: { file: join(folder, out, 'page.js'), format: 'iife', sourcemap: true },
+    logLevel: 'silent',
+  });
 }
 
 const opened: Packages[] = [];
@@ -48,7 +74,14 @@ async function setUp() {
   const keymap = new Keymap(commands, join(user, 'keys.json'), 'win32');
   keymap.load();
   const logged: string[] = [];
-  const packages = new Packages({ userFolder: user, commands, settings, keymap, log: (_level, source, message) => logged.push(`${source}: ${message}`), onChange: () => {} });
+  const packages = new Packages({
+    userFolder: user,
+    commands,
+    settings,
+    keymap,
+    log: (_level, source, message) => logged.push(`${source}: ${message}`),
+    onChange: () => {},
+  });
   opened.push(packages);
   packages.load();
 
@@ -56,13 +89,32 @@ async function setUp() {
   const sent: MainToPage[] = [];
   let toPage: ((message: MainToPage) => void) | null = null;
   const worlds = new Map<number, Record<string, unknown>>();
-  const toolkit: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: { name: 'Part Studio 1' } }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls: {} };
+  const toolkit: OnshapePage = {
+    ready: () => true,
+    selfTest: () => [],
+    place: () => 'partStudio',
+    call: () => ({ value: { name: 'Part Studio 1' } }),
+    element: () => null,
+    workspace: () => null,
+    watch: () => null,
+    lost: () => {},
+    calls: {},
+  };
   const host: PageHost = {
     origin: 'https://cad.onshape.com',
     send: (message) => packages.pages.receive(1, JSON.parse(JSON.stringify(message))),
     onMessage: (fn) => (toPage = fn),
     // The screen's part of the toolkit finds nothing on screen.
-    toolkit: () => ({ toolkit, screen: { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, makeRoom: () => true, hovered: () => null } as unknown as OnshapeScreen }),
+    toolkit: () => ({
+      toolkit,
+      screen: {
+        rects: () => ({ view: null, document: null }),
+        theme: () => 'light',
+        watch: () => null,
+        makeRoom: () => true,
+        hovered: () => null,
+      } as unknown as OnshapeScreen,
+    }),
     world: async (id, _name, api, scripts) => {
       const context = fakeWorld(api);
       worlds.set(id, context);
@@ -84,11 +136,19 @@ async function setUp() {
   });
   packages.pages.setActive(() => 1);
   startPage(host);
-  const started = (revision?: number) => new Promise<void>((resolve) => {
-    const wait = () => (packages.list()[0]?.state === 'on' && packages.pages.canRun('acme', ['partStudio']) && (revision === undefined || code()?.revision === revision) ? resolve() : setTimeout(wait, 5));
-    wait();
-  });
-  const code = (): PagePackage | undefined => sent.filter((m) => m.type === 'packages').at(-1)?.packages.find((p) => p.id === 'acme');
+  const started = (revision?: number) =>
+    new Promise<void>((resolve) => {
+      const wait = () =>
+        packages.list()[0]?.state === 'on' && packages.pages.canRun('acme', ['partStudio']) && (revision === undefined || code()?.revision === revision)
+          ? resolve()
+          : setTimeout(wait, 5);
+      wait();
+    });
+  const code = (): PagePackage | undefined =>
+    sent
+      .filter((m) => m.type === 'packages')
+      .at(-1)
+      ?.packages.find((p) => p.id === 'acme');
   await started();
   return { user, folder, packages, logged, sent, code, started };
 }
@@ -200,7 +260,13 @@ describe('dev mode', () => {
     await vi.waitFor(async () => expect((await packages.log('acme', { limit: 10, wait: false })).entries).toHaveLength(3), { timeout: 1000 });
     const { entries } = await packages.log('acme', { limit: 10, wait: false });
     expect(entries.map((e) => e.kind)).toEqual(['started', 'command', 'command']);
-    expect(entries[2]).toMatchObject({ package: 'acme', kind: 'command', name: 'acme.count', error: { code: 'failed', message: 'Cannot count 3 parts.', at: 'src/helper.ts:3:11' }, values: { parts: 3 } });
+    expect(entries[2]).toMatchObject({
+      package: 'acme',
+      kind: 'command',
+      name: 'acme.count',
+      error: { code: 'failed', message: 'Cannot count 3 parts.', at: 'src/helper.ts:3:11' },
+      values: { parts: 3 },
+    });
     expect(entries[2]!.error!.stack).toEqual(['src/helper.ts:3:11', 'src/page.ts:4:49']);
     // cadflow's log, which a program that may only read reads, leaves a command's arguments out.
     expect(logged).toContain('acme: Cannot count 3 parts at src/helper.ts:3:11, in acme.count.');
@@ -233,7 +299,9 @@ describe('dev mode', () => {
   it('starts the log afresh for a package removed and installed again, so following it shows only the new install', async () => {
     const { folder, packages } = await setUp();
     await packages.pages.run('acme', 'acme.count', { parts: 1 });
-    await vi.waitFor(async () => expect((await packages.log('acme', { limit: 10, wait: false })).entries.map((e) => e.kind)).toContain('command'), { timeout: 1000 });
+    await vi.waitFor(async () => expect((await packages.log('acme', { limit: 10, wait: false })).entries.map((e) => e.kind)).toContain('command'), {
+      timeout: 1000,
+    });
     packages.forget('acme', folder);
     packages.addFolder(folder);
     packages.turnOn('acme');
@@ -246,11 +314,21 @@ describe('dev mode', () => {
     const { packages } = await setUp();
     await expect(packages.evaluate('acme', 'return [typeof cadflow.commands.handle, 6 * 7];', 1)).resolves.toEqual({ result: ['function', 42] });
     await expect(packages.evaluate('acme', 'cadflow.log("ran");', 1)).resolves.toEqual({});
-    await expect(packages.evaluate('acme', 'const a = 1;\nreturn a +;', 1)).rejects.toMatchObject({ code: 'invalid-args', message: expect.stringContaining('line 2 of the code') });
+    await expect(packages.evaluate('acme', 'const a = 1;\nreturn a +;', 1)).rejects.toMatchObject({
+      code: 'invalid-args',
+      message: expect.stringContaining('line 2 of the code'),
+    });
     // What the code throws is its answer, as a function's own error is: with its code, or failed.
-    await expect(packages.evaluate('acme', 'const a = 1;\nthrow Object.assign(new Error("Not here."), { code: "wrong-place" });', 1)).resolves.toEqual({ error: { code: 'wrong-place', message: 'Not here. (line 2 of the code)' } });
-    await expect(packages.evaluate('acme', 'throw new Error("No.");', 1)).resolves.toEqual({ error: { code: 'failed', message: expect.stringContaining('No.') } });
-    await expect(packages.evaluate('acme', 'return { at: 1n };', 1)).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('cannot be turned into JSON') });
+    await expect(packages.evaluate('acme', 'const a = 1;\nthrow Object.assign(new Error("Not here."), { code: "wrong-place" });', 1)).resolves.toEqual({
+      error: { code: 'wrong-place', message: 'Not here. (line 2 of the code)' },
+    });
+    await expect(packages.evaluate('acme', 'throw new Error("No.");', 1)).resolves.toEqual({
+      error: { code: 'failed', message: expect.stringContaining('No.') },
+    });
+    await expect(packages.evaluate('acme', 'return { at: 1n };', 1)).rejects.toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('cannot be turned into JSON'),
+    });
     packages.turnOff('acme');
     await expect(packages.evaluate('acme', 'return 1;', 1)).rejects.toMatchObject({ code: 'package-off' });
   });

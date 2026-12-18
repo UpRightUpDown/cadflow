@@ -101,9 +101,7 @@ export class Log {
   #match({ after, grep, limit }: ReadArgs): { lines: LogLine[]; next: number } {
     const needle = grep?.toLowerCase();
     const found = this.#lines.filter(
-      (line) =>
-        (after === undefined || line.seq > after) &&
-        (needle === undefined || `${line.source}: ${line.message}`.toLowerCase().includes(needle)),
+      (line) => (after === undefined || line.seq > after) && (needle === undefined || `${line.source}: ${line.message}`.toLowerCase().includes(needle)),
     );
     const latest = this.#seq - 1;
     if (after === undefined) return { lines: found.slice(-limit), next: latest };

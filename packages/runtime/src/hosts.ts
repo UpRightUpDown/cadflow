@@ -122,7 +122,8 @@ async function named<T>(path: string, doing: 'read' | 'write', work: () => Promi
     const code = (error as NodeJS.ErrnoException).code;
     const name = basename(path);
     if (code === 'ENOENT') throw new OperationError('file-not-found', `There is no ${name}.`, { cause: error });
-    if (code === 'EACCES' || code === 'EPERM' || code === 'EISDIR') throw new OperationError('not-allowed', `The system does not let cadflow ${doing} ${name}.`, { cause: error });
+    if (code === 'EACCES' || code === 'EPERM' || code === 'EISDIR')
+      throw new OperationError('not-allowed', `The system does not let cadflow ${doing} ${name}.`, { cause: error });
     throw new OperationError('failed', `${name} could not be ${doing === 'read' ? 'read' : 'written'}${code ? ` (${code})` : ''}.`, { cause: error });
   }
 }
@@ -250,7 +251,11 @@ export class Hosts {
     this.#logAnswer(id, 'command', command, ms, answer, answer, args);
     // Named for its package, as a tab's command failure is: the same text as the log's notice, so the
     // shell shows one notice, not a second that drops the name.
-    if ('error' in answer) throw new OperationError(keptCommandCodes.includes(answer.error.code) ? answer.error.code : 'failed', `${this.#specs.get(id)?.name ?? id}: ${answer.error.message}`);
+    if ('error' in answer)
+      throw new OperationError(
+        keptCommandCodes.includes(answer.error.code) ? answer.error.code : 'failed',
+        `${this.#specs.get(id)?.name ?? id}: ${answer.error.message}`,
+      );
     return answer.value;
   }
 
@@ -260,7 +265,13 @@ export class Hosts {
   #logAnswer(id: string, kind: 'function' | 'command', name: string, ms: number | undefined, answer: FunctionAnswer, raw: HostAnswer, args: JsonObject): void {
     if (ms === undefined) return;
     const frames = 'error' in raw ? (raw.error as { frames?: Frame[] }).frames : undefined;
-    this.#logEntry({ package: id, kind, name, ms, ...('error' in answer ? { error: loggedError(answer.error, this.#locate(id, frames ?? [])), values: args } : {}) });
+    this.#logEntry({
+      package: id,
+      kind,
+      name,
+      ms,
+      ...('error' in answer ? { error: loggedError(answer.error, this.#locate(id, frames ?? [])), values: args } : {}),
+    });
   }
 
   #logEntry(entry: Omit<PackageLogEntry, 'seq' | 'time'>): PackageLogEntry {
@@ -275,7 +286,11 @@ export class Hosts {
   /** The progress notes of every running host, oldest first. */
   tasks(): HostTask[] {
     return [...this.#running.values()]
-      .flatMap((running) => (running.stopping ? [] : [...running.tasks].map(([n, { order, ...task }]) => ({ order, id: `${running.spec.id}/${n}`, package: running.spec.id, ...task }))))
+      .flatMap((running) =>
+        running.stopping
+          ? []
+          : [...running.tasks].map(([n, { order, ...task }]) => ({ order, id: `${running.spec.id}/${n}`, package: running.spec.id, ...task })),
+      )
       .toSorted((a, b) => a.order - b.order)
       .map(({ order: _order, ...task }) => task);
   }
@@ -312,7 +327,9 @@ export class Hosts {
     try {
       running = this.#ensure(spec);
     } catch (error) {
-      return { answer: { error: { code: 'failed', message: `${spec.name}'s host could not start: ${error instanceof Error ? error.message : String(error)}` } } };
+      return {
+        answer: { error: { code: 'failed', message: `${spec.name}'s host could not start: ${error instanceof Error ? error.message : String(error)}` } },
+      };
     }
     const call = this.#nextCall++;
     clearTimeout(running.idle);
@@ -349,11 +366,42 @@ export class Hosts {
     const started = new Promise<void>((resolve, reject) => (settle = { resolve, reject }));
     // A call that waits on it handles a failed start; nothing else needs to.
     started.catch(() => {});
-    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), begun: performance.now(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null, picked: new Map(), picking: false, tasks: new Map(), lastTask: 0 };
+    const running: Running = {
+      spec,
+      process,
+      started,
+      settle,
+      ready: false,
+      calls: new Map(),
+      begun: performance.now(),
+      idle: undefined,
+      lastPong: Date.now(),
+      memory: undefined,
+      stopping: null,
+      fault: null,
+      picked: new Map(),
+      picking: false,
+      tasks: new Map(),
+      lastTask: 0,
+    };
     this.#running.set(spec.id, running);
     process.onMessage((raw) => this.#receive(running, raw));
     process.onExit(() => this.#exited(running));
-    process.post({ type: 'start', package: { id: spec.id, name: spec.name, code: spec.code, file: spec.file, settings: spec.settings, secrets: spec.secrets, functions: spec.functions, commands: spec.commands, programPaths: programPathsOf(spec.grants), grants: spec.grants } });
+    process.post({
+      type: 'start',
+      package: {
+        id: spec.id,
+        name: spec.name,
+        code: spec.code,
+        file: spec.file,
+        settings: spec.settings,
+        secrets: spec.secrets,
+        functions: spec.functions,
+        commands: spec.commands,
+        programPaths: programPathsOf(spec.grants),
+        grants: spec.grants,
+      },
+    });
     this.#log('info', spec.id, 'Its host started.');
     this.#watch();
     this.#onChange();
@@ -375,7 +423,12 @@ export class Hosts {
         this.#onChange();
         return;
       case 'failed': {
-        const entry = this.#logEntry({ package: id, kind: 'started', name: 'host', error: loggedError({ message: message.message }, this.#locate(id, message.frames ?? [])) });
+        const entry = this.#logEntry({
+          package: id,
+          kind: 'started',
+          name: 'host',
+          error: loggedError({ message: message.message }, this.#locate(id, message.frames ?? [])),
+        });
         const why = `Its host code stopped as it started: ${message.message} (${entry.error?.at ?? file}). It stays off until the package changes or is turned off and on.`;
         this.#keptOf(id).off = why;
         this.#log('error', id, failureLine(entry));
@@ -389,7 +442,11 @@ export class Hosts {
         const pending = running.calls.get(message.call);
         if (!pending) return;
         running.calls.delete(message.call);
-        pending(message.type === 'result' ? { value: message.value } : { error: { code: message.code, message: message.message, ...(message.frames ? { frames: message.frames } : {}) } });
+        pending(
+          message.type === 'result'
+            ? { value: message.value }
+            : { error: { code: message.code, message: message.message, ...(message.frames ? { frames: message.frames } : {}) } },
+        );
         this.#idleIfQuiet(running);
         return;
       }
@@ -407,7 +464,12 @@ export class Hosts {
         if (!shown && message.task <= running.lastTask) return;
         clearTimeout(running.idle);
         running.lastTask = Math.max(running.lastTask, message.task);
-        running.tasks.set(message.task, { text: message.text, ...(message.done === undefined ? {} : { done: message.done }), cancelable: message.cancelable, order: shown?.order ?? this.#nextTaskOrder++ });
+        running.tasks.set(message.task, {
+          text: message.text,
+          ...(message.done === undefined ? {} : { done: message.done }),
+          cancelable: message.cancelable,
+          order: shown?.order ?? this.#nextTaskOrder++,
+        });
         this.#onTasks();
         // Only a note that begins changes what can be canceled.
         if (!shown) this.#onChange();
@@ -422,14 +484,26 @@ export class Hosts {
         return this.#answer(running, message.call, async () => {
           const begun = performance.now();
           const answer = await this.#callOut(id, message.function, message.args);
-          this.#logEntry({ package: id, kind: 'call', name: message.function, ms: Math.round((performance.now() - begun) * 100) / 100, ...('error' in answer ? { error: { code: answer.error.code, message: answer.error.message } } : {}) });
+          this.#logEntry({
+            package: id,
+            kind: 'call',
+            name: message.function,
+            ms: Math.round((performance.now() - begun) * 100) / 100,
+            ...('error' in answer ? { error: { code: answer.error.code, message: answer.error.message } } : {}),
+          });
           return answer;
         });
       case 'command':
         return this.#answer(running, message.call, async () => {
           const begun = performance.now();
           const answer = await this.#runFor(id, message.command, message.args, message.tab);
-          this.#logEntry({ package: id, kind: 'call', name: message.command, ms: Math.round((performance.now() - begun) * 100) / 100, ...('error' in answer ? { error: { code: answer.error.code, message: answer.error.message } } : {}) });
+          this.#logEntry({
+            package: id,
+            kind: 'call',
+            name: message.command,
+            ms: Math.round((performance.now() - begun) * 100) / 100,
+            ...('error' in answer ? { error: { code: answer.error.code, message: answer.error.message } } : {}),
+          });
           return answer;
         });
       case 'service':
@@ -450,7 +524,8 @@ export class Hosts {
       case 'writePicked':
         return this.#answer(running, message.call, async () => {
           const file = this.#pickedFile(running, message.picked);
-          if (!file.save) throw new OperationError('not-allowed', 'The person picked that file to open, so it can only be read. Pick it with { save: true } to change it.');
+          if (!file.save)
+            throw new OperationError('not-allowed', 'The person picked that file to open, so it can only be read. Pick it with { save: true } to change it.');
           // Checked again here: the host process is not trusted to have held to the limit.
           const bytes = bytesOf(message.text, message.as);
           if (bytes.length > largestHostFile) throw new OperationError('too-large', 'The file would be larger than 50 MB.');
@@ -601,4 +676,3 @@ export class Hosts {
     running.process.kill();
   }
 }
-

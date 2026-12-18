@@ -15,16 +15,41 @@ const onshapeView = (root: unknown, off: string[] = [], drawn: (what: string, ow
 const treeNode = (name: string, displayName?: string) => ({ getMessageName: () => `assembly.tree.GBTAssemblyTree${name}`, displayName });
 // The names Onshape shows: a Part Studio's parts, as its part list holds them, and an Assembly's
 // instances, as its tree holds them.
-const partList = { partListModel: { getPartsArray: () => [{ id: 'JHD', name: 'Part 1' }, { id: 'JID', name: 'Part 2' }, { id: 'JKD', name: 'Part 3' }] } };
+const partList = {
+  partListModel: {
+    getPartsArray: () => [
+      { id: 'JHD', name: 'Part 1' },
+      { id: 'JID', name: 'Part 2' },
+      { id: 'JKD', name: 'Part 3' },
+    ],
+  },
+};
 const definition = {
-  assemblyTree: { pathToNodes: new Map([['M1', treeNode('Instance', 'Bolt <1>')], ['M2', treeNode('Instance', 'Frame <1>')], ['Minst1', treeNode('Instance', 'Pin <1>')], ['Minst2', treeNode('Instance', 'Pin <2>')], ['Msub', treeNode('Instance', 'Arm <1>')]]) },
+  assemblyTree: {
+    pathToNodes: new Map([
+      ['M1', treeNode('Instance', 'Bolt <1>')],
+      ['M2', treeNode('Instance', 'Frame <1>')],
+      ['Minst1', treeNode('Instance', 'Pin <1>')],
+      ['Minst2', treeNode('Instance', 'Pin <2>')],
+      ['Msub', treeNode('Instance', 'Arm <1>')],
+    ]),
+  },
 };
 const shownBy = { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => partList }) } } } };
 
 function page(elementType = 0) {
   let mode = 0;
   let perspective = false;
-  const camera = { eye: [0.1, -0.1, 0.1], direction: [-0.577, 0.577, -0.577], up: [0, 0, 1], top: 0.1, bottom: -0.1, isPerspective: () => perspective, getPerspectiveCamera: () => ({ angle: 45 }), getOrthographicCamera: () => camera };
+  const camera = {
+    eye: [0.1, -0.1, 0.1],
+    direction: [-0.577, 0.577, -0.577],
+    up: [0, 0, 1],
+    top: 0.1,
+    bottom: -0.1,
+    isPerspective: () => perspective,
+    getPerspectiveCamera: () => ({ angle: 45 }),
+    getOrthographicCamera: () => camera,
+  };
   let animating = false;
   const viewer = {
     getCamera: () => camera,
@@ -52,7 +77,15 @@ function page(elementType = 0) {
     updateRenderingMode: (n: number) => (mode = locked ? mode : n),
     elementConnection: {},
     getActivePartListController: () => partList,
-    connection: { callAndPromise: () => Promise.resolve({ namedViews: { Below: { viewMatrix: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, -0.2, 1], cameraViewport: [0.05, -0.05, 0.05, -0.05], isPerspective: false }, Wide: { viewMatrix: [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0.3, 0, 1], isPerspective: true } } }) },
+    connection: {
+      callAndPromise: () =>
+        Promise.resolve({
+          namedViews: {
+            Below: { viewMatrix: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, -0.2, 1], cameraViewport: [0.05, -0.05, 0.05, -0.05], isPerspective: false },
+            Wide: { viewMatrix: [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0.3, 0, 1], isPerspective: true },
+          },
+        }),
+    },
   };
   let locked = false;
   // A tab with no 3D view, such as a Drawing, has no active viewer.
@@ -62,7 +95,16 @@ function page(elementType = 0) {
   const element = { get: (key: string) => ({ elementId, elementType })[key], definition };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: (key: string) => (key === 'workspaceId' ? workspaceId : undefined), getActiveElement: () => element }) } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
+      ui: {
+        model: {
+          document: {
+            Model: {
+              getOpenDocumentModel: () => ({ get: (key: string) => (key === 'workspaceId' ? workspaceId : undefined), getActiveElement: () => element }),
+            },
+          },
+        },
+        controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } },
+      },
       serialize: { assembly: { BTOccurrence: { getOccurrenceFromPathString: (path: string) => ({ path: path.split('.'), getPathAsString: () => path }) } } },
       graphics: {
         camera: {
@@ -78,12 +120,27 @@ function page(elementType = 0) {
     // source stays as written.
     webpackChunkNewton: {
       push: ([, , take]: [unknown, unknown, (require: unknown) => void]) => {
-        const require = () => ({ GetNamedViews: class { getMessageName() { return 'ui.GBTUiGetNamedViewsCall'; } } });
+        const require = () => ({
+          GetNamedViews: class {
+            getMessageName() {
+              return 'ui.GBTUiGetNamedViewsCall';
+            }
+          },
+        });
         take(Object.assign(require, { m: { 1: new Function('return { getMessageName(){return"ui.GBTUiAddFeatureCall"} };') } }));
       },
     },
   };
-  return { root, camera, sections, lock: () => (locked = true), hideViewer: () => (shown = false), showTab: (id: string, type = elementType) => ([elementId, elementType] = [id, type]), openWorkspace: (id: string) => (workspaceId = id), viewer };
+  return {
+    root,
+    camera,
+    sections,
+    lock: () => (locked = true),
+    hideViewer: () => (shown = false),
+    showTab: (id: string, type = elementType) => ([elementId, elementType] = [id, type]),
+    openWorkspace: (id: string) => (workspaceId = id),
+    viewer,
+  };
 }
 
 describe('onshapeView', () => {
@@ -118,11 +175,15 @@ describe('onshapeView', () => {
     await expect(view.call('view.setCamera', { camera: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] } })).resolves.toEqual({
       value: { eye: [0, -150, 0], direction: [0, 1, 0], up: [0, 0, 1], perspective: false, height: 200 },
     });
-    await expect(view.call('view.setCamera', { camera: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1], height: 300 } })).resolves.toMatchObject({ value: { height: 300 } });
+    await expect(view.call('view.setCamera', { camera: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1], height: 300 } })).resolves.toMatchObject({
+      value: { height: 300 },
+    });
     await expect(view.call('view.setCamera', { camera: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1], perspective: true } })).resolves.toEqual({
       value: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1], perspective: true, height: null },
     });
-    await expect(view.call('view.setCamera', { camera: { eye: [0, 0, 0], direction: [0, 0, 0], up: [0, 0, 1] } })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
+    await expect(view.call('view.setCamera', { camera: { eye: [0, 0, 0], direction: [0, 0, 0], up: [0, 0, 1] } })).resolves.toMatchObject({
+      error: { code: 'invalid-args' },
+    });
   });
 
   it('turns the camera again right after a turn, which Onshape would drop while the first still runs', async () => {
@@ -130,7 +191,9 @@ describe('onshapeView', () => {
     try {
       const view = onshapeView(page().root);
       const camera = { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] };
-      const both = Promise.resolve(view.call('view.setCamera', { camera: { ...camera, height: 150 } })).then(() => view.call('view.setCamera', { camera: { ...camera, height: 160 } }));
+      const both = Promise.resolve(view.call('view.setCamera', { camera: { ...camera, height: 150 } })).then(() =>
+        view.call('view.setCamera', { camera: { ...camera, height: 160 } }),
+      );
       await vi.advanceTimersByTimeAsync(1000);
       await expect(both).resolves.toMatchObject({ value: { height: 160 } });
     } finally {
@@ -162,14 +225,25 @@ describe('onshapeView', () => {
   it('cuts the view with planes given in millimeters, and with none takes the cut away', () => {
     const p = page();
     const view = onshapeView(p.root);
-    expect(view.call('view.setSection', { planes: [{ point: [0, 0, 10], normal: [0, 0, -2] }] })).toEqual({ value: [{ point: [0, 0, 10], normal: [0, 0, -1] }] });
+    expect(view.call('view.setSection', { planes: [{ point: [0, 0, 10], normal: [0, 0, -2] }] })).toEqual({
+      value: [{ point: [0, 0, 10], normal: [0, 0, -1] }],
+    });
     expect(view.call('view.section', {})).toEqual({ value: [{ point: [0, 0, 10], normal: [0, 0, -1] }] });
     expect(p.sections).toHaveLength(1);
     expect(Array.from((p.sections[0] as { center: Float64Array }).center)).toEqual([0, 0, 0.01]);
     expect(Array.from((p.sections[0] as { normal: Float64Array }).normal)).toEqual([0, 0, -1, 0]);
     expect(view.call('view.setSection', { planes: [] })).toEqual({ value: [] });
     expect(p.sections).toEqual([]);
-    expect(view.call('view.setSection', { planes: [{ point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(
+      view.call('view.setSection', {
+        planes: [
+          { point: [0, 0, 0], normal: [0, 0, 1] },
+          { point: [0, 0, 0], normal: [0, 0, 1] },
+          { point: [0, 0, 0], normal: [0, 0, 1] },
+          { point: [0, 0, 0], normal: [0, 0, 1] },
+        ],
+      }),
+    ).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
   // The place is read through btTs, which a release may drop. Without it cadflow never finds the
@@ -179,12 +253,18 @@ describe('onshapeView', () => {
     delete (root as { btTs?: unknown }).btTs;
     const view = onshapeView(root);
     for (const name of ['view.camera', 'view.setRenderMode', 'view.section', 'view.namedViews']) {
-      expect(await view.call(name, { mode: 'shaded' })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('needs the document open with its tab on screen') } });
+      expect(await view.call(name, { mode: 'shaded' })).toMatchObject({
+        error: { code: 'not-available', message: expect.stringContaining('needs the document open with its tab on screen') },
+      });
     }
   });
 
   it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
-    expect(onshapeView(page(2).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement']);
+    expect(
+      onshapeView(page(2).root)
+        .selfTest()
+        .map((check) => check.piece),
+    ).toEqual(['documentModel', 'activeElement']);
   });
 
   it('turns off only the functions whose piece is missing', () => {
@@ -236,7 +316,12 @@ class SelectionList {
   }
 }
 
-function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record<string, Partial<{ color1: number[]; colorBorder: number[] }>>) => void = () => {}, drawn?: (what: string, owner?: string) => Promise<void>) {
+function effectsPage(
+  elementType = 0,
+  off: string[] = [],
+  change: (looks: Record<string, Partial<{ color1: number[]; colorBorder: number[] }>>) => void = () => {},
+  drawn?: (what: string, owner?: string) => Promise<void>,
+) {
   const known = new Set(['JHD', 'JJD', 'JHC']);
   const selection = (id: string, occurrence?: string): Selection => ({
     id,
@@ -263,7 +348,12 @@ function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record
     resetSelectionListHighlights: (list: SelectionList) => redrawn.push(list.models.map((s) => s.id)),
   };
   const comments = new SelectionList('commentSelectionList');
-  const preferences = { isolateGhostSliderValue: 1.2, isolateTranslucentSliderValue: 30, isolateMakeTranslucentModeEnabled: false, isolateEnableSelectionDesire: false };
+  const preferences = {
+    isolateGhostSliderValue: 1.2,
+    isolateTranslucentSliderValue: 30,
+    isolateMakeTranslucentModeEnabled: false,
+    isolateEnableSelectionDesire: false,
+  };
   const isolate = {
     isolated: [] as string[],
     dialogOpen: false,
@@ -304,9 +394,19 @@ function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record
     },
   };
   // Each kind of Onshape's highlight, with its own color until something changes it.
-  const defaults: Record<string, number[]> = { COMMENT: [0.26, 0.55, 0.79, 0.5], NO_CONNECTION_EDGES: [0.74, 0.19, 0.22, 1], FILTERED_ENTITIES: [1, 0.11, 0.02, 0.5], OPERATION_PERSISTENT: [0.95, 1, 0.5, 0.4], PROFILE_INSPECTOR: [0.74, 0.19, 0.22, 1], PROFILE_INSPECTOR_FOCUS: [0.95, 1, 0.5, 0.4] };
+  const defaults: Record<string, number[]> = {
+    COMMENT: [0.26, 0.55, 0.79, 0.5],
+    NO_CONNECTION_EDGES: [0.74, 0.19, 0.22, 1],
+    FILTERED_ENTITIES: [1, 0.11, 0.02, 0.5],
+    OPERATION_PERSISTENT: [0.95, 1, 0.5, 0.4],
+    PROFILE_INSPECTOR: [0.74, 0.19, 0.22, 1],
+    PROFILE_INSPECTOR_FOCUS: [0.95, 1, 0.5, 0.4],
+  };
   const reference = {
-    highlights: Object.fromEntries(Object.entries(defaults).map(([type, color]) => [type, { color1: [...color], colorBorder: [...color] }])) as Record<string, { color1: number[]; colorBorder: number[] }>,
+    highlights: Object.fromEntries(Object.entries(defaults).map(([type, color]) => [type, { color1: [...color], colorBorder: [...color] }])) as Record<
+      string,
+      { color1: number[]; colorBorder: number[] }
+    >,
     updateHighlightColor(type: string, rgb?: number[]) {
       const h = this.highlights[type]!;
       // With no color, only the color comes back: what else cadflow changed in the look stays.
@@ -318,7 +418,14 @@ function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record
   const hex = (type: string) => {
     const color = reference.highlights[type]!.color1;
     if (color.every((n, i) => n === defaults[type]![i])) return type;
-    return `#${color.slice(0, 3).map((n) => Math.round(n * 255).toString(16).padStart(2, '0')).join('')}`;
+    return `#${color
+      .slice(0, 3)
+      .map((n) =>
+        Math.round(n * 255)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')}`;
   };
   const viewer = {
     getModelViewManagers: () => ({ getManager: () => manager }),
@@ -332,7 +439,14 @@ function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record
   const element = { get: (key: string) => ({ elementId: tab.id, elementType })[key], definition };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: (key: string) => (key === 'workspaceId' ? tab.workspace : null), getActiveElement: () => element }) } } }, ...shownBy },
+      ui: {
+        model: {
+          document: {
+            Model: { getOpenDocumentModel: () => ({ get: (key: string) => (key === 'workspaceId' ? tab.workspace : null), getActiveElement: () => element }) },
+          },
+        },
+        ...shownBy,
+      },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: {
         SelectionList,
@@ -347,7 +461,9 @@ function effectsPage(elementType = 0, off: string[] = [], change: (looks: Record
   const shown = () =>
     [...lists.entries()]
       .filter(([name]) => name.startsWith('cadflow'))
-      .flatMap(([, { selectionList, highlightType }]) => selectionList.models.map((s) => `${hex(highlightType)} ${s.getIdForCollection()}${s.suppressInteriorHighlight ? ' outline' : ''}`))
+      .flatMap(([, { selectionList, highlightType }]) =>
+        selectionList.models.map((s) => `${hex(highlightType)} ${s.getIdForCollection()}${s.suppressInteriorHighlight ? ' outline' : ''}`),
+      )
       .toSorted();
   // The kinds whose color is not their own.
   const lent = () => Object.keys(defaults).filter((type) => hex(type) !== type);
@@ -393,7 +509,12 @@ describe('view.highlight', () => {
   it('looks again for an item not shown yet once the view shows the model as it is, as just after the tab opens, and keeps later calls in order', async () => {
     let draw = () => {};
     const waited: string[] = [];
-    const { view, shown, known } = effectsPage(0, [], () => {}, (what) => new Promise((resolve) => ((draw = resolve), waited.push(what))));
+    const { view, shown, known } = effectsPage(
+      0,
+      [],
+      () => {},
+      (what) => new Promise((resolve) => ((draw = resolve), waited.push(what))),
+    );
     const first = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
     const second = view.call('view.highlight', { owner: 'acme', items: ['JHD'], outline: true });
     known.add('JKL');
@@ -409,7 +530,12 @@ describe('view.highlight', () => {
 
   it("keeps one package's wait for the view from holding up another's highlights or their end, and waits for the package", async () => {
     const owners: (string | undefined)[] = [];
-    const { view, shown } = effectsPage(0, [], () => {}, (_what, owner) => new Promise(() => void owners.push(owner)));
+    const { view, shown } = effectsPage(
+      0,
+      [],
+      () => {},
+      (_what, owner) => new Promise(() => void owners.push(owner)),
+    );
     void view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
     await Promise.resolve();
     expect(owners).toEqual(['acme']);
@@ -421,7 +547,12 @@ describe('view.highlight', () => {
 
   it("keeps a highlight that waited for the view when every caller's effects end before it lands, as a moment after a new tab shows", async () => {
     let draw = () => {};
-    const { view, shown, known } = effectsPage(0, [], () => {}, () => new Promise((resolve) => (draw = resolve)));
+    const { view, shown, known } = effectsPage(
+      0,
+      [],
+      () => {},
+      () => new Promise((resolve) => (draw = resolve)),
+    );
     const answer = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
     await Promise.resolve();
     view.call('view.endEffects', {});
@@ -434,7 +565,12 @@ describe('view.highlight', () => {
   it("refuses a caller's call queued behind its wait once that caller's effects end, without waiting again", async () => {
     let leave = () => {};
     const waited: string[] = [];
-    const { view, shown } = effectsPage(0, [], () => {}, (what) => new Promise((_resolve, reject) => ((leave = () => reject(new Error('left'))), waited.push(what))));
+    const { view, shown } = effectsPage(
+      0,
+      [],
+      () => {},
+      (what) => new Promise((_resolve, reject) => ((leave = () => reject(new Error('left'))), waited.push(what))),
+    );
     const first = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
     const queued = view.call('view.highlight', { owner: 'acme', items: ['JHD'] });
     await Promise.resolve();
@@ -447,7 +583,12 @@ describe('view.highlight', () => {
 
   it('refuses a call queued behind a wait once Onshape opens another workspace, whose tabs have the same ids', async () => {
     let leave = () => {};
-    const { view, shown, tab } = effectsPage(0, [], () => {}, () => new Promise((_resolve, reject) => (leave = () => reject(new Error('left')))));
+    const { view, shown, tab } = effectsPage(
+      0,
+      [],
+      () => {},
+      () => new Promise((_resolve, reject) => (leave = () => reject(new Error('left')))),
+    );
     void view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
     const queued = view.call('view.highlight', { owner: 'acme', items: ['JHD'] });
     await Promise.resolve();
@@ -459,7 +600,12 @@ describe('view.highlight', () => {
 
   it('refuses an item the view does not show once it shows the model as it is, without waiting again', async () => {
     let draw = () => {};
-    const { view, shown } = effectsPage(0, [], () => {}, () => new Promise((resolve) => (draw = resolve)));
+    const { view, shown } = effectsPage(
+      0,
+      [],
+      () => {},
+      () => new Promise((resolve) => (draw = resolve)),
+    );
     const answer = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
     await Promise.resolve();
     draw();
@@ -479,7 +625,12 @@ describe('view.highlight', () => {
 
   it('shows nothing when the tab changes while it waits for an item', async () => {
     let draw = () => {};
-    const { view, shown, known, tab } = effectsPage(0, [], () => {}, () => new Promise((resolve) => (draw = resolve)));
+    const { view, shown, known, tab } = effectsPage(
+      0,
+      [],
+      () => {},
+      () => new Promise((resolve) => (draw = resolve)),
+    );
     const answer = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
     await Promise.resolve();
     tab.id = 'e2';
@@ -505,7 +656,9 @@ describe('view.highlight', () => {
     const picked = { kind: 'face', id: 'JHC', surface: 'plane', path: ['Msub', 'Minst3'] };
     expect(view.call('view.highlight', { owner: 'acme', items: [{ path: ['Msub', 'Minst3'], id: 'JHD' }, picked] })).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHC.Msub.Minst3', 'COMMENT JHD.Msub.Minst3']);
-    expect(view.call('view.highlight', { owner: 'acme', items: [{ instance: 'Msub', path: ['Msub', 'Minst3'], id: 'JHD' }] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(view.call('view.highlight', { owner: 'acme', items: [{ instance: 'Msub', path: ['Msub', 'Minst3'], id: 'JHD' }] })).toMatchObject({
+      error: { code: 'invalid-args' },
+    });
   });
 
   it('draws its highlight again after Onshape clears its own comment highlight, which clears every one of the type', () => {
@@ -565,7 +718,7 @@ describe('view.highlight in a color', () => {
     expect(view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: amber })).toMatchObject({ error: { code: 'not-available' } });
   });
 
-  it("gives a lent kind its color back when the tab changes, even after Onshape made its view manager anew", () => {
+  it('gives a lent kind its color back when the tab changes, even after Onshape made its view manager anew', () => {
     const { view, lent, manager, tab } = effectsPage();
     view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: amber });
     manager.removeSelectionListHandler = () => {
@@ -688,7 +841,12 @@ describe('view.isolate', () => {
     expect(isolate.currentIsolateManager.isInPickingMode).toBe(true);
     view.call('view.isolate', { owner: 'acme', items: [] });
     expect(isolate.isolated).toEqual([]);
-    expect(preferences).toEqual({ isolateGhostSliderValue: 1.2, isolateTranslucentSliderValue: 30, isolateMakeTranslucentModeEnabled: false, isolateEnableSelectionDesire: false });
+    expect(preferences).toEqual({
+      isolateGhostSliderValue: 1.2,
+      isolateTranslucentSliderValue: 30,
+      isolateMakeTranslucentModeEnabled: false,
+      isolateEnableSelectionDesire: false,
+    });
   });
 
   it('sets the transparency of the translucent mode when the rest shows its inside', () => {
@@ -699,7 +857,7 @@ describe('view.isolate', () => {
     expect(preferences.isolateMakeTranslucentModeEnabled).toBe(true);
   });
 
-  it("is busy while the person, or another package, isolates something", () => {
+  it('is busy while the person, or another package, isolates something', () => {
     const { view, isolate } = effectsPage();
     isolate.personIsolates(['JHD']);
     expect(view.call('view.isolate', { owner: 'acme', items: ['JJD'] })).toMatchObject({ error: { code: 'busy' } });
@@ -736,7 +894,12 @@ describe('view.isolate', () => {
     view.call('view.isolate', { owner: 'acme', items: ['JJD'], opacity: 0.5, selectable: true });
     view.call('view.isolate', { owner: 'acme', items: ['JHD'], internal: true, opacity: 0.1 });
     view.call('view.isolate', { owner: 'acme', items: [] });
-    expect(preferences).toEqual({ isolateGhostSliderValue: 1.2, isolateTranslucentSliderValue: 30, isolateMakeTranslucentModeEnabled: false, isolateEnableSelectionDesire: false });
+    expect(preferences).toEqual({
+      isolateGhostSliderValue: 1.2,
+      isolateTranslucentSliderValue: 30,
+      isolateMakeTranslucentModeEnabled: false,
+      isolateEnableSelectionDesire: false,
+    });
   });
 
   it('keeps a setting the person changed during the isolate, when the package isolates again', () => {
@@ -765,7 +928,7 @@ describe('view.isolate', () => {
     expect(view.call('view.isolate', { owner: 'acme', items: ['JJD'] })).toMatchObject({ error: { code: 'not-available' } });
   });
 
-  it("does nothing on an empty list from a package that isolates nothing, even while another does", () => {
+  it('does nothing on an empty list from a package that isolates nothing, even while another does', () => {
     const { view, isolate } = effectsPage();
     view.call('view.isolate', { owner: 'acme', items: ['JJD'] });
     expect(view.call('view.isolate', { owner: 'initech', items: [] })).toEqual({ value: undefined });
@@ -784,12 +947,18 @@ describe('the view without btTs', () => {
   it('answers not-available, rather than call the tab the wrong place', () => {
     const view = onshapeView({});
     for (const name of ['view.highlight', 'view.isolate']) {
-      expect(view.call(name, { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('needs the document open with its tab on screen') } });
+      expect(view.call(name, { owner: 'acme', items: ['JHD'] })).toMatchObject({
+        error: { code: 'not-available', message: expect.stringContaining('needs the document open with its tab on screen') },
+      });
     }
   });
 
   it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
-    expect(effectsPage(2).view.selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement']);
+    expect(
+      effectsPage(2)
+        .view.selfTest()
+        .map((check) => check.piece),
+    ).toEqual(['documentModel', 'activeElement']);
   });
 });
 
@@ -797,7 +966,8 @@ describe('the view without btTs', () => {
 // subassembly of two, whose view draws onto a canvas, keeping what each draw used.
 function picturePage(elementType = 0) {
   const visibility: Record<string, number> = elementType === 1 ? { M1: 1, M2: 1, 'M2.I1': 1, 'M2.I2': 1 } : { JHD: 1, JID: 1, JKD: 0 };
-  const occurrence = (part: string) => (part in visibility ? { getVisibility: () => visibility[part]!, setVisibility: (v: number) => (visibility[part] = v) } : null);
+  const occurrence = (part: string) =>
+    part in visibility ? { getVisibility: () => visibility[part]!, setVisibility: (v: number) => (visibility[part] = v) } : null;
   type Cam = { eye: number[]; direction: number[]; up: number[]; top: number; bottom: number };
   const makeCamera = (from: Partial<Cam> = {}): Cam & Record<string, unknown> => {
     const c = {
@@ -811,8 +981,10 @@ function picturePage(elementType = 0) {
       getPerspectiveCamera: () => ({ angle: 45 }),
       getOrthographicCamera: () => c,
       clone: () => makeCamera({ eye: [...c.eye], direction: [...c.direction], up: [...c.up], top: c.top, bottom: c.bottom }),
-      copyFrom: (other: Cam) => Object.assign(c, { eye: [...other.eye], direction: [...other.direction], up: [...other.up], top: other.top, bottom: other.bottom }),
-      setViewPositionAndOrientation: (eye: ArrayLike<number>, direction: ArrayLike<number>, up: ArrayLike<number>) => Object.assign(c, { eye: Array.from(eye), direction: Array.from(direction), up: Array.from(up) }),
+      copyFrom: (other: Cam) =>
+        Object.assign(c, { eye: [...other.eye], direction: [...other.direction], up: [...other.up], top: other.top, bottom: other.bottom }),
+      setViewPositionAndOrientation: (eye: ArrayLike<number>, direction: ArrayLike<number>, up: ArrayLike<number>) =>
+        Object.assign(c, { eye: Array.from(eye), direction: Array.from(direction), up: Array.from(up) }),
       setExtents: (e: number[]) => Object.assign(c, { bottom: e[1], top: e[4] }),
       getFrame: () => [...c.up, ...c.direction, ...c.eye],
     };
@@ -831,11 +1003,18 @@ function picturePage(elementType = 0) {
     viewManipulator: { hide: () => (cube = false), show: () => (cube = true) },
     getFitBounds: () => ({}),
     // Onshape's fit keeps the camera's turn and moves its eye back from the model.
-    getPrimaryViewController: () => ({ getZoomFitTargetCamera: (frame: number[]) => makeCamera({ up: frame.slice(0, 3), direction: frame.slice(3, 6), eye: frame.slice(3, 6).map((n) => -n), top: 0.05, bottom: -0.05 }) }),
+    getPrimaryViewController: () => ({
+      getZoomFitTargetCamera: (frame: number[]) =>
+        makeCamera({ up: frame.slice(0, 3), direction: frame.slice(3, 6), eye: frame.slice(3, 6).map((n) => -n), top: 0.05, bottom: -0.05 }),
+    }),
     draw: (_time?: number, options?: { camera?: Cam; forPrint?: boolean }) => {
       if (failDraw && options?.camera) throw new Error('lost the GL context');
       const used = options?.camera ?? null;
-      draws.push({ camera: used && { eye: used.eye, direction: used.direction, up: used.up, top: used.top, bottom: used.bottom }, shown: Object.keys(visibility).filter((part) => visibility[part] === 1), cube });
+      draws.push({
+        camera: used && { eye: used.eye, direction: used.direction, up: used.up, top: used.top, bottom: used.bottom },
+        shown: Object.keys(visibility).filter((part) => visibility[part] === 1),
+        cube,
+      });
     },
     getModelViewManagers: () => ({
       getManager: () =>
@@ -868,9 +1047,15 @@ describe('pictures of the view', () => {
   it('draws the picture with a camera of its own and the parts asked for, then puts the view back as it was', async () => {
     const p = picturePage();
     const view = onshapeView(p.root);
-    const answer = (await view.call('view.picture', { camera: { eye: [0, 0, 500], direction: [0, 0, -2], up: [0, 1, 0], height: 40 }, items: ['JHD'] })) as { value: { format: string; data: string; width: number; height: number } };
+    const answer = (await view.call('view.picture', { camera: { eye: [0, 0, 500], direction: [0, 0, -2], up: [0, 1, 0], height: 40 }, items: ['JHD'] })) as {
+      value: { format: string; data: string; width: number; height: number };
+    };
     expect(answer.value).toMatchObject({ format: 'png', width: 800, height: 600 });
-    expect(p.drawn(answer.value.data)).toEqual({ camera: { eye: [0, 0, 0.5], direction: [0, 0, -1], up: [0, 1, 0], top: 0.02, bottom: -0.02 }, shown: ['JHD'], cube: false });
+    expect(p.drawn(answer.value.data)).toEqual({
+      camera: { eye: [0, 0, 0.5], direction: [0, 0, -1], up: [0, 1, 0], top: 0.02, bottom: -0.02 },
+      shown: ['JHD'],
+      cube: false,
+    });
     // The person's view is drawn again, in the same moment, as it was: camera, parts and view cube.
     expect(p.draws.at(-1)).toEqual({ camera: null, shown: ['JHD', 'JID'], cube: true });
     expect(p.camera).toMatchObject({ eye: [0.1, -0.1, 0.1], direction: [-0.577, 0.577, -0.577], up: [0, 0, 1], top: 0.1, bottom: -0.1 });
@@ -908,7 +1093,12 @@ describe('pictures of the view', () => {
     const answer = (await view.call('view.picture', { items: [{ instance: 'M2.I1', id: 'JHD' }, 'M1'] })) as { value: { data: string } };
     // The subassembly that holds the instance stays shown, and its other instance does not.
     expect(p.drawn(answer.value.data).shown).toEqual(['M1', 'M2', 'M2.I1']);
-    const picked = (await view.call('view.picture', { items: [{ path: ['M2', 'I2'], id: 'JHD' }, { kind: 'face', id: 'JHC', path: ['M1'] }] })) as { value: { data: string } };
+    const picked = (await view.call('view.picture', {
+      items: [
+        { path: ['M2', 'I2'], id: 'JHD' },
+        { kind: 'face', id: 'JHC', path: ['M1'] },
+      ],
+    })) as { value: { data: string } };
     expect(p.drawn(picked.value.data).shown).toEqual(['M1', 'M2', 'M2.I2']);
   });
 

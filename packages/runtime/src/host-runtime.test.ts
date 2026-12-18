@@ -42,7 +42,19 @@ function host(code: string, pkg: Partial<HostPackage> = {}) {
   sloppy(listener, {
     type: 'start',
     // The main process finds the programs, as it does for a real host.
-    package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, secrets: [], functions: ['acme.go'], commands: ['acme.run'], programPaths: programPathsOf(grants), ...pkg, grants },
+    package: {
+      id: 'acme',
+      name: 'Acme',
+      code,
+      file: 'packages/acme/host.js',
+      settings: {},
+      secrets: [],
+      functions: ['acme.go'],
+      commands: ['acme.run'],
+      programPaths: programPathsOf(grants),
+      ...pkg,
+      grants,
+    },
   });
   return {
     posted,
@@ -82,16 +94,27 @@ describe('host code', () => {
     const h = host("function deep() {\n  throw new Error('Deep.');\n}\ncadflow.functions.handle('acme.go', () => deep());");
     await h.started();
     h.send({ type: 'call', call: 1, function: 'acme.go', args: {}, caller: 'globex' });
-    expect(await h.next((m) => m.type === 'error')).toEqual({ type: 'error', call: 1, code: 'failed', message: 'Deep.', frames: [{ line: 2, column: 9 }, { line: 4, column: 43 }] });
+    expect(await h.next((m) => m.type === 'error')).toEqual({
+      type: 'error',
+      call: 1,
+      code: 'failed',
+      message: 'Deep.',
+      frames: [
+        { line: 2, column: 9 },
+        { line: 4, column: 43 },
+      ],
+    });
   });
 
   it('takes only its own functions and commands', async () => {
-    const h = host(go(`
+    const h = host(
+      go(`
       const codes = [];
       for (const hand of [() => cadflow.functions.handle('globex.go', () => 1), () => cadflow.functions.handle('acme.other', () => 1), () => cadflow.commands.handle('globex.run', () => 1)]) {
         try { hand(); } catch (e) { codes.push(e.code); }
       }
-      return codes;`));
+      return codes;`),
+    );
     expect(await h.call()).toEqual({ value: ['not-yours', 'function-not-found', 'not-yours'] });
   });
 
@@ -121,7 +144,11 @@ describe('host code', () => {
   });
 
   it('reads and sets its secret through cadflow, and refuses anything but text or null without asking', async () => {
-    const h = host(go("let code; try { await cadflow.secrets.set('acme.key', 5); } catch (e) { code = e.code; } return [code, await cadflow.secrets.get('acme.key'), await cadflow.secrets.set('acme.key', 'k2')];"));
+    const h = host(
+      go(
+        "let code; try { await cadflow.secrets.set('acme.key', 5); } catch (e) { code = e.code; } return [code, await cadflow.secrets.get('acme.key'), await cadflow.secrets.set('acme.key', 'k2')];",
+      ),
+    );
     const answer = h.call();
     const get = await h.next((m) => m.type === 'service');
     expect(get).toEqual({ type: 'service', call: expect.any(Number), request: { name: 'secrets.get', id: 'acme.key' } });
@@ -153,13 +180,15 @@ describe('host code', () => {
     expect(await answer).toEqual({ value: ['bolt'] });
   });
 
-  it("says the toolkit and events work in page code, not the host", async () => {
+  it('says the toolkit and events work in page code, not the host', async () => {
     const h = host(go("try { await cadflow.view.fit(); } catch (e) { return e.code + ': ' + e.message; }"));
     expect(await h.call()).toEqual({ value: expect.stringMatching(/^not-available: .*page code/) });
   });
 
   it("runs another package's command through cadflow in the tab it names, and tells its own command's code who ran it", async () => {
-    const h = host(`${go("return await cadflow.commands.run('globex.short', { under: 2 }, { tab: 7 });")} cadflow.commands.handle('acme.run', (args, info) => info.package ?? 'the person');`);
+    const h = host(
+      `${go("return await cadflow.commands.run('globex.short', { under: 2 }, { tab: 7 });")} cadflow.commands.handle('acme.run', (args, info) => info.package ?? 'the person');`,
+    );
     const answer = h.call();
     const asked = await h.next((m) => m.type === 'command');
     expect(asked).toEqual({ type: 'command', call: expect.any(Number), command: 'globex.short', args: { under: 2 }, tab: 7 });
@@ -171,12 +200,18 @@ describe('host code', () => {
   });
 
   it('refuses a tab that is not a tab id before asking cadflow', async () => {
-    const h = host(go("const codes = []; for (const tab of [1.5, null, '101', 0, -1]) { try { await cadflow.commands.run('globex.short', {}, { tab }); } catch (e) { codes.push(e.code); } } return codes;"));
+    const h = host(
+      go(
+        "const codes = []; for (const tab of [1.5, null, '101', 0, -1]) { try { await cadflow.commands.run('globex.short', {}, { tab }); } catch (e) { codes.push(e.code); } } return codes;",
+      ),
+    );
     expect(await h.call()).toEqual({ value: ['invalid-args', 'invalid-args', 'invalid-args', 'invalid-args', 'invalid-args'] });
   });
 
   it("says settings.read works in a package's own tab, not the host", async () => {
-    const h = host(go("try { await cadflow.settings.read('acme.view'); return 'read'; } catch (e) { return e.code + ': ' + e.message; }"), { settings: { 'acme.view': 'top' } });
+    const h = host(go("try { await cadflow.settings.read('acme.view'); return 'read'; } catch (e) { return e.code + ': ' + e.message; }"), {
+      settings: { 'acme.view': 'top' },
+    });
     expect(await h.call()).toEqual({ value: expect.stringMatching(/^not-available: .*own tab/) });
   });
 });
@@ -202,12 +237,14 @@ describe('what host code can reach', () => {
   });
 
   it('cannot make code from text, so it cannot write an import() that cadflow did not read', async () => {
-    const h = host(go(`
+    const h = host(
+      go(`
       const made = [];
       for (const make of [() => eval("1"), () => new Function("return 1")(), () => (async () => {}).constructor("return 1")()]) {
         try { make(); made.push('made'); } catch (e) { made.push(e.constructor.constructor === Function ? e.name : 'outside'); }
       }
-      return made;`));
+      return made;`),
+    );
     expect(await h.call()).toEqual({ value: ['EvalError', 'EvalError', 'EvalError'] });
   });
 
@@ -219,14 +256,16 @@ describe('what host code can reach', () => {
   // An object from outside the context would lead back out of it: its constructor's constructor would
   // be another realm's Function. Each must be the context's own.
   it('gets nothing from outside the context through what cadflow gives it', async () => {
-    const h = host(go(`
+    const h = host(
+      go(`
       const own = (value) => value.constructor.constructor === Function;
       const asked = cadflow.net.fetch('x');
       asked.catch(() => {});
       const found = [own(this), own(cadflow.files.read), own(cadflow), own(setTimeout), own(Object.getPrototypeOf(asked))];
       try { await cadflow.files.read('/nowhere'); } catch (e) { found.push(own(e)); }
       try { cadflow.functions.handle(); } catch (e) { found.push(own(e)); }
-      return found;`));
+      return found;`),
+    );
     expect(await h.call()).toEqual({ value: [true, true, true, true, true, true, true] });
   });
 
@@ -256,18 +295,26 @@ describe('what host code can reach', () => {
 describe('files', () => {
   it('reads and writes in its own data folder, by a path inside it', async () => {
     const data = folder();
-    const h = host(go("await cadflow.files.write('lists/parts.csv', 'bolt,2'); return [await cadflow.files.read('lists/parts.csv'), await cadflow.files.list('lists'), cadflow.files.dataFolder()];"), {
-      grants: { data, folders: [], network: [], programs: [] },
-    });
+    const h = host(
+      go(
+        "await cadflow.files.write('lists/parts.csv', 'bolt,2'); return [await cadflow.files.read('lists/parts.csv'), await cadflow.files.list('lists'), cadflow.files.dataFolder()];",
+      ),
+      {
+        grants: { data, folders: [], network: [], programs: [] },
+      },
+    );
     expect(await h.call()).toEqual({ value: ['bolt,2', [{ name: 'parts.csv', folder: false }], data] });
     expect(readFileSync(join(data, 'lists', 'parts.csv'), 'utf8')).toBe('bolt,2');
   });
 
   it('refuses to write more than 50 MB of bytes from base64', async () => {
     const data = folder();
-    const h = host(go("try { await cadflow.files.write('big.bin', 'AAAA'.repeat(17_476_268), { as: 'base64' }); return 'written'; } catch (e) { return e.code; }"), {
-      grants: { data, folders: [], network: [], programs: [] },
-    });
+    const h = host(
+      go("try { await cadflow.files.write('big.bin', 'AAAA'.repeat(17_476_268), { as: 'base64' }); return 'written'; } catch (e) { return e.code; }"),
+      {
+        grants: { data, folders: [], network: [], programs: [] },
+      },
+    );
     expect(await h.call()).toEqual({ value: 'too-large' });
     expect(existsSync(join(data, 'big.bin'))).toBe(false);
   });
@@ -275,9 +322,14 @@ describe('files', () => {
   it('writes and reads bytes as base64 when asked, and refuses text that is not base64', async () => {
     const data = folder();
     const mesh = Buffer.from([0x00, 0xff, 0xfe, 0x80, 0x0d, 0x0a, 0x73, 0x74, 0x6c]);
-    const h = host(go("try { if (args.write !== undefined) await cadflow.files.write('part.stl', args.write, { as: args.as }); return await cadflow.files.read('part.stl', args.as === undefined ? undefined : { as: args.as }); } catch (e) { return e.code; }"), {
-      grants: { data, folders: [], network: [], programs: [] },
-    });
+    const h = host(
+      go(
+        "try { if (args.write !== undefined) await cadflow.files.write('part.stl', args.write, { as: args.as }); return await cadflow.files.read('part.stl', args.as === undefined ? undefined : { as: args.as }); } catch (e) { return e.code; }",
+      ),
+      {
+        grants: { data, folders: [], network: [], programs: [] },
+      },
+    );
     expect(await h.call({ write: mesh.toString('base64'), as: 'base64' })).toEqual({ value: mesh.toString('base64') });
     expect(readFileSync(join(data, 'part.stl'))).toEqual(mesh);
     expect(await h.call({})).toEqual({ value: mesh.toString('utf8') });
@@ -289,9 +341,12 @@ describe('files', () => {
   it('reads in a chosen folder, but changes it only when the setting allows', async () => {
     const chosen = folder();
     writeFileSync(join(chosen, 'parts.csv'), 'nut,4');
-    const h = host(go("try { return await (args.write ? cadflow.files.write(args.path, 'x') : cadflow.files.read(args.path)); } catch (e) { return e.code; }"), {
-      grants: { data: null, folders: [{ setting: 'acme.parts', path: chosen, write: false }], network: [], programs: [] },
-    });
+    const h = host(
+      go("try { return await (args.write ? cadflow.files.write(args.path, 'x') : cadflow.files.read(args.path)); } catch (e) { return e.code; }"),
+      {
+        grants: { data: null, folders: [{ setting: 'acme.parts', path: chosen, write: false }], network: [], programs: [] },
+      },
+    );
     expect(await h.call({ path: join(chosen, 'parts.csv') })).toEqual({ value: 'nut,4' });
     expect(await h.call({ path: join(chosen, 'bolts.csv') })).toEqual({ value: 'file-not-found' });
     expect(await h.call({ path: join(chosen, 'parts.csv'), write: true })).toEqual({ value: 'not-allowed' });
@@ -308,7 +363,15 @@ describe('files', () => {
   it('changes a folder that one setting gives to read and another to change', async () => {
     const chosen = folder();
     const h = host(go("await cadflow.files.write(args.path, 'x'); return 'written';"), {
-      grants: { data: null, folders: [{ setting: 'acme.parts', path: chosen, write: false }, { setting: 'acme.out', path: chosen, write: true }], network: [], programs: [] },
+      grants: {
+        data: null,
+        folders: [
+          { setting: 'acme.parts', path: chosen, write: false },
+          { setting: 'acme.out', path: chosen, write: true },
+        ],
+        network: [],
+        programs: [],
+      },
     });
     expect(await h.call({ path: join(chosen, 'out.txt') })).toEqual({ value: 'written' });
   });
@@ -320,10 +383,16 @@ describe('files', () => {
     mkdirSync(chosen);
     // A link inside the chosen folder that leads out of it.
     symlinkSync(outside, join(chosen, 'way-out'), 'junction');
-    const h = host(go("try { return await cadflow.files.read(args.path); } catch (e) { return e.code; }"), {
+    const h = host(go('try { return await cadflow.files.read(args.path); } catch (e) { return e.code; }'), {
       grants: { data: null, folders: [{ setting: 'acme.parts', path: chosen, write: true }], network: [], programs: [] },
     });
-    for (const path of [join(outside, 'secret.txt'), join(chosen, '..', 'secret.txt'), join(chosen, 'way-out', 'secret.txt'), 'secret.txt', `${chosen}-other${'/'}secret.txt`]) {
+    for (const path of [
+      join(outside, 'secret.txt'),
+      join(chosen, '..', 'secret.txt'),
+      join(chosen, 'way-out', 'secret.txt'),
+      'secret.txt',
+      `${chosen}-other${'/'}secret.txt`,
+    ]) {
       expect(await h.call({ path })).toEqual({ value: 'not-allowed' });
     }
   });
@@ -335,16 +404,22 @@ describe('network', () => {
   const serve = () =>
     new Promise<number>((resolve) => {
       server = createServer((request, response) => {
-        if (request.url === '/away') return void response.writeHead(302, { location: `http://127.0.0.1:${(server.address() as { port: number }).port}/` }).end();
+        if (request.url === '/away')
+          return void response.writeHead(302, { location: `http://127.0.0.1:${(server.address() as { port: number }).port}/` }).end();
         response.writeHead(200, { 'x-parts': '3' }).end(`${request.method} ${request.url}`);
       }).listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port));
     });
 
   it('sends requests only to the hosts it named, and follows a redirect only to one of them', async () => {
     const port = await serve();
-    const h = host(go("try { const r = await cadflow.net.fetch(args.url, { method: args.method }); return [r.status, r.text, r.headers['x-parts']]; } catch (e) { return e.code; }"), {
-      grants: { data: null, folders: [], network: ['localhost'], programs: [] },
-    });
+    const h = host(
+      go(
+        "try { const r = await cadflow.net.fetch(args.url, { method: args.method }); return [r.status, r.text, r.headers['x-parts']]; } catch (e) { return e.code; }",
+      ),
+      {
+        grants: { data: null, folders: [], network: ['localhost'], programs: [] },
+      },
+    );
     expect(await h.call({ url: `http://localhost:${port}/parts`, method: 'POST' })).toEqual({ value: [200, 'POST /parts', '3'] });
     expect(await h.call({ url: `http://127.0.0.1:${port}/parts` })).toEqual({ value: 'not-allowed' });
     expect(await h.call({ url: `http://localhost:${port}/away` })).toEqual({ value: 'not-allowed' });
@@ -355,7 +430,7 @@ describe('network', () => {
     const picture = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe]);
     server = createServer((_request, response) => response.writeHead(200, { 'content-type': 'image/png' }).end(picture));
     const port = await new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
-    const h = host(go("const r = await cadflow.net.fetch(args.url, args.as ? { as: args.as } : undefined); return [r.text, r.data];"), {
+    const h = host(go('const r = await cadflow.net.fetch(args.url, args.as ? { as: args.as } : undefined); return [r.text, r.data];'), {
       grants: { data: null, folders: [], network: ['localhost'], programs: [] },
     });
     const url = `http://localhost:${port}/part.png`;
@@ -365,7 +440,7 @@ describe('network', () => {
 
   it('reaches any host when it asked for every site', async () => {
     const port = await serve();
-    const h = host(go("try { return (await cadflow.net.fetch(args.url)).status; } catch (e) { return e.code; }"), {
+    const h = host(go('try { return (await cadflow.net.fetch(args.url)).status; } catch (e) { return e.code; }'), {
       grants: { data: null, folders: [], network: ['*'], programs: [] },
     });
     expect(await h.call({ url: `http://127.0.0.1:${port}/parts` })).toEqual({ value: 200 });
@@ -379,7 +454,7 @@ describe('network', () => {
       response.end('ok');
     });
     const port = await new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
-    const h = host(go("try { return (await cadflow.net.fetch(args.url, args.init)).text; } catch (e) { return e.code; }"), {
+    const h = host(go('try { return (await cadflow.net.fetch(args.url, args.init)).text; } catch (e) { return e.code; }'), {
       grants: { data: null, folders: [], network: ['localhost'], programs: [] },
     });
     const url = `http://localhost:${port}/`;
@@ -400,9 +475,12 @@ describe('network', () => {
       });
     });
     const port = await new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
-    const h = host(go("try { return (await cadflow.net.fetch(args.url, { method: 'POST', body: args.body, as: args.as })).data; } catch (e) { return e.code; }"), {
-      grants: { data: null, folders: [], network: ['localhost'], programs: [] },
-    });
+    const h = host(
+      go("try { return (await cadflow.net.fetch(args.url, { method: 'POST', body: args.body, as: args.as })).data; } catch (e) { return e.code; }"),
+      {
+        grants: { data: null, folders: [], network: ['localhost'], programs: [] },
+      },
+    );
     const url = `http://localhost:${port}/upload`;
     expect(await h.call({ url, body: mesh.toString('base64'), as: 'base64' })).toEqual({ value: Buffer.from('ok').toString('base64') });
     expect(received).toEqual(mesh);
@@ -416,8 +494,24 @@ describe('text and bytes', () => {
   it('encodes and decodes UTF-8 as the web does, on text and bytes that are not well formed too', async () => {
     const texts = ['', 'bolt', 'M6 × 20 — ⌀6', 'emoji 🔩 and 中文', 'lone \ud800 high', 'lone \udc00 low', 'ends high \ud83d'];
     const bytes = [
-      [], [0x41], [0xef, 0xbb, 0xbf, 0x41], [0xc3, 0xa9], [0xc3], [0xc3, 0x41], [0x80], [0xff, 0xfe], [0xe2, 0x82], [0xe2, 0x82, 0xac],
-      [0xe0, 0x80, 0x80], [0xed, 0xa0, 0x80], [0xf0, 0x9f, 0x94, 0xa9], [0xf0, 0x9f, 0x94], [0xf4, 0x90, 0x80, 0x80], [0xf5, 0x41], [0xc0, 0xaf], [0xf0, 0x80, 0x80, 0x41],
+      [],
+      [0x41],
+      [0xef, 0xbb, 0xbf, 0x41],
+      [0xc3, 0xa9],
+      [0xc3],
+      [0xc3, 0x41],
+      [0x80],
+      [0xff, 0xfe],
+      [0xe2, 0x82],
+      [0xe2, 0x82, 0xac],
+      [0xe0, 0x80, 0x80],
+      [0xed, 0xa0, 0x80],
+      [0xf0, 0x9f, 0x94, 0xa9],
+      [0xf0, 0x9f, 0x94],
+      [0xf4, 0x90, 0x80, 0x80],
+      [0xf5, 0x41],
+      [0xc0, 0xaf],
+      [0xf0, 0x80, 0x80, 0x41],
       // Longer than one 8192-unit chunk of the string the decoder builds, broken in places.
       Array.from(new TextEncoder().encode('M6 × 20 🔩 '.repeat(2000))).map((b, i) => (i % 997 === 0 ? 0xff : b)),
     ];
@@ -457,7 +551,7 @@ describe('text and bytes', () => {
 
 describe('programs', () => {
   it('runs only the programs it named, by name', async () => {
-    const h = host(go("try { return await cadflow.programs.run(args.name, args.args); } catch (e) { return e.code; }"), {
+    const h = host(go('try { return await cadflow.programs.run(args.name, args.args); } catch (e) { return e.code; }'), {
       grants: { data: null, folders: [], network: [], programs: ['node', 'cadflow-no-such-program'] },
     });
     expect(await h.call({ name: 'node', args: ['-e', "process.stdout.write('hi')"] })).toEqual({ value: { code: 0, stdout: 'hi', stderr: '' } });

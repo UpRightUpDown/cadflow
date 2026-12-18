@@ -11,10 +11,18 @@ const guarded = (fn) => async (args) => {
   }
 };
 
-cadflow.commands.handle('acme.dialogs.list', guarded(async () => (await cadflow.onshape.commands()).map((command) => command.id)));
+cadflow.commands.handle(
+  'acme.dialogs.list',
+  guarded(async () => (await cadflow.onshape.commands()).map((command) => command.id)),
+);
 
-cadflow.commands.handle('acme.dialogs.run', guarded((args) => cadflow.onshape.run(args.id)));
+cadflow.commands.handle(
+  'acme.dialogs.run',
+  guarded((args) => cadflow.onshape.run(args.id)),
+);
 
 cadflow.commands.handle('acme.dialogs.close', () => cadflow.onshape.closeDialog());
 
-cadflow.commands.handle('acme.dialogs.features', async () => (await cadflow.partStudio.features()).map((feature) => ({ id: feature.id, name: feature.name, type: feature.type })));
+cadflow.commands.handle('acme.dialogs.features', async () =>
+  (await cadflow.partStudio.features()).map((feature) => ({ id: feature.id, name: feature.name, type: feature.type })),
+);

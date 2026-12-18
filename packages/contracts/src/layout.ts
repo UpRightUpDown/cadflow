@@ -16,8 +16,12 @@ const split = z.object({
   id,
   axis: z.enum(['x', 'y']).describe('x divides left from right, y divides top from bottom'),
   ratio: ratio.describe('Share of the space given to the first child'),
-  get first(): typeof node { return node; },
-  get second(): typeof node { return node; },
+  get first(): typeof node {
+    return node;
+  },
+  get second(): typeof node {
+    return node;
+  },
 });
 const node = z.discriminatedUnion('kind', [pane, split]);
 export type Split = z.infer<typeof split>;

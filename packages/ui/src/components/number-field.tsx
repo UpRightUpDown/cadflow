@@ -5,12 +5,7 @@ import { cn } from '../cn.ts';
  * A number box with its unit inside it, after the figures, as "0.2 mm". The box holds text, so a
  * screen can take expressions or keep what the person typed until they finish.
  */
-export function NumberField({
-  unit,
-  className,
-  'aria-describedby': describedBy,
-  ...props
-}: ComponentProps<'input'> & { unit?: string | undefined }) {
+export function NumberField({ unit, className, 'aria-describedby': describedBy, ...props }: ComponentProps<'input'> & { unit?: string | undefined }) {
   const unitId = useId();
   return (
     <div

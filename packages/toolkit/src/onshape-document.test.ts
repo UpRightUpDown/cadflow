@@ -20,14 +20,26 @@ const versions = [
 ];
 const branch = '7a8b9c0d1e2f3a4b5c6d7e8f';
 
-function page(options: { canEdit?: boolean; landsIn?: string; noUnits?: boolean; unitsModule?: Record<string, unknown>; document?: { id: string; name: string } | null; listed?: unknown; refuses?: unknown; during?: (service: 'workspaces' | 'versions' | 'create') => void } = {}) {
+function page(
+  options: {
+    canEdit?: boolean;
+    landsIn?: string;
+    noUnits?: boolean;
+    unitsModule?: Record<string, unknown>;
+    document?: { id: string; name: string } | null;
+    listed?: unknown;
+    refuses?: unknown;
+    during?: (service: 'workspaces' | 'versions' | 'create') => void;
+  } = {},
+) {
   const visits: string[] = [];
   const lists: string[] = [];
   // What the Versions and history panel's service was asked to make and delete.
   const made: unknown[] = [];
   const deleted: unknown[] = [];
   const answer = (value: unknown) => ({
-    subscribe: ({ next, error }: { next(value: unknown): void; error(e: unknown): void }) => (options.refuses === undefined ? next(value) : error(options.refuses)),
+    subscribe: ({ next, error }: { next(value: unknown): void; error(e: unknown): void }) =>
+      options.refuses === undefined ? next(value) : error(options.refuses),
   });
   // Onshape's units, by its number for each kind of quantity.
   const units: Record<number, string> = { 3: 'inch', 4: 'degree', 5: 'pound', 6: 'second', 17: 'squareInch', 18: 'cubicInch' };
@@ -66,11 +78,26 @@ function page(options: { canEdit?: boolean; landsIn?: string; noUnits?: boolean;
         DocumentPropertyService: {
           getCurrentDocument: () => (options.document === undefined ? { id: 'd1', name: 'Gearbox' } : options.document),
           DocumentWorkspaceResource: {
-            query: (params: { documentId: string; offset: number }) => (lists.push(params.documentId), options.during?.('workspaces'), {
-              subscribe: ({ next }: { next(value: unknown): void }) =>
-                next(params.documentId === 'd1' ? (options.listed ?? [{ id: workspaces[0], name: 'Main', canDelete: false }, { id: workspaces[1], name: 'Design', canDelete: true }]) : []),
-            }),
-            create: (params: unknown, body: unknown) => (made.push([params, body]), options.during?.('create'), answer({ id: branch, name: (body as { name: string }).name })),
+            query: (params: { documentId: string; offset: number }) => (
+              lists.push(params.documentId),
+              options.during?.('workspaces'),
+              {
+                subscribe: ({ next }: { next(value: unknown): void }) =>
+                  next(
+                    params.documentId === 'd1'
+                      ? (options.listed ?? [
+                          { id: workspaces[0], name: 'Main', canDelete: false },
+                          { id: workspaces[1], name: 'Design', canDelete: true },
+                        ])
+                      : [],
+                  ),
+              }
+            ),
+            create: (params: unknown, body: unknown) => (
+              made.push([params, body]),
+              options.during?.('create'),
+              answer({ id: branch, name: (body as { name: string }).name })
+            ),
             delete: (params: unknown) => (deleted.push(params), answer(null)),
           },
         },
@@ -78,9 +105,12 @@ function page(options: { canEdit?: boolean; landsIn?: string; noUnits?: boolean;
         DocumentService: {
           queryDocumentsForInsertables: () => answer({ items: [] }),
           DocumentVersionResource: {
-            query: (params: { documentId: string }) => (options.during?.('versions'), {
-              subscribe: ({ next }: { next(value: unknown): void }) => next(params.documentId === 'd1' ? versions : []),
-            }),
+            query: (params: { documentId: string }) => (
+              options.during?.('versions'),
+              {
+                subscribe: ({ next }: { next(value: unknown): void }) => next(params.documentId === 'd1' ? versions : []),
+              }
+            ),
           },
         },
         StateService: {
@@ -143,7 +173,9 @@ describe('document.name', () => {
 
   it('is not available while Onshape still holds the document before it', async () => {
     const { root } = page({ document: { id: 'd0', name: 'Old' } });
-    expect(await call(root, 'document.name')).toEqual({ error: { code: 'not-available', message: 'Onshape has not finished opening the document. Ask again in a moment.' } });
+    expect(await call(root, 'document.name')).toEqual({
+      error: { code: 'not-available', message: 'Onshape has not finished opening the document. Ask again in a moment.' },
+    });
   });
 
   it("is off when Onshape's record of the document cannot be found, and units still read", async () => {
@@ -156,11 +188,15 @@ describe('document.name', () => {
   });
 });
 
-
 describe('document.workspaces', () => {
   it('lists the workspaces by id and name, as the Versions and history panel does', async () => {
     const { root } = page();
-    expect(await call(root, 'document.workspaces')).toEqual({ value: [{ id: workspaces[0], name: 'Main' }, { id: workspaces[1], name: 'Design' }] });
+    expect(await call(root, 'document.workspaces')).toEqual({
+      value: [
+        { id: workspaces[0], name: 'Main' },
+        { id: workspaces[1], name: 'Design' },
+      ],
+    });
   });
 });
 
@@ -187,7 +223,10 @@ describe('document.switchWorkspace', () => {
     const query = injector.DocumentPropertyService.DocumentWorkspaceResource.query;
     // Onshape makes a new document model for the other document while the list is on its way.
     injector.DocumentPropertyService.DocumentWorkspaceResource.query = (params) => {
-      models.getOpenDocumentModel = () => ({ get: (key: string) => ({ workspaceId: 'w9', documentId: 'd2', canEdit: true })[key], getActiveElement: () => null });
+      models.getOpenDocumentModel = () => ({
+        get: (key: string) => ({ workspaceId: 'w9', documentId: 'd2', canEdit: true })[key],
+        getActiveElement: () => null,
+      });
       return query(params);
     };
     expect(await call(root, 'document.switchWorkspace', { workspace: name })).toMatchObject({ error: { code: 'wrong-place' } });
@@ -196,28 +235,41 @@ describe('document.switchWorkspace', () => {
 
   it('refuses a switch asked for in another document, though this one has a workspace by that name', async () => {
     const { root, visits } = page();
-    expect(await call(root, 'document.switchWorkspace', { workspace: 'Design', from: 'w-of-another-document' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Design', from: 'w-of-another-document' })).toMatchObject({
+      error: { code: 'wrong-place' },
+    });
     // Even when the document now open is at the workspace asked for.
-    expect(await call(root, 'document.switchWorkspace', { workspace: workspaces[0], from: 'w-of-another-document' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await call(root, 'document.switchWorkspace', { workspace: workspaces[0], from: 'w-of-another-document' })).toMatchObject({
+      error: { code: 'wrong-place' },
+    });
     expect(await call(root, 'document.switchWorkspace', { workspace: 'Design', from: workspaces[0] })).toEqual({ value: { workspaceId: workspaces[1] } });
     expect(visits).toEqual([`d1/${workspaces[1]}`]);
   });
 
   it.each([{ items: [] }, [{ name: 'Design' }]])("is not available when Onshape's list of workspaces is not in its shape (%j)", async (listed) => {
     const { root, visits } = page({ listed });
-    const off = (name: string) => ({ error: { code: 'not-available', message: `${name} is off: Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.` } });
+    const off = (name: string) => ({
+      error: { code: 'not-available', message: `${name} is off: Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.` },
+    });
     expect(await call(root, 'document.workspaces')).toEqual(off('document.workspaces'));
     expect(await call(root, 'document.switchWorkspace', { workspace: 'Design' })).toEqual(off('document.switchWorkspace'));
     expect(visits).toEqual([]);
   });
 
   it('refuses a workspace the document does not have, or a name two share, before going anywhere', async () => {
-    const { root, visits } = page({ listed: [{ id: workspaces[0]!, name: 'Main' }, { id: workspaces[1]!, name: 'Main' }] });
+    const { root, visits } = page({
+      listed: [
+        { id: workspaces[0]!, name: 'Main' },
+        { id: workspaces[1]!, name: 'Main' },
+      ],
+    });
     expect(await call(root, 'document.switchWorkspace', { workspace: 7 })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await call(root, 'document.switchWorkspace', { workspace: 'aaaaaaaaaaaaaaaaaaaaaaaa' })).toEqual({
       error: { code: 'not-found', message: 'This document has no workspace named aaaaaaaaaaaaaaaaaaaaaaaa. Its workspaces are Main, Main.' },
     });
-    expect(await call(root, 'document.switchWorkspace', { workspace: 'Main' })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining(`give its id, one of ${workspaces[0]}, ${workspaces[1]}`) } });
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Main' })).toMatchObject({
+      error: { code: 'not-found', message: expect.stringContaining(`give its id, one of ${workspaces[0]}, ${workspaces[1]}`) },
+    });
     expect(visits).toEqual([]);
   });
 
@@ -243,7 +295,9 @@ describe('document.branch', () => {
 
   it('makes nothing for a version the document does not have, or without a name', async () => {
     const { root, made } = page();
-    expect(await call(root, 'document.branch', { version: 'Final', name: 'Try' })).toEqual({ error: { code: 'not-found', message: 'This document has no version named Final. Its versions are Start, Release.' } });
+    expect(await call(root, 'document.branch', { version: 'Final', name: 'Try' })).toEqual({
+      error: { code: 'not-found', message: 'This document has no version named Final. Its versions are Start, Release.' },
+    });
     expect(await call(root, 'document.branch', { version: 'Start', name: ' ' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await call(root, 'document.branch', { version: 3, name: 'Try' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(made).toEqual([]);
@@ -253,20 +307,26 @@ describe('document.branch', () => {
     const viewer = page({ canEdit: false });
     expect(await call(viewer.root, 'document.branch', { version: 'Start', name: 'Try' })).toMatchObject({ error: { code: 'cannot-edit' } });
     const moved = page();
-    expect(await call(moved.root, 'document.branch', { version: 'Start', name: 'Try', from: 'w-of-another-document' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await call(moved.root, 'document.branch', { version: 'Start', name: 'Try', from: 'w-of-another-document' })).toMatchObject({
+      error: { code: 'wrong-place' },
+    });
     expect([...viewer.made, ...moved.made]).toEqual([]);
   });
 
   it("gives Onshape's refusal, and opens nothing", async () => {
     const { root, visits } = page({ refuses: { status: 400, error: { message: 'Name is too long.' } } });
-    expect(await call(root, 'document.branch', { version: 'Start', name: 'Try' })).toEqual({ error: { code: 'rejected', message: 'Onshape refused to make the branch: Name is too long.' } });
+    expect(await call(root, 'document.branch', { version: 'Start', name: 'Try' })).toEqual({
+      error: { code: 'rejected', message: 'Onshape refused to make the branch: Name is too long.' },
+    });
     expect(visits).toEqual([]);
   });
 
   it('makes nothing when another workspace opened after it was asked for, or opens while the versions are read', async () => {
     const before = page();
     before.open(workspaces[1]!);
-    expect(await call(before.root, 'document.branch', { version: 'Start', name: 'Try', from: workspaces[0] })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await call(before.root, 'document.branch', { version: 'Start', name: 'Try', from: workspaces[0] })).toMatchObject({
+      error: { code: 'wrong-place' },
+    });
     const moved = page({ during: (service) => service === 'versions' && moved.open(workspaces[1]!) });
     expect(await call(moved.root, 'document.branch', { version: 'Start', name: 'Try' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect([...before.made, ...moved.made]).toEqual([]);
@@ -275,11 +335,16 @@ describe('document.branch', () => {
   it('names the branch it made when it cannot open it', async () => {
     const moved = page({ during: (service) => service === 'create' && moved.open(workspaces[1]!) });
     expect(await call(moved.root, 'document.branch', { version: 'Start', name: 'Try' })).toEqual({
-      error: { code: 'wrong-place', message: `Another workspace opened in this tab while Onshape made the branch, so cadflow did not open it. The branch Try (${branch}) was made.` },
+      error: {
+        code: 'wrong-place',
+        message: `Another workspace opened in this tab while Onshape made the branch, so cadflow did not open it. The branch Try (${branch}) was made.`,
+      },
     });
     expect(moved.visits).toEqual([]);
     const between = page({ during: (service) => service === 'create' && between.open(null) });
-    expect(await call(between.root, 'document.branch', { version: 'Start', name: 'Try' })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining(`The branch Try (${branch}) was made.`) } });
+    expect(await call(between.root, 'document.branch', { version: 'Start', name: 'Try' })).toMatchObject({
+      error: { code: 'wrong-place', message: expect.stringContaining(`The branch Try (${branch}) was made.`) },
+    });
     const elsewhere = page({ landsIn: workspaces[1] });
     expect(await call(elsewhere.root, 'document.branch', { version: 'Start', name: 'Try' })).toEqual({
       error: { code: 'failed', message: `Onshape opened the workspace Design (${workspaces[1]}), not Try. The branch Try (${branch}) was made.` },
@@ -292,7 +357,10 @@ describe('document.deleteWorkspace', () => {
     const { root, deleted, visits } = page();
     expect(await call(root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toEqual({ value: undefined });
     expect(await call(root, 'document.deleteWorkspace', { workspace: workspaces[1], workspaceId: workspaces[0] })).toEqual({ value: undefined });
-    expect(deleted).toEqual([{ documentId: 'd1', workspaceId: workspaces[1] }, { documentId: 'd1', workspaceId: workspaces[1] }]);
+    expect(deleted).toEqual([
+      { documentId: 'd1', workspaceId: workspaces[1] },
+      { documentId: 'd1', workspaceId: workspaces[1] },
+    ]);
     expect(visits).toEqual([]);
   });
 
@@ -309,21 +377,31 @@ describe('document.deleteWorkspace', () => {
   it('deletes nothing when another workspace opened after it was asked for, or the person can only view the document', async () => {
     const moved = page();
     moved.open(workspaces[1]!);
-    expect(await call(moved.root, 'document.deleteWorkspace', { workspace: 'Main', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await call(moved.root, 'document.deleteWorkspace', { workspace: 'Main', workspaceId: workspaces[0] })).toMatchObject({
+      error: { code: 'wrong-place' },
+    });
     const viewer = page({ canEdit: false });
-    expect(await call(viewer.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'cannot-edit' } });
+    expect(await call(viewer.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({
+      error: { code: 'cannot-edit' },
+    });
     expect([...moved.deleted, ...viewer.deleted]).toEqual([]);
   });
 
   it('deletes nothing when another workspace opens while the workspaces are listed', async () => {
     const moved = page({ during: (service) => service === 'workspaces' && moved.open(workspaces[1]!) });
-    expect(await call(moved.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await call(moved.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({
+      error: { code: 'wrong-place' },
+    });
     expect(moved.deleted).toEqual([]);
   });
 
   it('never deletes Main, or a workspace open in another cadflow tab, and says so before anything is asked', async () => {
     const third = '0123456789abcdef01234567';
-    const listed = [{ id: workspaces[0], name: 'Main', canDelete: false }, { id: workspaces[1], name: 'Design', canDelete: true }, { id: third, name: 'Try', canDelete: true }];
+    const listed = [
+      { id: workspaces[0], name: 'Main', canDelete: false },
+      { id: workspaces[1], name: 'Design', canDelete: true },
+      { id: third, name: 'Try', canDelete: true },
+    ];
     const away = page({ listed });
     away.open(workspaces[1]!);
     expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Main', workspaceId: workspaces[1] })).toEqual({
@@ -334,27 +412,51 @@ describe('document.deleteWorkspace', () => {
     });
     // The page runtime asks the same before it asks the person, and deletes nothing by asking.
     expect(await call(away.root, 'document.deletable', { workspace: 'Main', workspaceId: workspaces[1] })).toMatchObject({ error: { code: 'not-allowed' } });
-    expect(await call(away.root, 'document.deletable', { workspace: 'Try', workspaceId: workspaces[1], keep: async () => [third] })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await call(away.root, 'document.deletable', { workspace: 'Try', workspaceId: workspaces[1], keep: async () => [third] })).toMatchObject({
+      error: { code: 'wrong-place' },
+    });
     expect(await call(away.root, 'document.deletable', { workspace: 'Try', workspaceId: workspaces[1] })).toEqual({ value: { id: third, name: 'Try' } });
     expect(away.deleted).toEqual([]);
-    expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Try', workspaceId: workspaces[1], keep: async () => [workspaces[0]] })).toEqual({ value: undefined });
+    expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Try', workspaceId: workspaces[1], keep: async () => [workspaces[0]] })).toEqual({
+      value: undefined,
+    });
     expect(away.deleted).toEqual([{ documentId: 'd1', workspaceId: third }]);
   });
 
-  it("deletes nothing Onshape does not mark as deletable, or when it cannot tell what the other tabs keep", async () => {
-    const unnamed = page({ listed: [{ id: workspaces[0], name: 'Main', canDelete: false }, { id: workspaces[1], name: 'Design' }] });
-    expect(await call(unnamed.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'not-available' } });
-    const kept = page({ listed: [{ id: workspaces[0], name: 'Main', canDelete: false }, { id: workspaces[1], name: 'Design', canDelete: false }] });
-    expect(await call(kept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'not-allowed' } });
+  it('deletes nothing Onshape does not mark as deletable, or when it cannot tell what the other tabs keep', async () => {
+    const unnamed = page({
+      listed: [
+        { id: workspaces[0], name: 'Main', canDelete: false },
+        { id: workspaces[1], name: 'Design' },
+      ],
+    });
+    expect(await call(unnamed.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({
+      error: { code: 'not-available' },
+    });
+    const kept = page({
+      listed: [
+        { id: workspaces[0], name: 'Main', canDelete: false },
+        { id: workspaces[1], name: 'Design', canDelete: false },
+      ],
+    });
+    expect(await call(kept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0] })).toMatchObject({
+      error: { code: 'not-allowed' },
+    });
     const unkept = page();
-    expect(await call(unkept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0], keep: undefined })).toMatchObject({ error: { code: 'not-available' } });
-    expect(await call(unkept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0], keep: async () => null })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await call(unkept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0], keep: undefined })).toMatchObject({
+      error: { code: 'not-available' },
+    });
+    expect(await call(unkept.root, 'document.deleteWorkspace', { workspace: 'Design', workspaceId: workspaces[0], keep: async () => null })).toMatchObject({
+      error: { code: 'not-available' },
+    });
     expect([...unnamed.deleted, ...kept.deleted, ...unkept.deleted]).toEqual([]);
   });
 
   it("gives Onshape's refusal", async () => {
     const { root } = page({ refuses: { status: 403 } });
-    expect(await call(root, 'document.deleteWorkspace', { workspace: workspaces[1], workspaceId: workspaces[0] })).toMatchObject({ error: { code: 'not-allowed' } });
+    expect(await call(root, 'document.deleteWorkspace', { workspace: workspaces[1], workspaceId: workspaces[0] })).toMatchObject({
+      error: { code: 'not-allowed' },
+    });
   });
 });
 
@@ -370,7 +472,11 @@ function bomPage(options: { elementType?: number; silent?: boolean } = {}) {
         return name;
       }
     };
-  const [Subscribe, Data, AddFeature] = ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', 'ui.billofmaterials.GBTUiBillOfMaterialsTableData', 'ui.GBTUiAddFeatureCall'].map(message);
+  const [Subscribe, Data, AddFeature] = [
+    'ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall',
+    'ui.billofmaterials.GBTUiBillOfMaterialsTableData',
+    'ui.GBTUiAddFeatureCall',
+  ].map(message);
   const numbers: Record<string, string> = { r1: 'CF-001', r2: '', r3: '', r4: '', r5: '', r6: '' };
   const cell = (row: string) => ({ parameter: { value: numbers[row] } });
   // Each row's item as Onshape's pane reads it: a tab of this workspace names no document or
@@ -395,7 +501,8 @@ function bomPage(options: { elementType?: number; silent?: boolean } = {}) {
   // Each workspace the tab opens has its own connection, with its own listeners.
   const connect = () => {
     const listeners: ((m: unknown) => void)[] = [];
-    const push = (elementId = 'a1') => setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId, billOfMaterialsTable: table() }))), 10);
+    const push = (elementId = 'a1') =>
+      setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId, billOfMaterialsTable: table() }))), 10);
     const connection = {
       push,
       quiet: false,
@@ -421,7 +528,12 @@ function bomPage(options: { elementType?: number; silent?: boolean } = {}) {
   };
   const root = {
     webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
-    btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection: { send() {} }, elementConnection }) } } } } },
+    btTs: {
+      ui: {
+        model: { document: { Model: { getOpenDocumentModel: () => model } } },
+        controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection: { send() {} }, elementConnection }) } } },
+      },
+    },
   };
   // Another workspace opens: the tab gets a new connection, and the old one may still push late.
   const reopen = () => {
@@ -440,13 +552,38 @@ describe("an Assembly's Bill of Materials", () => {
     const { root, sent } = bomPage();
     const kit = onshapeDocument(root);
     const rows = [
-      { id: 'r1', name: 'Part 1', partNumber: 'CF-001', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JHD', configuration: '' } },
+      {
+        id: 'r1',
+        name: 'Part 1',
+        partNumber: 'CF-001',
+        source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JHD', configuration: '' },
+      },
       // The same part in a version: its tab is named by documents.contents, not the tab bar.
-      { id: 'r2', name: 'Part 1', partNumber: '', source: { documentId: 'd1', versionId: 'v1', elementId: 'p1', tab: null, partId: 'JHD', configuration: 'List_size=Large' } },
-      { id: 'r3', name: 'Hex socket head cap screw M5x0.80 x 12', partNumber: '', source: { documentId: 'd9', versionId: 'v9', elementId: 'e9', tab: null, partId: 'JHD', configuration: 'ZW5jb2RlZA' } },
-      { id: 'r4', name: 'Bracket', partNumber: '', source: { documentId: 'd5', versionId: 'v5', elementId: 'e5', tab: null, partId: 'JKD', configuration: '' } },
+      {
+        id: 'r2',
+        name: 'Part 1',
+        partNumber: '',
+        source: { documentId: 'd1', versionId: 'v1', elementId: 'p1', tab: null, partId: 'JHD', configuration: 'List_size=Large' },
+      },
+      {
+        id: 'r3',
+        name: 'Hex socket head cap screw M5x0.80 x 12',
+        partNumber: '',
+        source: { documentId: 'd9', versionId: 'v9', elementId: 'e9', tab: null, partId: 'JHD', configuration: 'ZW5jb2RlZA' },
+      },
+      {
+        id: 'r4',
+        name: 'Bracket',
+        partNumber: '',
+        source: { documentId: 'd5', versionId: 'v5', elementId: 'e5', tab: null, partId: 'JKD', configuration: '' },
+      },
       { id: 'r5', name: 'Glue', partNumber: '', source: { documentId: '', versionId: '', elementId: '', tab: null, partId: '', configuration: '' } },
-      { id: 'r6', name: 'Part 1', partNumber: '', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JHD', configuration: '' } },
+      {
+        id: 'r6',
+        name: 'Part 1',
+        partNumber: '',
+        source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JHD', configuration: '' },
+      },
     ];
     expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
     expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
@@ -458,21 +595,45 @@ describe("an Assembly's Bill of Materials", () => {
 
   it.each([
     ['is not there', undefined],
-    ['throws', () => { throw new Error('gone'); }],
+    [
+      'throws',
+      () => {
+        throw new Error('gone');
+      },
+    ],
     ['holds a tab without get', () => [{}]],
   ])("still reads the sources' ids when Onshape's tab list %s", async (_, getElements) => {
     const { root } = bomPage();
     const model = root.btTs.ui.model.document.Model.getOpenDocumentModel() as { getElements?: unknown };
     if (getElements) model.getElements = getElements;
     else delete model.getElements;
-    expect(await onshapeDocument(root).call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ source: { documentId: 'd1', elementId: 'p1', tab: null, partId: 'JHD' } }, {}, {}, {}, {}, {}] });
+    expect(await onshapeDocument(root).call('assembly.billOfMaterials', {})).toMatchObject({
+      value: [{ source: { documentId: 'd1', elementId: 'p1', tab: null, partId: 'JHD' } }, {}, {}, {}, {}, {}],
+    });
   });
 
   it.each([
     ['has no source methods', { partId: 'JHD', apiConfiguration: 'default', sourceElement: { fullElementId: { elementId: 'p1' } } }],
-    ['has no configuration', { partId: 'JHD', sourceElement: { fullElementId: { elementId: 'p1' }, getSourceDocumentId: (): unknown => '', getDocumentVersionId: (): unknown => '' } }],
-    ['names no tab, and is no item', { partId: 'JHD', apiConfiguration: 'default', sourceElement: { fullElementId: { elementId: '' }, getSourceDocumentId: (): unknown => '', getDocumentVersionId: (): unknown => '' } }],
-    ['answers a document that is not text', { partId: 'JHD', apiConfiguration: 'default', sourceElement: { fullElementId: { elementId: 'p1' }, getSourceDocumentId: (): unknown => undefined, getDocumentVersionId: (): unknown => '' } }],
+    [
+      'has no configuration',
+      { partId: 'JHD', sourceElement: { fullElementId: { elementId: 'p1' }, getSourceDocumentId: (): unknown => '', getDocumentVersionId: (): unknown => '' } },
+    ],
+    [
+      'names no tab, and is no item',
+      {
+        partId: 'JHD',
+        apiConfiguration: 'default',
+        sourceElement: { fullElementId: { elementId: '' }, getSourceDocumentId: (): unknown => '', getDocumentVersionId: (): unknown => '' },
+      },
+    ],
+    [
+      'answers a document that is not text',
+      {
+        partId: 'JHD',
+        apiConfiguration: 'default',
+        sourceElement: { fullElementId: { elementId: 'p1' }, getSourceDocumentId: (): unknown => undefined, getDocumentVersionId: (): unknown => '' },
+      },
+    ],
   ])("is not-available when a row's item %s, as Onshape's pane reads it", async (_, uniqueItemId) => {
     const page = bomPage();
     page.rows[1]!.uniqueItemId = uniqueItemId;
@@ -484,7 +645,9 @@ describe("an Assembly's Bill of Materials", () => {
     const kit = onshapeDocument(root);
     await kit.call('assembly.billOfMaterials', {});
     personSets('r1', 'CF-009');
-    expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' }, { id: 'r5' }, { id: 'r6' }] });
+    expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({
+      value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' }, { id: 'r5' }, { id: 'r6' }],
+    });
   });
 
   it('reads only a table the open workspace pushed, not a late one from the workspace before', async () => {
@@ -506,7 +669,7 @@ describe("an Assembly's Bill of Materials", () => {
     }
   });
 
-  it("takes no table pushed for another Assembly on the same connection", async () => {
+  it('takes no table pushed for another Assembly on the same connection', async () => {
     try {
       const { root, reopen } = bomPage();
       const { now } = reopen();
@@ -532,7 +695,9 @@ describe("an Assembly's Bill of Materials", () => {
   });
 
   it('refuses a tab that is not an Assembly', async () => {
-    expect(await onshapeDocument(bomPage({ elementType: 0 }).root).call('assembly.billOfMaterials', {})).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Assembly') } });
+    expect(await onshapeDocument(bomPage({ elementType: 0 }).root).call('assembly.billOfMaterials', {})).toMatchObject({
+      error: { code: 'wrong-place', message: expect.stringContaining('Assembly') },
+    });
   });
 });
 
@@ -550,11 +715,17 @@ function studioPage(options: { elementType?: number; stray?: boolean; canEdit?: 
   const [Subscribe, Data, AddFeature] = ['ui.GBTUiVariableTableSubscriptionCall', 'ui.GBTUiVariableTableData', 'ui.GBTUiAddFeatureCall'].map(message);
   const cell = (text: string) => ({ parameter: { expression: text } });
   const typeCell = (type: string) => ({ parameter: { value: type } });
-  const local = () => ({ tableId: 'localVariableTable', nodeId: 'variableTable', tableRows: [{ Id: 'width', columnIdToCell: { value: cell('40 mm'), variableType: typeCell('LENGTH') } }] });
+  const local = () => ({
+    tableId: 'localVariableTable',
+    nodeId: 'variableTable',
+    tableRows: [{ Id: 'width', columnIdToCell: { value: cell('40 mm'), variableType: typeCell('LENGTH') } }],
+  });
   const listeners: ((m: unknown) => void)[] = [];
   const push = () => {
     // Another studio's table, and one naming no tab, arrive first when asked.
-    if (options.stray) for (const elementId of ['v2', undefined]) setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId, tables: [{ ...local(), tableRows: [] }] }))), 2);
+    if (options.stray)
+      for (const elementId of ['v2', undefined])
+        setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId, tables: [{ ...local(), tableRows: [] }] }))), 2);
     setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId: 'v1', tables: [local()] }))), options.stray ? 300 : 10);
   };
   const elementConnection = {
@@ -570,12 +741,21 @@ function studioPage(options: { elementType?: number; stray?: boolean; canEdit?: 
   const tab = { get: (key: string) => ({ elementId: 'v1', elementType: options.elementType ?? 8, name: 'Variable Studio 1' })[key] };
   const made = { get: (key: string) => ({ elementId: 'v9', elementType: 8, name: 'Variable Studio 2' })[key] };
   let madeOne = false;
-  const model = { get: (key: string) => ({ workspaceId: 'w1', documentId: 'd1', canEdit: options.canEdit ?? true })[key], getActiveElement: () => tab, getElements: () => (madeOne ? [tab, made] : [tab]) };
+  const model = {
+    get: (key: string) => ({ workspaceId: 'w1', documentId: 'd1', canEdit: options.canEdit ?? true })[key],
+    getActiveElement: () => tab,
+    getElements: () => (madeOne ? [tab, made] : [tab]),
+  };
   // Onshape's own new Variable Studio, as its variable table makes one.
   const insertNewVariableStudio = options.newStudio ?? (async () => ((madeOne = true), 'v9'));
   const root = {
     webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
-    btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ elementConnection, insertNewVariableStudio }) } } } } },
+    btTs: {
+      ui: {
+        model: { document: { Model: { getOpenDocumentModel: () => model } } },
+        controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ elementConnection, insertNewVariableStudio }) } } },
+      },
+    },
   };
   return { root, sent };
 }
@@ -596,11 +776,14 @@ describe("a Variable Studio's variables", () => {
   });
 
   it('refuses a tab that is not a Variable Studio', async () => {
-    expect(await onshapeDocument(studioPage({ elementType: 0 }).root).call('variableStudio.variables', {})).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Variable Studio') } });
+    expect(await onshapeDocument(studioPage({ elementType: 0 }).root).call('variableStudio.variables', {})).toMatchObject({
+      error: { code: 'wrong-place', message: expect.stringContaining('Variable Studio') },
+    });
   });
 
   it('adds a Variable Studio, answering once its tab shows, and refuses where it cannot', async () => {
-    const add = (options = {}, args: Record<string, unknown> = { workspaceId: 'w1' }) => onshapeDocument(studioPage(options).root).call('document.addVariableStudio', args);
+    const add = (options = {}, args: Record<string, unknown> = { workspaceId: 'w1' }) =>
+      onshapeDocument(studioPage(options).root).call('document.addVariableStudio', args);
     expect(await add()).toEqual({ value: { elementId: 'v9', name: 'Variable Studio 2' } });
     expect(await add({}, {})).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await add({}, { workspaceId: 'w2' })).toMatchObject({ error: { code: 'wrong-place' } });
@@ -619,14 +802,25 @@ describe("a Variable Studio's variables", () => {
 // A stand-in for the services Onshape's Insert dialog finds other documents with: the document list,
 // a document's versions, what a version offers to insert, and its encoding of a configuration. Their
 // answers have the shapes Onshape's own services give, as the documents scenario checks.
-function otherDocuments(options: { refuse?: number; retryAfter?: string; never?: boolean; encodeRefuses?: number | Error; color?: boolean; noDefault?: boolean } = {}) {
+function otherDocuments(
+  options: { refuse?: number; retryAfter?: string; never?: boolean; encodeRefuses?: number | Error; color?: boolean; noDefault?: boolean } = {},
+) {
   const asked: { name: string; args: unknown[] }[] = [];
   const answer = (name: string, args: unknown[], value: unknown) => {
     asked.push({ name, args });
     return {
       subscribe({ next, error }: { next: (v: unknown) => void; error: (e: unknown) => void }) {
         if (options.never) return;
-        if (options.refuse) setTimeout(() => error({ status: options.refuse, error: { message: 'Not found.' }, headers: { get: (name: string) => (name === 'Retry-After' ? (options.retryAfter ?? null) : null) } }), 0);
+        if (options.refuse)
+          setTimeout(
+            () =>
+              error({
+                status: options.refuse,
+                error: { message: 'Not found.' },
+                headers: { get: (name: string) => (name === 'Retry-After' ? (options.retryAfter ?? null) : null) },
+              }),
+            0,
+          );
         else setTimeout(() => next(value), 0);
       },
     };
@@ -662,17 +856,33 @@ function otherDocuments(options: { refuse?: number; retryAfter?: string; never?:
     }
   }
   const element = (elementId: string, name: string) => ({ elementId, name });
-  const part = (studio: string, id: string, name: string) => message('ui.document.GBTUiInsertablePart', { element: element(studio, 'Bracket'), deterministicId: id, partName: name, children: [] });
-  const size = { parameterId: 'List_size', parameterName: 'Size', enumName: 'List_size_conf', defaultValue: 'Small', getMessageName: () => 'bsedit.GBTMConfigurationParameterEnum' };
+  const part = (studio: string, id: string, name: string) =>
+    message('ui.document.GBTUiInsertablePart', { element: element(studio, 'Bracket'), deterministicId: id, partName: name, children: [] });
+  const size = {
+    parameterId: 'List_size',
+    parameterName: 'Size',
+    enumName: 'List_size_conf',
+    defaultValue: 'Small',
+    getMessageName: () => 'bsedit.GBTMConfigurationParameterEnum',
+  };
   // A version's own answer lists its tabs; a Part Studio without a configuration holds its parts.
   const version = [
     message('ui.document.GBTUiInsertableAssembly', { element: element('a1', 'Frame'), children: [] }),
-    message('ui.document.GBTUiInsertablePartStudio', { element: element('p1', 'Bracket'), configurationParameters: [], children: [part('p1', 'JHD', 'Plate')] }),
+    message('ui.document.GBTUiInsertablePartStudio', {
+      element: element('p1', 'Bracket'),
+      configurationParameters: [],
+      children: [part('p1', 'JHD', 'Plate')],
+    }),
     message('ui.document.GBTUiInsertablePartStudio', { element: element('p2', 'Bolts'), configurationParameters: [size], children: [] }),
     message('ui.document.GBTUiInsertablePartStudio', {
       element: element('p3', 'Spring'),
       configurationParameters: [
-        { parameterId: 'Length', parameterName: 'Length', rangeAndDefault: { units: 'millimeter', ...(options.noDefault ? {} : { defaultValue: 50 }) }, getMessageName: () => 'bsedit.GBTMConfigurationParameterQuantity' },
+        {
+          parameterId: 'Length',
+          parameterName: 'Length',
+          rangeAndDefault: { units: 'millimeter', ...(options.noDefault ? {} : { defaultValue: 50 }) },
+          getMessageName: () => 'bsedit.GBTMConfigurationParameterQuantity',
+        },
         { parameterId: 'Closed', parameterName: 'Closed', defaultValue: true, getMessageName: () => 'bsedit.GBTMConfigurationParameterBoolean' },
         ...(options.color ? [{ parameterId: 'Tint', parameterName: 'Tint', getMessageName: () => 'bsedit.GBTMConfigurationParameterColor' }] : []),
       ],
@@ -680,9 +890,12 @@ function otherDocuments(options: { refuse?: number; retryAfter?: string; never?:
     }),
     message('ui.document.GBTUiInsertableVariableStudio', { element: element('v1', 'Sizes'), children: [] }),
   ];
-  const require = Object.assign((id: string) => ({ m1: { a: AddFeature, b: ParameterEnum, c: ParameterQuantity, d: ParameterBoolean, e: ParameterString } })[id]!, {
-    m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') },
-  });
+  const require = Object.assign(
+    (id: string) => ({ m1: { a: AddFeature, b: ParameterEnum, c: ParameterQuantity, d: ParameterBoolean, e: ParameterString } })[id]!,
+    {
+      m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') },
+    },
+  );
   const root = {
     webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
     btTs: {
@@ -691,23 +904,38 @@ function otherDocuments(options: { refuse?: number; retryAfter?: string; never?:
           queryDocumentsForInsertables: (params: Record<string, unknown>) =>
             answer('queryDocumentsForInsertables', [params], {
               items: [
-                { resourceType: 'document', id: 'd2', name: 'Fasteners', modifiedAt: '2026-12-01T10:00:00.000+00:00', recentVersion: { id: 'v2', name: 'Release', href: null } },
+                {
+                  resourceType: 'document',
+                  id: 'd2',
+                  name: 'Fasteners',
+                  modifiedAt: '2026-12-01T10:00:00.000+00:00',
+                  recentVersion: { id: 'v2', name: 'Release', href: null },
+                },
                 { resourceType: 'document', id: 'd3', name: 'Sketches', modifiedAt: '2026-11-01T10:00:00.000+00:00', recentVersion: null },
               ],
             }),
           DocumentVersionResource: {
             query: (params: Record<string, unknown>) =>
-              answer('DocumentVersionResource.query', [params], [
-                { id: 'v1', name: 'Start', createdAt: '2026-10-01T10:00:00.000+00:00', description: '' },
-                { id: 'v2', name: 'Release', createdAt: '2026-12-01T10:00:00.000+00:00', description: 'For the frame' },
-              ]),
+              answer(
+                'DocumentVersionResource.query',
+                [params],
+                [
+                  { id: 'v1', name: 'Start', createdAt: '2026-10-01T10:00:00.000+00:00', description: '' },
+                  { id: 'v2', name: 'Release', createdAt: '2026-12-01T10:00:00.000+00:00', description: 'For the frame' },
+                ],
+              ),
           },
         },
         DocumentInsertableService: {
           getInsertables: (...args: unknown[]) => answer('getInsertables', args, { items: [args[4] === 'p2' || args[4] === 'p3' ? args[4] : 'version'] }),
           // The configured read also answers a part of another tab, which is not the studio's.
           restResponseToWebsocketResponse: (raw: { items: string[] }) => ({
-            contents: raw.items[0] === 'p2' ? [part('p2', 'JKD', 'M3 bolt'), part('p2', 'JLD', 'M3 nut'), part('p1', 'JHD', 'Plate')] : raw.items[0] === 'p3' ? [part('p3', 'JSD', 'Spring')] : version,
+            contents:
+              raw.items[0] === 'p2'
+                ? [part('p2', 'JKD', 'M3 bolt'), part('p2', 'JLD', 'M3 nut'), part('p1', 'JHD', 'Plate')]
+                : raw.items[0] === 'p3'
+                  ? [part('p3', 'JSD', 'Spring')]
+                  : version,
           }),
         },
         ConfigurationEncodingService: {
@@ -715,7 +943,11 @@ function otherDocuments(options: { refuse?: number; retryAfter?: string; never?:
             asked.push({ name: 'encode', args });
             if (options.encodeRefuses instanceof Error) return Promise.reject(options.encodeRefuses);
             if (options.encodeRefuses) return Promise.reject({ status: options.encodeRefuses, error: { message: 'Too many requests.' } });
-            return Promise.resolve((args[2] as { parameterId: string; value: unknown; expression?: string }[]).map((p) => `${p.parameterId}=${p.expression ?? String(p.value)}`).join(';'));
+            return Promise.resolve(
+              (args[2] as { parameterId: string; value: unknown; expression?: string }[])
+                .map((p) => `${p.parameterId}=${p.expression ?? String(p.value)}`)
+                .join(';'),
+            );
           },
         },
       },
@@ -777,7 +1009,15 @@ describe('documents.contents', () => {
       value: [
         { elementId: 'a1', name: 'Frame', type: 'assembly' },
         { elementId: 'p1', name: 'Bracket', type: 'partStudio', parts: [{ id: 'JHD', name: 'Plate' }] },
-        { elementId: 'p2', name: 'Bolts', type: 'partStudio', parts: [{ id: 'JKD', name: 'M3 bolt' }, { id: 'JLD', name: 'M3 nut' }] },
+        {
+          elementId: 'p2',
+          name: 'Bolts',
+          type: 'partStudio',
+          parts: [
+            { id: 'JKD', name: 'M3 bolt' },
+            { id: 'JLD', name: 'M3 nut' },
+          ],
+        },
         { elementId: 'p3', name: 'Spring', type: 'partStudio', parts: [{ id: 'JSD', name: 'Spring' }] },
       ],
     });
@@ -796,15 +1036,21 @@ describe('documents.contents', () => {
 
   it('reads nothing rather than encode a kind of input it does not know, or a number without its default', async () => {
     const { root, asked } = otherDocuments({ color: true });
-    expect(await otherCall(root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Tint in') } });
+    expect(await otherCall(root, 'documents.contents', { document: d, version: v })).toMatchObject({
+      error: { code: 'not-available', message: expect.stringContaining('Tint in') },
+    });
     expect(asked.filter((a) => a.name === 'encode').map((a) => a.args[1])).not.toContain('p3');
     const noDefault = otherDocuments({ noDefault: true });
-    expect(await otherCall(noDefault.root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Onshape gave Length in') } });
+    expect(await otherCall(noDefault.root, 'documents.contents', { document: d, version: v })).toMatchObject({
+      error: { code: 'not-available', message: expect.stringContaining('Onshape gave Length in') },
+    });
   });
 
   it('refuses ids that are not ids before asking Onshape', async () => {
     const { root, asked } = otherDocuments();
-    expect(await otherCall(root, 'documents.contents', { document: d })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('version') } });
+    expect(await otherCall(root, 'documents.contents', { document: d })).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('version') },
+    });
     expect(await otherCall(root, 'documents.contents', { document: 'x', version: v })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(asked).toEqual([]);
   });
@@ -819,15 +1065,25 @@ describe('other documents, when Onshape refuses', () => {
 
   it('is busy with the wait Onshape names, and asks once only, when Onshape says the account has made too many requests', async () => {
     const { root, asked } = otherDocuments({ refuse: 429, retryAfter: '30' });
-    expect(await otherCall(root, 'documents.find')).toEqual({ error: { code: 'busy', message: 'Onshape says this account has asked too much for now. Try again in 30 seconds, as Onshape asks.' } });
+    expect(await otherCall(root, 'documents.find')).toEqual({
+      error: { code: 'busy', message: 'Onshape says this account has asked too much for now. Try again in 30 seconds, as Onshape asks.' },
+    });
     expect(asked).toHaveLength(1);
-    expect(await otherCall(otherDocuments({ refuse: 429 }).root, 'documents.find')).toEqual({ error: { code: 'busy', message: 'Onshape says this account has asked too much for now. Try again in a while.' } });
+    expect(await otherCall(otherDocuments({ refuse: 429 }).root, 'documents.find')).toEqual({
+      error: { code: 'busy', message: 'Onshape says this account has asked too much for now. Try again in a while.' },
+    });
   });
 
   it('gives the same codes when Onshape refuses to encode a configuration', async () => {
-    expect(await otherCall(otherDocuments({ encodeRefuses: 429 }).root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'busy' } });
-    expect(await otherCall(otherDocuments({ encodeRefuses: 403 }).root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-allowed' } });
-    expect(await otherCall(otherDocuments({ encodeRefuses: new Error('Server broke.') }).root, 'documents.contents', { document: d, version: v })).toMatchObject({
+    expect(await otherCall(otherDocuments({ encodeRefuses: 429 }).root, 'documents.contents', { document: d, version: v })).toMatchObject({
+      error: { code: 'busy' },
+    });
+    expect(await otherCall(otherDocuments({ encodeRefuses: 403 }).root, 'documents.contents', { document: d, version: v })).toMatchObject({
+      error: { code: 'not-allowed' },
+    });
+    expect(
+      await otherCall(otherDocuments({ encodeRefuses: new Error('Server broke.') }).root, 'documents.contents', { document: d, version: v }),
+    ).toMatchObject({
       error: { code: 'rejected', message: 'Onshape refused to read that version: Server broke.' },
     });
   });

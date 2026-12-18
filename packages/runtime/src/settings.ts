@@ -117,7 +117,11 @@ export class Settings {
         if (!definition) {
           if (this.#mistaken(id)) problems.push({ file: this.#file.name, line, message: `cadflow has no setting named ${id}.` });
         } else if (definition.type === 'secret') {
-          problems.push({ file: this.#file.name, line, message: `${id} is a secret, which cadflow keeps in your system's key store and never reads from here. Set it on the Settings screen, and take it out of this file.` });
+          problems.push({
+            file: this.#file.name,
+            line,
+            message: `${id} is a secret, which cadflow keeps in your system's key store and never reads from here. Set it on the Settings screen, and take it out of this file.`,
+          });
         } else if (!good) {
           const fallback = others.some((other) => other.fits) ? 'It is ignored.' : 'Its default is in use.';
           problems.push({ file: this.#file.name, line, message: `${JSON.stringify(value)} is not a value ${id} takes. ${fallback}` });
@@ -191,7 +195,13 @@ export class Settings {
   set(id: string, value: SettingValue): SettingInfo {
     const definition = this.#definition(id);
     // A secret's value is never written into an error, which may be shown or logged.
-    if (!fits(definition, value)) throw new OperationError('invalid-value', definition.type === 'secret' ? `A secret is a text of up to ${settingLimits.secret} characters.` : `${JSON.stringify(value)} is not a value ${id} takes.`);
+    if (!fits(definition, value))
+      throw new OperationError(
+        'invalid-value',
+        definition.type === 'secret'
+          ? `A secret is a text of up to ${settingLimits.secret} characters.`
+          : `${JSON.stringify(value)} is not a value ${id} takes.`,
+      );
     if (definition.type === 'secret') this.#seal(id, value === '' ? null : (value as string));
     else this.#save([id], normal(definition, value));
     return this.#info(definition);
@@ -304,7 +314,10 @@ export class Settings {
     const { check: _check, ...shown } = definition;
     // Keys waited on are compared with keys as they are answered, in the same spelling.
     const target = definition.when && this.#definitions.get(definition.when.setting);
-    const when = definition.when && target?.type === 'key' && typeof definition.when.is === 'string' ? { ...definition.when, is: normal(target, definition.when.is) as string } : definition.when;
+    const when =
+      definition.when && target?.type === 'key' && typeof definition.when.is === 'string'
+        ? { ...definition.when, is: normal(target, definition.when.is) as string }
+        : definition.when;
     if (definition.type === 'secret') return { ...shown, ...(when ? { when } : {}), default: '', value: '', changed: this.#shownKept(definition.id) };
     const value = this.get(definition.id);
     const fallback = normal(definition, definition.default);

@@ -46,7 +46,10 @@ try {
   // Taken back: the step answers once the model shows it, so the features read right after are as
   // they were, and nothing is left to stop.
   const after = await features();
-  assert.deepEqual(after.map((f) => f.id), before.map((f) => f.id));
+  assert.deepEqual(
+    after.map((f) => f.id),
+    before.map((f) => f.id),
+  );
   assert.equal(await stoppable(), false);
   await app.windowShot('step-stopped');
   saw(`${before.length} features before and after`);

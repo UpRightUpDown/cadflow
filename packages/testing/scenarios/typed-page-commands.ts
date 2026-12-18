@@ -16,7 +16,12 @@ import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({ packages: ['acme.typed'], files: { 'packages.json': '{ "on": ["acme.typed"] }\n' } });
 const { client } = app;
-const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? { code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) } : String(error)));
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) =>
+      error instanceof ControlError ? { code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) } : String(error),
+  );
 const lengths = [0.31, 0.5, 1.9, 2];
 
 try {

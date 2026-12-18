@@ -50,13 +50,16 @@ try {
 
   // The review names the host and each thing it asks for, before anything is installed.
   const review = (await client.call(packagesInstall, { from: source })).package;
-  assert.deepEqual(review.reaches.slice(1).map((reach) => reach.split(/[,:]/)[0]), [
-    'A process of its own on your computer',
-    'Its own folder in your user folder',
-    'The files in the folder you choose for Parts folder',
-    'The internet',
-    'The program whoami on your computer',
-  ]);
+  assert.deepEqual(
+    review.reaches.slice(1).map((reach) => reach.split(/[,:]/)[0]),
+    [
+      'A process of its own on your computer',
+      'Its own folder in your user folder',
+      'The files in the folder you choose for Parts folder',
+      'The internet',
+      'The program whoami on your computer',
+    ],
+  );
   for (const reach of review.reaches) saw(`asks for: ${reach}`);
   await client.call(shellShow, { screen: 'packages' });
   await app.windowShot('review');
@@ -98,7 +101,8 @@ try {
   const before = await host();
   assert.equal(before?.state, 'running');
   const line = commandLine(before!.pid!);
-  for (const flag of ['--permission', `--allow-fs-write=${join(app.userFolder, 'data', 'acme.parts')}`, `--allow-fs-read=${parts}`, '--allow-child-process']) assert.ok(line.includes(flag), `${flag} is not in ${line}`);
+  for (const flag of ['--permission', `--allow-fs-write=${join(app.userFolder, 'data', 'acme.parts')}`, `--allow-fs-read=${parts}`, '--allow-child-process'])
+    assert.ok(line.includes(flag), `${flag} is not in ${line}`);
   assert.ok(!line.includes(`--allow-fs-write=${parts}`) && !line.includes('--allow-addons') && !line.includes('--allow-worker'), line);
   saw(`its process runs under Node's permission model: ${[...new Set(line.match(/--permission|--allow-[\w-]+/g))].join(' ')}`);
 

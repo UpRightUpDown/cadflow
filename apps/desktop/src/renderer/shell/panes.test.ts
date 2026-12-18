@@ -4,7 +4,14 @@ import { pageLayout } from '@cadflow/ui/layout';
 import { depthOf, dropOnPages, moveIndex, paneBoxes, placeNames, seamRatio } from './panes.ts';
 
 const pane = (id: number, tabs = [id * 10]): Pane => ({ kind: 'pane', id, tabs, active: tabs[0]! });
-const split = (id: number, axis: 'x' | 'y', first: LayoutNode, second: LayoutNode, ratio = 0.5): LayoutNode => ({ kind: 'split', id, axis, ratio, first, second });
+const split = (id: number, axis: 'x' | 'y', first: LayoutNode, second: LayoutNode, ratio = 0.5): LayoutNode => ({
+  kind: 'split',
+  id,
+  axis,
+  ratio,
+  first,
+  second,
+});
 
 // A model on the left, and a drawing above a reference page on the right.
 const left = pane(1, [10, 11]);
@@ -27,7 +34,12 @@ describe('placeNames', () => {
     expect(named(split(7, 'x', pane(1), pane(2), 0.15))).toEqual(['Left', 'Right']);
     expect(named(split(7, 'x', pane(1), pane(2), 0.85))).toEqual(['Left', 'Right']);
     // A pane however close to an edge, short of touching it, is not on that side.
-    expect(named(split(7, 'x', split(8, 'x', split(9, 'x', pane(1), pane(2), 0.1), pane(3), 0.1), pane(4), 0.1))).toEqual(['Left', 'Middle 1', 'Middle 2', 'Right']);
+    expect(named(split(7, 'x', split(8, 'x', split(9, 'x', pane(1), pane(2), 0.1), pane(3), 0.1), pane(4), 0.1))).toEqual([
+      'Left',
+      'Middle 1',
+      'Middle 2',
+      'Right',
+    ]);
   });
 
   it('numbers panes that share a place, in the order the next-pane keys visit them', () => {

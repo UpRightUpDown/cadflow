@@ -113,7 +113,12 @@ export function dropOnPages(at: { x: number; y: number }, from: Pane | undefined
 
   const outer = spanning(root, new Set(shown.map((each) => each.id)));
   if (outer.kind === 'split') {
-    const [edge, distance] = closest<Edge>([['left', at.x - area.x], ['right', area.x + area.width - at.x], ['top', at.y - area.y], ['bottom', area.y + area.height - at.y]]);
+    const [edge, distance] = closest<Edge>([
+      ['left', at.x - area.x],
+      ['right', area.x + area.width - at.x],
+      ['top', at.y - area.y],
+      ['bottom', area.y + area.height - at.y],
+    ]);
     if (distance < outerBand) return { target: outer.id, edge, preview: half(area, edge) };
   }
 
@@ -121,7 +126,8 @@ export function dropOnPages(at: { x: number; y: number }, from: Pane | undefined
     const [across, along] = seam.axis === 'x' ? (['x', 'y'] as const) : (['y', 'x'] as const);
     const thickness = seam.bounds[sizeOf(seam.axis)];
     const reach = seam.bounds[sizeOf(along)];
-    if (Math.abs(at[across] - (seam.bounds[across] + thickness / 2)) > seamBand || at[along] < seam.bounds[along] || at[along] >= seam.bounds[along] + reach) continue;
+    if (Math.abs(at[across] - (seam.bounds[across] + thickness / 2)) > seamBand || at[along] < seam.bounds[along] || at[along] >= seam.bounds[along] + reach)
+      continue;
     const split = findNode(root, seam.id);
     if (split?.kind !== 'split') return null;
     // A pane's only tab dropped on its own divider would land where it is.
@@ -135,7 +141,12 @@ export function dropOnPages(at: { x: number; y: number }, from: Pane | undefined
   const pane = shown.find((each) => inside(each.bounds, at.x, at.y));
   if (!pane) return null;
   const { x, y, width, height } = pane.bounds;
-  const [side, share] = closest<Edge>([['left', (at.x - x) / width], ['right', (x + width - at.x) / width], ['top', (at.y - y) / height], ['bottom', (y + height - at.y) / height]]);
+  const [side, share] = closest<Edge>([
+    ['left', (at.x - x) / width],
+    ['right', (x + width - at.x) / width],
+    ['top', (at.y - y) / height],
+    ['bottom', (y + height - at.y) / height],
+  ]);
   const edge = share < sideShare ? side : 'center';
   // Its own pane takes the tab back only to split it off to one side.
   if (pane.id === from?.id && (from.tabs.length === 1 || edge === 'center')) return null;

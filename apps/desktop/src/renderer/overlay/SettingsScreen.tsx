@@ -301,12 +301,17 @@ function SettingRow({ setting, platform, layout }: { setting: SettingInfo; platf
         {setting.changed && (
           <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
             {setting.type === 'secret' ? "Kept encrypted by your system's key store." : `Changed. The default is ${shown(setting, setting.default)}.`}
-            <Button variant="quiet" size="sm" className="-my-1" onClick={() =>
+            <Button
+              variant="quiet"
+              size="sm"
+              className="-my-1"
+              onClick={() =>
                 call(settingsReset, { id: setting.id }).then(
                   () => setError(null),
                   (failure: unknown) => setError(failureMessage(failure)),
                 )
-              }>
+              }
+            >
               {setting.type === 'secret' ? 'Clear' : 'Reset'}
             </Button>
           </p>
@@ -346,7 +351,9 @@ export function SettingsScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState(state.search);
   // A package's settings show while it is on; its values wait in settings.json while it is off.
   const on = new Set(state.packages.filter((p) => p.on).map((p) => p.id));
-  const found = state.settings.filter((s) => (!s.package || on.has(s.package)) && showing(s, state.settings) && matches(search, s.title, s.description, s.group, s.section ?? '', s.id));
+  const found = state.settings.filter(
+    (s) => (!s.package || on.has(s.package)) && showing(s, state.settings) && matches(search, s.title, s.description, s.group, s.section ?? '', s.id),
+  );
   const groups = [...new Set(found.map((s) => s.group))];
   return (
     <Screen title="Settings" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.screen === 'settings')}>

@@ -48,7 +48,15 @@ describe('a manifest with host code', () => {
   });
 
   it("refuses an event named like one of cadflow's, so outside programs cannot mistake it for one", () => {
-    const tab = { ...hosted, id: 'tab', commands: [], settings: [], functions: [], panels: [], events: [{ id: 'tab.opened', kind: 'after', description: 'A tab opened.' }] };
+    const tab = {
+      ...hosted,
+      id: 'tab',
+      commands: [],
+      settings: [],
+      functions: [],
+      panels: [],
+      events: [{ id: 'tab.opened', kind: 'after', description: 'A tab opened.' }],
+    };
     expect(problems(tab)).toEqual(["events.0.id: tab.opened is one of cadflow's events"]);
   });
 
@@ -85,7 +93,8 @@ describe('a manifest with host code', () => {
 
 describe('the settings a manifest declares', () => {
   const withSettings = (settings: unknown[]) => ({ ...hosted, settings });
-  const problems = (settings: unknown[]) => manifest.safeParse(withSettings(settings)).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
+  const problems = (settings: unknown[]) =>
+    manifest.safeParse(withSettings(settings)).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
   const standards = [
     { value: 'iso', label: 'ISO' },
     { value: 'din', label: 'DIN' },
@@ -109,8 +118,12 @@ describe('the settings a manifest declares', () => {
   });
 
   it('takes only options as the default of several choices, each once', () => {
-    expect(problems([{ id: 'acme.s', title: 'S', type: 'choices', options: standards, default: ['ansi'] }])).toEqual([expect.stringMatching(/^settings\.0\.default: /)]);
-    expect(problems([{ id: 'acme.s', title: 'S', type: 'choices', options: standards, default: ['iso', 'iso'] }])).toEqual([expect.stringMatching(/^settings\.0\.default: /)]);
+    expect(problems([{ id: 'acme.s', title: 'S', type: 'choices', options: standards, default: ['ansi'] }])).toEqual([
+      expect.stringMatching(/^settings\.0\.default: /),
+    ]);
+    expect(problems([{ id: 'acme.s', title: 'S', type: 'choices', options: standards, default: ['iso', 'iso'] }])).toEqual([
+      expect.stringMatching(/^settings\.0\.default: /),
+    ]);
   });
 
   it('takes a color as #rrggbb only', () => {
@@ -176,8 +189,14 @@ describe('the tabs a manifest declares', () => {
 
   it("starts each id with the package id, and keeps its show and close commands apart from the package's commands", () => {
     expect(problems([{ id: 'globex.parts', title: 'Parts', page: 'parts.html' }])).toEqual(["tabs.0.id: Start it with the package's id: acme."]);
-    const clash = manifest.safeParse({ ...base, commands: [{ id: 'acme.parts.close', title: 'Close' }], tabs: [{ id: 'acme.parts', title: 'Parts', page: 'parts.html' }] });
-    expect(clash.error?.issues.map((issue) => issue.message)).toEqual(['acme.parts.close is already one of your commands, and the tab makes a command with that id']);
+    const clash = manifest.safeParse({
+      ...base,
+      commands: [{ id: 'acme.parts.close', title: 'Close' }],
+      tabs: [{ id: 'acme.parts', title: 'Parts', page: 'parts.html' }],
+    });
+    expect(clash.error?.issues.map((issue) => issue.message)).toEqual([
+      'acme.parts.close is already one of your commands, and the tab makes a command with that id',
+    ]);
   });
 
   it("keeps a tab's id short enough for its close command to be run from a tab", () => {
@@ -212,23 +231,45 @@ describe('a manifest with panels', () => {
 
   it("starts each panel's id with the package's, once, and leaves the commands it makes free", () => {
     expect(problems(withPanels([{ id: 'globex.panel', title: 'Globex', place: 'side' }]))).toEqual(["panels.0.id: Start it with the package's id: acme."]);
-    expect(problems(withPanels([{ id: 'acme.panel', title: 'A', place: 'side' }, { id: 'acme.panel', title: 'B', place: 'side' }]))).toEqual(['panels.1.id: acme.panel is declared twice']);
+    expect(
+      problems(
+        withPanels([
+          { id: 'acme.panel', title: 'A', place: 'side' },
+          { id: 'acme.panel', title: 'B', place: 'side' },
+        ]),
+      ),
+    ).toEqual(['panels.1.id: acme.panel is declared twice']);
     expect(problems(withPanels([{ id: 'acme.count', title: 'A', place: 'side' }], { commands: [{ id: 'acme.count.show', title: 'Show' }] }))).toEqual([
       'panels.0.id: acme.count.show is already one of your commands, and the panel makes a command with that id',
     ]);
   });
 
   it('puts a corner only on a float panel, and needs page code to draw it', () => {
-    expect(problems(withPanels([{ id: 'acme.panel', title: 'Acme', place: 'side', corner: 'top-left' }]))).toEqual(['panels.0.corner: Only a float panel has a corner']);
+    expect(problems(withPanels([{ id: 'acme.panel', title: 'Acme', place: 'side', corner: 'top-left' }]))).toEqual([
+      'panels.0.corner: Only a float panel has a corner',
+    ]);
     const { page: _page, host: _host, asks: _asks, ...noPage } = hosted;
-    expect(problems({ ...noPage, commands: [], functions: [{ ...hosted.functions[0] }], panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }] })).toContain('panels: Page code draws a panel. Add page');
+    expect(
+      problems({ ...noPage, commands: [], functions: [{ ...hosted.functions[0] }], panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }] }),
+    ).toContain('panels: Page code draws a panel. Add page');
   });
 });
 
 describe('a typed command', () => {
-  const typed = (command: object) => ({ id: 'shop', name: 'Shop', version: '1.0.0', developer: 'Shop', page: 'page.js', commands: [{ id: 'shop.short', title: 'Find short edges', places: ['partStudio'], ...command }] });
+  const typed = (command: object) => ({
+    id: 'shop',
+    name: 'Shop',
+    version: '1.0.0',
+    developer: 'Shop',
+    page: 'page.js',
+    commands: [{ id: 'shop.short', title: 'Find short edges', places: ['partStudio'], ...command }],
+  });
   const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
-  const under = { type: 'object', properties: { under: { type: 'number', minimum: 0 }, strict: { type: 'boolean' }, edges: { type: 'array', items: { type: 'string' } } }, required: ['under'] };
+  const under = {
+    type: 'object',
+    properties: { under: { type: 'number', minimum: 0 }, strict: { type: 'boolean' }, edges: { type: 'array', items: { type: 'string' } } },
+    required: ['under'],
+  };
 
   it('takes arguments, an answer and defaults that fit their fields, and leaves a command without them as it was', () => {
     expect(problems(typed({ args: under, result: { type: 'array', items: { type: 'string' } }, defaults: { under: 2, strict: true } }))).toEqual([]);
@@ -236,7 +277,9 @@ describe('a typed command', () => {
   });
 
   it('suggests no keys for a command that needs an argument without a default, since a key gives none', () => {
-    expect(problems(typed({ args: under, keys: ['Alt+S'] }))).toEqual(['commands.0.keys: A key gives no arguments, and shop.short needs under. Give each a default, or suggest no keys']);
+    expect(problems(typed({ args: under, keys: ['Alt+S'] }))).toEqual([
+      'commands.0.keys: A key gives no arguments, and shop.short needs under. Give each a default, or suggest no keys',
+    ]);
     expect(problems(typed({ args: under, defaults: { under: 2 }, keys: ['Alt+S'] }))).toEqual([]);
   });
 
@@ -246,9 +289,15 @@ describe('a typed command', () => {
 
   it('refuses a default for a field args lacks, for a field that is not a plain value, or that does not fit its field', () => {
     expect(problems(typed({ defaults: { under: 2 } }))).toEqual(['commands.0.defaults.under: under is not a field of args']);
-    expect(problems(typed({ args: under, defaults: { edges: 'a' } }))).toEqual(['commands.0.defaults.edges: edges is of type array: only a string, number, integer or boolean field takes a default']);
-    expect(problems(typed({ args: under, defaults: { under: -1 } }))).toEqual([expect.stringMatching(/^commands\.0\.defaults\.under: The default does not fit under: /)]);
-    expect(problems(typed({ args: under, defaults: { strict: 'yes' } }))).toEqual([expect.stringMatching(/^commands\.0\.defaults\.strict: The default does not fit strict: /)]);
+    expect(problems(typed({ args: under, defaults: { edges: 'a' } }))).toEqual([
+      'commands.0.defaults.edges: edges is of type array: only a string, number, integer or boolean field takes a default',
+    ]);
+    expect(problems(typed({ args: under, defaults: { under: -1 } }))).toEqual([
+      expect.stringMatching(/^commands\.0\.defaults\.under: The default does not fit under: /),
+    ]);
+    expect(problems(typed({ args: under, defaults: { strict: 'yes' } }))).toEqual([
+      expect.stringMatching(/^commands\.0\.defaults\.strict: The default does not fit strict: /),
+    ]);
   });
 });
 
@@ -258,12 +307,23 @@ describe("a manifest that runs another package's commands", () => {
 
   it("lists them in the need for their package, each once and each that package's", () => {
     expect(problems(scout({ commands: ['shop.short', 'shop.tally'] }))).toEqual([]);
-    expect(problems(scout({ commands: ['acme.turn', 'shop.short', 'shop.short'] }))).toEqual(['needs.0.commands.0: acme.turn is not a command of shop. Start it with shop.', 'needs.0.commands.2: shop.short is listed twice']);
+    expect(problems(scout({ commands: ['acme.turn', 'shop.short', 'shop.short'] }))).toEqual([
+      'needs.0.commands.0: acme.turn is not a command of shop. Start it with shop.',
+      'needs.0.commands.2: shop.short is listed twice',
+    ]);
   });
 });
 
 describe('a command that picks edges', () => {
-  const picking = (command: object, more: object = {}) => ({ id: 'shop', name: 'Shop', version: '1.0.0', developer: 'Shop', page: 'page.js', commands: [{ id: 'shop.short', title: 'Find short edges', places: ['partStudio', 'assembly'], ...command }], ...more });
+  const picking = (command: object, more: object = {}) => ({
+    id: 'shop',
+    name: 'Shop',
+    version: '1.0.0',
+    developer: 'Shop',
+    page: 'page.js',
+    commands: [{ id: 'shop.short', title: 'Find short edges', places: ['partStudio', 'assembly'], ...command }],
+    ...more,
+  });
   const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
   const args = { type: 'object', properties: { edges: edgeRefsType, observation: observationType, under: { type: 'string', format: 'positive-length' } } };
 
@@ -277,17 +337,35 @@ describe('a command that picks edges', () => {
     const item = edgeRefsType.items as { properties: object; required: string[] };
     const edges = { ...edgeRefsType, items: { ...item, properties: reversed(item.properties) } };
     const place = observationType.properties!.place!;
-    const observation = { ...observationType, properties: { ...reversed(observationType.properties!), place: { ...place, enum: place.enum!.toReversed() } }, required: observationType.required!.toReversed() };
+    const observation = {
+      ...observationType,
+      properties: { ...reversed(observationType.properties!), place: { ...place, enum: place.enum!.toReversed() } },
+      required: observationType.required!.toReversed(),
+    };
     expect(problems(picking({ args: { ...args, properties: { ...args.properties, edges, observation } }, picks: { edges: 'edges' } }))).toEqual([]);
   });
 
   it('refuses a pick a caller cannot leave out, of another shape, without an observation, or in the app place', () => {
     expect(problems(picking({ args, picks: { edge: 'edges' } }))).toEqual(['commands.0.picks.edge: edge is not a field of args']);
-    expect(problems(picking({ args: { ...args, required: ['edges'] }, picks: { edges: 'edges' } }))).toEqual(['commands.0.picks.edges: A key or the palette leaves edges out to pick the selection, so it cannot be required']);
-    const lengths = { ...args, properties: { ...args.properties, edges: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, length: { type: 'number' } } } } } };
-    expect(problems(picking({ args: lengths, picks: { edges: 'edges' } }))).toEqual(['commands.0.picks.edges: A pick of edges is a list of { id, path }, so a caller names edges and cadflow measures them']);
+    expect(problems(picking({ args: { ...args, required: ['edges'] }, picks: { edges: 'edges' } }))).toEqual([
+      'commands.0.picks.edges: A key or the palette leaves edges out to pick the selection, so it cannot be required',
+    ]);
+    const lengths = {
+      ...args,
+      properties: {
+        ...args.properties,
+        edges: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, length: { type: 'number' } } } },
+      },
+    };
+    expect(problems(picking({ args: lengths, picks: { edges: 'edges' } }))).toEqual([
+      'commands.0.picks.edges: A pick of edges is a list of { id, path }, so a caller names edges and cadflow measures them',
+    ]);
     const { observation: _observation, ...alone } = args.properties;
-    expect(problems(picking({ args: { ...args, properties: alone }, picks: { edges: 'edges' } }))).toEqual(['commands.0.args.properties.observation: A command that picks takes the observation its edges were read against, as an optional observation field']);
-    expect(problems({ ...picking({ args, picks: { edges: 'edges' }, places: ['app'] }), host: 'host.js' })).toEqual(['commands.0.picks: The selection is in a tab, so a command in the app place picks nothing']);
+    expect(problems(picking({ args: { ...args, properties: alone }, picks: { edges: 'edges' } }))).toEqual([
+      'commands.0.args.properties.observation: A command that picks takes the observation its edges were read against, as an optional observation field',
+    ]);
+    expect(problems({ ...picking({ args, picks: { edges: 'edges' }, places: ['app'] }), host: 'host.js' })).toEqual([
+      'commands.0.picks: The selection is in a tab, so a command in the app place picks nothing',
+    ]);
   });
 });

@@ -20,7 +20,11 @@ import { saw } from '../src/evidence.ts';
 import { poll } from '../src/poll.ts';
 import { button, press } from '../src/input.ts';
 
-const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) => (error instanceof ControlError ? error.code : String(error)),
+  );
 
 const app = await launchOnshape({ packages: ['acme.views', 'acme.variables'], files: { 'packages.json': '{ "on": ["acme.views", "acme.variables"] }' } });
 const { client, userFolder, document } = app;
@@ -32,7 +36,12 @@ try {
   const mark = await logMark(client);
   const onshape = (await client.call(tabsOpen, { url: document })).tab.id;
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  await poll('acme.views and acme.variables to start in the Part Studio', async () => (await client.call(commandsList, { tab: onshape })).commands.filter((c) => c.available && ['acme.views.count', 'acme.variables.width'].includes(c.id)).length === 2);
+  await poll(
+    'acme.views and acme.variables to start in the Part Studio',
+    async () =>
+      (await client.call(commandsList, { tab: onshape })).commands.filter((c) => c.available && ['acme.views.count', 'acme.variables.width'].includes(c.id))
+        .length === 2,
+  );
   const other = (await client.call(tabsOpen, { url: 'https://example.com/' })).tab.id;
   const onScreen = async () => (await client.call(tabsList, {})).tabs.find((t) => t.active)?.id;
   assert.equal(await onScreen(), other);
@@ -66,7 +75,9 @@ try {
   const result = done.result as { features: number; part: string };
   assert.ok(result.features >= 3, JSON.stringify(result));
   assert.equal(await onScreen(), other, 'focus stayed on the tab on screen');
-  saw(`run ${done.id} in tab ${onshape}: ${done.status} within one wait (${took} s), ${result.features} features in ${result.part}; the same request joined it; tab ${other} stayed on screen`);
+  saw(
+    `run ${done.id} in tab ${onshape}: ${done.status} within one wait (${took} s), ${result.features} features in ${result.part}; the same request joined it; tab ${other} stayed on screen`,
+  );
 
   assert.equal(await refusal(program.call(runsStart, { ...asked, args: { more: true } })), 'request-conflict');
   assert.equal(await refusal(program.call(runsStart, { ...asked, requestId: 'station-2', start: 'deadbeef' })), 'restarted');
@@ -87,7 +98,9 @@ try {
   assert.deepEqual(await changeOutOfSight('acme.variables.width'), ['#width = 60 mm']);
   assert.deepEqual(await changeOutOfSight('acme.variables.unwidth', { depth: '25 mm' }), []);
   assert.equal(await onScreen(), other, 'focus stayed on the tab on screen');
-  saw(`acme.variables drove the first extrude from #width = 60 mm in tab ${onshape} out of sight and put it back, each in one wait; tab ${other} stayed on screen`);
+  saw(
+    `acme.variables drove the first extrude from #width = 60 mm in tab ${onshape} out of sight and put it back, each in one wait; tab ${other} stayed on screen`,
+  );
 
   // The convenience path still runs in the tab on screen.
   await client.call(tabsSwitch, { id: onshape });

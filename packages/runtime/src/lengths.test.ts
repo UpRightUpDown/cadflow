@@ -26,7 +26,20 @@ describe('cadflow.lengths', () => {
   });
 
   it('refuses what is no finite length in a known unit, and with positive, one not above zero', () => {
-    for (const given of ['2', 'mm', '2 furlongs', '2 MM', 'two mm', '', null, 2, { value: Infinity, unit: 'mm' }, { value: '2', unit: 'mm' }, { value: 2, unit: 'toString' }]) expect(refused(() => lengths.parse(given))).toBe('invalid-args');
+    for (const given of [
+      '2',
+      'mm',
+      '2 furlongs',
+      '2 MM',
+      'two mm',
+      '',
+      null,
+      2,
+      { value: Infinity, unit: 'mm' },
+      { value: '2', unit: 'mm' },
+      { value: 2, unit: 'toString' },
+    ])
+      expect(refused(() => lengths.parse(given))).toBe('invalid-args');
     for (const given of ['0 mm', '-1 in', { value: -0, unit: 'm' }]) expect(refused(() => lengths.parse(given, { positive: true }))).toBe('invalid-args');
     expect(lengths.parse('0 mm').value).toBe(0);
   });

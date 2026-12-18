@@ -31,8 +31,13 @@ describe('value types', () => {
     expect(problemWith(count, { view: 'top', times: 9 })).toMatch(/^times: /);
     expect(problemWith(count, {})).toMatch(/^view: /);
     // An object takes only the fields it lists.
-    expect(problemsWith(count, { view: 'top', extra: 1, undr: 2 })).toEqual([{ path: 'extra', message: 'It takes no field of this name' }, { path: 'undr', message: 'It takes no field of this name' }]);
-    expect(problemsWith({ type: 'object', properties: { box: { type: 'object', properties: { a: { type: 'number' } } } } }, { box: { a: 1, b: 2 } })).toMatchObject([{ path: 'box.b' }]);
+    expect(problemsWith(count, { view: 'top', extra: 1, undr: 2 })).toEqual([
+      { path: 'extra', message: 'It takes no field of this name' },
+      { path: 'undr', message: 'It takes no field of this name' },
+    ]);
+    expect(
+      problemsWith({ type: 'object', properties: { box: { type: 'object', properties: { a: { type: 'number' } } } } }, { box: { a: 1, b: 2 } }),
+    ).toMatchObject([{ path: 'box.b' }]);
     expect(problemWith({ type: 'number', enum: [1, 2] }, 3)).toContain('1, 2');
   });
 
@@ -56,7 +61,7 @@ describe('value types', () => {
 
   it('writes the TypeScript type, with each field described', () => {
     expect(typeScriptOf(count)).toBe(
-      ["{", "  /** The view to turn to */", '  view: "top" | "front";', '  times?: number;', '  tags?: string[];', '}'].join('\n'),
+      ['{', '  /** The view to turn to */', '  view: "top" | "front";', '  times?: number;', '  tags?: string[];', '}'].join('\n'),
     );
     expect(typeScriptOf({ type: 'object' })).toBe('Record<string, never>');
     expect(typeScriptOf({ type: 'array', items: { type: 'string', enum: ['a', 'b'] } })).toBe('Array<"a" | "b">');

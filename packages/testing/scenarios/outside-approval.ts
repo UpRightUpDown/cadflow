@@ -31,7 +31,11 @@ async function pair(userFolder: string, overlay: Page, client: ControlClient): P
   return out.join('').trim();
 }
 
-const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) => (error instanceof ControlError ? error.code : String(error)),
+  );
 
 for (const theme of ['light', 'dark'] as const) {
   const app = await launchOnshape({ theme });
@@ -54,7 +58,8 @@ for (const theme of ['light', 'dark'] as const) {
     // A rename is a step, so it waits for the person; naming the feature back takes it back.
     const [first] = (await client.call(functionsCall, { id: 'cadflow.partStudio.features' })).result as { id: string; name: string }[];
     assert.ok(first, 'The branch starts with features.');
-    const nameNow = async () => ((await client.call(functionsCall, { id: 'cadflow.partStudio.features' })).result as { id: string; name: string }[]).find((f) => f.id === first.id)?.name;
+    const nameNow = async () =>
+      ((await client.call(functionsCall, { id: 'cadflow.partStudio.features' })).result as { id: string; name: string }[]).find((f) => f.id === first.id)?.name;
     const rename = (name: string) => program!.call(functionsCall, { id: 'cadflow.partStudio.change', args: { changes: [{ rename: first.id, name }] } });
     const barShows = () => shell.read<boolean>(`document.body.innerText.includes('wants to change')`);
     // The palette runs commands through the shell, as the person does.
@@ -102,7 +107,10 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(await barShows(), false);
     saw(`${theme}: deleting Main: ${mainRefused.error?.message} Deleting the open workspace: ${openRefused.error?.message} No bar showed.`);
     // One that may go is asked about, and the bar says it cannot be undone.
-    const branched = await client.call(functionsCall, { id: 'cadflow.document.branch', args: { version: app.startVersion, name: `scenario ${basename(app.run)} spare` } });
+    const branched = await client.call(functionsCall, {
+      id: 'cadflow.document.branch',
+      args: { version: app.startVersion, name: `scenario ${basename(app.run)} spare` },
+    });
     spare = (branched.result as { workspaceId: string }).workspaceId;
     await client.call(functionsCall, { id: 'cadflow.document.switchWorkspace', args: { workspace: home } });
     const asked = remove(spare);
@@ -142,7 +150,9 @@ for (const theme of ['light', 'dark'] as const) {
     // may have left the tab out of.
     if (spare) {
       await client.call(functionsCall, { id: 'cadflow.document.switchWorkspace', args: { workspace: workspaceIdOf(document)! } }).catch(() => undefined);
-      const gone = await client.call(functionsCall, { id: 'cadflow.document.deleteWorkspace', args: { workspace: spare } }).catch((error: Error) => ({ error }));
+      const gone = await client
+        .call(functionsCall, { id: 'cadflow.document.deleteWorkspace', args: { workspace: spare } })
+        .catch((error: Error) => ({ error }));
       if (gone.error) console.error(`  could not delete the branch ${spare}: ${gone.error.message}`);
     }
     await program?.close();

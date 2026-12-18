@@ -29,11 +29,16 @@ const address = 'cadflow-package://acme.parts/tabs/browser.html';
 // Tabs come back at start, as they do for a person, so the restart below can show it.
 const settings = `${JSON.stringify({ 'tabs.restore': true, 'tabs.home': 'https://example.com/', 'acme.parts.folder': parts })}\n`;
 const start = (on: boolean, run?: string) =>
-  launchApp({ ...(run ? { run } : {}), packages: ['acme.parts'], files: { 'settings.json': settings, 'packages.json': `{ "on": [${on ? '"acme.parts"' : ''}] }\n` } });
+  launchApp({
+    ...(run ? { run } : {}),
+    packages: ['acme.parts'],
+    files: { 'settings.json': settings, 'packages.json': `{ "on": [${on ? '"acme.parts"' : ''}] }\n` },
+  });
 const tabs = async (client: ControlClient) => (await client.call(tabsList, {})).tabs;
 const browserTabs = async (client: ControlClient) => (await tabs(client)).filter((tab) => tab.url.startsWith('cadflow-package://'));
 // A tab restored at start loads before a log mark can be taken, so its title says it showed the list.
-const titled = (client: ControlClient, title: string) => poll(`a tab titled "${title}"`, async () => (await browserTabs(client)).find((tab) => tab.title === title), 20_000);
+const titled = (client: ControlClient, title: string) =>
+  poll(`a tab titled "${title}"`, async () => (await browserTabs(client)).find((tab) => tab.title === title), 20_000);
 
 const first = await start(true);
 const { run } = first;
@@ -102,7 +107,10 @@ try {
   await first.screenshot('parts-browser-window', windowed.id);
   await first.windowShot('strip-without-the-window');
   await client.call(commandsRun, { id: 'acme.parts.browser.show' });
-  assert.deepEqual((await browserTabs(client)).map((tab) => [tab.id, tab.window]), [[browser.id, true]]);
+  assert.deepEqual(
+    (await browserTabs(client)).map((tab) => [tab.id, tab.window]),
+    [[browser.id, true]],
+  );
   saw('moved to a window of its own, it left the strip, and its command brought the window forward');
 } finally {
   await first.quit();
@@ -160,7 +168,10 @@ try {
   assert.equal(browser.window, undefined);
   const others = (await tabs(client)).filter((tab) => tab.id !== browser.id).map((tab) => tab.id);
   await client.call(packagesTurnOff, { id: 'acme.parts' });
-  assert.deepEqual((await tabs(client)).map((tab) => tab.id), others);
+  assert.deepEqual(
+    (await tabs(client)).map((tab) => tab.id),
+    others,
+  );
   await third.windowShot('package-off');
   saw('in the strip, its tab closed with the package and the other tabs stayed');
 

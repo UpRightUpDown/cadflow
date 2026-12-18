@@ -22,7 +22,15 @@ const { client, document, assembly, runCommand: run } = app;
 const evaluate = (code: string) => app.evaluate('acme.notes', code);
 const drawn = () => app.drawn('acme.notes');
 
-type DomNode = { nodeId: number; nodeName: string; nodeValue?: string; attributes?: string[]; children?: DomNode[]; shadowRoots?: DomNode[]; contentDocument?: DomNode };
+type DomNode = {
+  nodeId: number;
+  nodeName: string;
+  nodeValue?: string;
+  attributes?: string[];
+  children?: DomNode[];
+  shadowRoots?: DomNode[];
+  contentDocument?: DomNode;
+};
 type Box = { left: number; top: number; width: number; height: number };
 const attribute = (node: DomNode, name: string) => {
   const at = node.attributes?.indexOf(name) ?? -1;
@@ -82,15 +90,24 @@ try {
   await drawn();
   // An empty box starts as many lines tall as its rows: Acme's three, and eight in a label of its own.
   const threeRows = await boxOf(page, 'The note box', (node, host) => notes(host) && node.nodeName === 'TEXTAREA');
-  await evaluate("const { React, ui } = cadflow.screen; globalThis.rows = cadflow.screen.show({ place: 'point', at: [0, 0, 0] }, React.createElement('div', { className: 'w-60' }, 'Eight rows', React.createElement(ui.Textarea, { rows: 8 }))); return null;");
+  await evaluate(
+    "const { React, ui } = cadflow.screen; globalThis.rows = cadflow.screen.show({ place: 'point', at: [0, 0, 0] }, React.createElement('div', { className: 'w-60' }, 'Eight rows', React.createElement(ui.Textarea, { rows: 8 }))); return null;",
+  );
   await drawn();
-  const eightRows = await boxOf(page, 'The eight-row box', (node, host) => host !== null && textOf(host).includes('Eight rows') && node.nodeName === 'TEXTAREA');
+  const eightRows = await boxOf(
+    page,
+    'The eight-row box',
+    (node, host) => host !== null && textOf(host).includes('Eight rows') && node.nodeName === 'TEXTAREA',
+  );
   await evaluate('globalThis.rows.close(); return null;');
   assert.ok(eightRows.height > threeRows.height * 2, `A box of eight rows is ${eightRows.height} px tall, and one of three ${threeRows.height} px.`);
   await press(page, center(await boxOf(page, 'The note box', (node, host) => notes(host) && node.nodeName === 'TEXTAREA')));
   await typeText(page, 'Check the wall near the bore.\nAsk about the fillet on the top edge.');
   const copying = await logMark(client);
-  await press(page, center(await boxOf(page, 'The Copy details button', (node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details')));
+  await press(
+    page,
+    center(await boxOf(page, 'The Copy details button', (node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details')),
+  );
   saw(`${await logLine(client, 'Copied', copying)}`);
   // The same copy, by its command, as the palette and a key run it.
   assert.deepEqual(await run('acme.notes.copy'), { copied: true });
@@ -103,18 +120,27 @@ try {
   const title = await boxOf(page, "The panel's title", (node, host) => notes(host) && hasClass(node, 'cursor-grab'));
   await drag(page, { x: title.left + 40, y: title.top + title.height / 2 }, { x: -320, y: -160 });
   const moved = await panelOf(page);
-  assert.ok(near(moved.left, corner.left - 320) && near(moved.top, corner.top - 160), `The panel moved to ${JSON.stringify(moved)} from ${JSON.stringify(corner)}.`);
+  assert.ok(
+    near(moved.left, corner.left - 320) && near(moved.top, corner.top - 160),
+    `The panel moved to ${JSON.stringify(moved)} from ${JSON.stringify(corner)}.`,
+  );
   const grip = await boxOf(page, "The panel's size grip", (node, host) => notes(host) && hasClass(node, 'cursor-nwse-resize'));
   await drag(page, center(grip), { x: 80, y: 60 });
   const dragged = await panelOf(page);
-  assert.ok(near(dragged.width, moved.width + 80) && near(dragged.height, moved.height + 60), `The panel is ${dragged.width} by ${dragged.height}, from ${moved.width} by ${moved.height}.`);
+  assert.ok(
+    near(dragged.width, moved.width + 80) && near(dragged.height, moved.height + 60),
+    `The panel is ${dragged.width} by ${dragged.height}, from ${moved.width} by ${moved.height}.`,
+  );
   // Pressed, the title has the focus: an arrow key moves the panel, and with Shift sizes it.
   const camera = await evaluate('return await cadflow.view.camera();');
   await key(page, 'ArrowLeft');
   await key(page, 'ArrowDown', { shift: true });
   assert.deepEqual(await evaluate('return await cadflow.view.camera();'), camera, "The arrow keys on the panel's title turned Onshape's view.");
   const sized = await panelOf(page);
-  assert.ok(near(sized.left, dragged.left - 16) && near(sized.height, dragged.height + 16), `The arrow keys left the panel at ${JSON.stringify(sized)}, from ${JSON.stringify(dragged)}.`);
+  assert.ok(
+    near(sized.left, dragged.left - 16) && near(sized.height, dragged.height + 16),
+    `The arrow keys left the panel at ${JSON.stringify(sized)}, from ${JSON.stringify(dragged)}.`,
+  );
   await drawn();
   await app.screenshot('moved');
 
@@ -126,20 +152,29 @@ try {
   await run('acme.notes.panel.show');
   await drawn();
   const again = await panelOf(page);
-  assert.ok(near(again.left, sized.left) && near(again.top, sized.top) && near(again.width, sized.width) && near(again.height, sized.height), `After a reload the panel is at ${JSON.stringify(again)}, not ${JSON.stringify(sized)}.`);
+  assert.ok(
+    near(again.left, sized.left) && near(again.top, sized.top) && near(again.width, sized.width) && near(again.height, sized.height),
+    `After a reload the panel is at ${JSON.stringify(again)}, not ${JSON.stringify(sized)}.`,
+  );
 
   // Put panels back returns it to its corner, at its own size.
   await run('packages.resetPanels');
   await drawn();
   const back = await panelOf(page);
-  assert.ok(near(back.left + back.width, corner.left + corner.width) && near(back.top + back.height, corner.top + corner.height), `Put panels back left the panel at ${JSON.stringify(back)}.`);
+  assert.ok(
+    near(back.left + back.width, corner.left + corner.width) && near(back.top + back.height, corner.top + corner.height),
+    `Put panels back left the panel at ${JSON.stringify(back)}.`,
+  );
   // At its own size too: as it shows when opened afresh, since the note, and so its width, went with the reload.
   await run('acme.notes.panel.close');
   await run('acme.notes.panel.show');
   await drawn();
   const fresh = await panelOf(page);
-  assert.ok(near(back.left, fresh.left) && near(back.top, fresh.top) && near(back.width, fresh.width) && near(back.height, fresh.height), `Put panels back left the panel at ${JSON.stringify(back)}, not where it opens, ${JSON.stringify(fresh)}.`);
-  await evaluate("await cadflow.view.fit(); return null;");
+  assert.ok(
+    near(back.left, fresh.left) && near(back.top, fresh.top) && near(back.width, fresh.width) && near(back.height, fresh.height),
+    `Put panels back left the panel at ${JSON.stringify(back)}, not where it opens, ${JSON.stringify(fresh)}.`,
+  );
+  await evaluate('await cadflow.view.fit(); return null;');
 
   // Review marks in two colors, and the person's selection over one of them.
   assert.deepEqual(await run('acme.notes.mark', { question: [parts[0]], change: [parts[1]] }), { question: 1, change: 1 });
@@ -168,12 +203,16 @@ try {
     return computedStyle.find((style) => style.name === name)?.value;
   };
   let last = {};
-  await poll(() => `the panel to take the other theme; last read ${JSON.stringify(last)}`, async () => {
-    const opacity = await styleOf((node, host) => notes(host) && node.nodeName === 'SECTION', 'opacity');
-    const button = await styleOf((node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details', 'background-color');
-    last = { opacity, button };
-    return opacity === '1' && button === surface;
-  }, 10_000);
+  await poll(
+    () => `the panel to take the other theme; last read ${JSON.stringify(last)}`,
+    async () => {
+      const opacity = await styleOf((node, host) => notes(host) && node.nodeName === 'SECTION', 'opacity');
+      const button = await styleOf((node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details', 'background-color');
+      last = { opacity, button };
+      return opacity === '1' && button === surface;
+    },
+    10_000,
+  );
   await app.screenshot(`marks-${theme === 'dark' ? 'light' : 'dark'}-theme`);
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme)}`);
   await run('acme.notes.mark', { question: [], change: [] });

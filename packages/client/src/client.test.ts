@@ -12,7 +12,7 @@ afterEach(closeFakes);
 const tab = { id: 3, url: 'https://cad.onshape.com/documents/d', title: 'Bracket', active: false, loading: false, canGoBack: false, canGoForward: false };
 
 describe('readPort', () => {
-  it("reads the port from port.json, and nothing else from the user folder", () => {
+  it('reads the port from port.json, and nothing else from the user folder', () => {
     const folder = mkdtempSync(join(tmpdir(), 'cadflow-client-'));
     expect(readPort(folder)).toBeNull();
     writeFileSync(join(folder, 'port.json'), '{"port": 4321}');

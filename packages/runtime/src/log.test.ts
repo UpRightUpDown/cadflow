@@ -25,10 +25,7 @@ describe('Log', () => {
     await log.close();
 
     const text = readFileSync(join(dir, 'cadflow-2026-12-06.log'), 'utf8');
-    expect(text).toBe(
-      '2026-12-06T10:00:00.000Z info cadflow: started\n' +
-        '2026-12-06T10:00:00.000Z warn control: refused a connection\n    with two lines\n',
-    );
+    expect(text).toBe('2026-12-06T10:00:00.000Z info cadflow: started\n' + '2026-12-06T10:00:00.000Z warn control: refused a connection\n    with two lines\n');
     const { lines, next } = await log.read({ limit: 200, wait: false });
     expect(lines.map((l) => [l.seq, l.level, l.source, l.message])).toEqual([
       [0, 'info', 'cadflow', 'started'],
@@ -45,9 +42,7 @@ describe('Log', () => {
     const after = await log.read({ after: 0, limit: 2, wait: false });
     expect(after.lines.map((l) => l.seq)).toEqual([1, 2]);
     expect(after.next).toBe(2);
-    expect((await log.read({ after: -1, grep: 'tab', limit: 200, wait: false })).lines.map((l) => l.seq)).toEqual([
-      1, 3,
-    ]);
+    expect((await log.read({ after: -1, grep: 'tab', limit: 200, wait: false })).lines.map((l) => l.seq)).toEqual([1, 3]);
   });
 
   it('waits for the next matching line when asked to', async () => {

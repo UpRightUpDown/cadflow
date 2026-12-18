@@ -78,9 +78,15 @@ describe('the arguments form', () => {
   });
 
   it('treats an argument named constructor or toString as any other', () => {
-    const named = command({ type: 'object', properties: { constructor: { type: 'string' }, toString: { type: 'number' } }, required: ['constructor', 'toString'] }, {});
+    const named = command(
+      { type: 'object', properties: { constructor: { type: 'string' }, toString: { type: 'number' } }, required: ['constructor', 'toString'] },
+      {},
+    );
     const fields = fieldsOf(named)!;
-    expect(fields.map((f) => [f.name, f.required, f.fallback])).toEqual([['constructor', true, undefined], ['toString', true, undefined]]);
+    expect(fields.map((f) => [f.name, f.required, f.fallback])).toEqual([
+      ['constructor', true, undefined],
+      ['toString', true, undefined],
+    ]);
     expect(argsOf(fields, startingEntries(fields))).toEqual({});
     expect(argsOf(fields, { constructor: 'a', toString: '2' })).toEqual({ constructor: 'a', toString: 2 });
     expect(exampleCall(named, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short","args":{"constructor":"text","toString":0}}'`);
@@ -91,8 +97,12 @@ describe('the arguments form', () => {
     expect(exampleCall(view, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short","args":{"view":"front"}}'`);
   });
 
-  it("gives an example number its type allows", () => {
-    const bounded = command({ type: 'object', properties: { below: { type: 'number', maximum: -2 }, count: { type: 'integer', minimum: 0.5 } }, required: ['below', 'count'] });
+  it('gives an example number its type allows', () => {
+    const bounded = command({
+      type: 'object',
+      properties: { below: { type: 'number', maximum: -2 }, count: { type: 'integer', minimum: 0.5 } },
+      required: ['below', 'count'],
+    });
     expect(exampleCall(bounded, 'linux')).toBe(`cadflow call commands.run '{"id":"acme.typed.short","args":{"below":-2,"count":1}}'`);
   });
 
@@ -113,7 +123,13 @@ describe('the arguments form', () => {
   });
 
   it("leaves a pick and its observation to the selection for the person, and gives them in a program's example", () => {
-    const picking = { ...command({ type: 'object', properties: { edges: edgeRefsType, observation: observationType, under: { type: 'string', format: 'positive-length' } } }, { under: '2 mm' }), picks: { edges: 'edges' as const } };
+    const picking = {
+      ...command(
+        { type: 'object', properties: { edges: edgeRefsType, observation: observationType, under: { type: 'string', format: 'positive-length' } } },
+        { under: '2 mm' },
+      ),
+      picks: { edges: 'edges' as const },
+    };
     expect(fieldsOf(picking, true)?.map((f) => f.name)).toEqual(['under']);
     expect(fieldsOf(picking)?.map((f) => f.name)).toEqual(['edges', 'observation', 'under']);
     const example = exampleCall(picking, 'linux')!;

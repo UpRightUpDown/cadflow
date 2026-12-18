@@ -38,7 +38,8 @@ export interface Listening {
 }
 
 /** Whether an event has every value a filter asks for. */
-export const fits = (filter: Filter | null, event: object) => filter === null || Object.entries(filter).every(([key, value]) => (event as Filter)[key] === value);
+export const fits = (filter: Filter | null, event: object) =>
+  filter === null || Object.entries(filter).every(([key, value]) => (event as Filter)[key] === value);
 
 /** A plain object, from any world or realm: its prototype is an Object.prototype, or it has none. */
 export const isJsonObject = (value: unknown): value is JsonObject => {
@@ -158,7 +159,12 @@ export class Listeners {
    * such as running the command. `accept` turns what a handler passed on into the event the rest of
    * the chain gets, and throws for a change it cannot take.
    */
-  chain<E extends object>(name: string, event: E, final: (event: E) => Promise<unknown>, accept: (event: E, changed: unknown) => E = (_event, changed) => changed as E): Promise<Outcome> {
+  chain<E extends object>(
+    name: string,
+    event: E,
+    final: (event: E) => Promise<unknown>,
+    accept: (event: E, changed: unknown) => E = (_event, changed) => changed as E,
+  ): Promise<Outcome> {
     const handlers = this.#matching(name, event);
     const step = (index: number, current: E): Promise<Outcome> => {
       const listener = handlers[index];

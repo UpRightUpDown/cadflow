@@ -62,6 +62,13 @@ export const edgeRefsType: ValueType = {
 /** An observation as a value type: what a command that picks takes beside its edges. */
 export const observationType: ValueType = {
   type: 'object',
-  properties: { documentId: text, workspaceId: text, elementId: text, place: { type: 'string', enum: ['partStudio', 'assembly'] }, configuration: text, microversion: text },
+  properties: {
+    documentId: text,
+    workspaceId: text,
+    elementId: text,
+    place: { type: 'string', enum: ['partStudio', 'assembly'] },
+    configuration: text,
+    microversion: text,
+  },
   required: ['documentId', 'workspaceId', 'elementId', 'place', 'configuration', 'microversion'],
 };

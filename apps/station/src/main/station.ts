@@ -9,7 +9,16 @@ import { commandsDescribe, commandsList, type CommandDescription } from '@cadflo
 import type { Json, RunView, StationRequest, StationState, Target, Tool } from '../shared/state.ts';
 
 // The events after which the tabs, or the chosen target's tools, may be different.
-const watched: OutsideEventName[] = ['tab.opened', 'tab.closed', 'tab.switched', 'tab.navigated', 'package.changed', 'place.changed', 'document.opened', 'document.closed'];
+const watched: OutsideEventName[] = [
+  'tab.opened',
+  'tab.closed',
+  'tab.switched',
+  'tab.navigated',
+  'package.changed',
+  'place.changed',
+  'document.opened',
+  'document.closed',
+];
 
 const going = (status: RunView['status']) => status === 'starting' || status === 'running';
 
@@ -38,7 +47,18 @@ export class Station {
   constructor(folder: string, options: { name?: string } = {}) {
     this.#folder = folder;
     this.#name = options.name ?? 'Inspection station';
-    this.#state = { folder, contact: { kind: this.#ready() }, note: null, tabs: null, target: null, targetNote: null, choice: 0, tools: null, tool: null, run: null };
+    this.#state = {
+      folder,
+      contact: { kind: this.#ready() },
+      note: null,
+      tabs: null,
+      target: null,
+      targetNote: null,
+      choice: 0,
+      tools: null,
+      tool: null,
+      run: null,
+    };
     // cadflow writes port.json once it listens and removes it when it closes, so the station knows
     // whether to offer pairing without asking anything of a port.
     this.#watcher = watch(folder, (_event, name) => {
@@ -102,7 +122,10 @@ export class Station {
       access = paired.access;
       connection = await Connection.open(port, paired.token);
     } catch (error) {
-      const note = error instanceof CadflowError && error.code === 'turned-away' ? `cadflow turned the station away: ${error.message}` : `The station could not pair: ${message(error)}`;
+      const note =
+        error instanceof CadflowError && error.code === 'turned-away'
+          ? `cadflow turned the station away: ${error.message}`
+          : `The station could not pair: ${message(error)}`;
       return this.#set({ contact: { kind: this.#ready() }, note });
     }
     this.#connection = connection;
@@ -226,7 +249,8 @@ export class Station {
     const { target, run: last } = this.#state;
     const tool = this.#state.tools?.find((t) => t.description.id === this.#state.tool);
     if (!connection || target === null || !tool || (last && going(last.status))) return;
-    if (asked.tool !== tool.description.id || asked.target !== target) return this.#set({ note: 'What you chose changed before the run began, so nothing ran. Check the tool and target, then run it again.' });
+    if (asked.tool !== tool.description.id || asked.target !== target)
+      return this.#set({ note: 'What you chose changed before the run began, so nothing ran. Check the tool and target, then run it again.' });
     const { args } = asked;
     this.#set({ note: null });
     const { id, title } = tool.description;

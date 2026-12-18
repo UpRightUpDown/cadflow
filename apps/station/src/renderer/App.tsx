@@ -56,7 +56,8 @@ function Body({ state }: { state: StationState }) {
   // A run the tool panel cannot show stays in view apart from any tab, until the person runs
   // something else: one whose outcome was lost, and one whose tab closed while it ran.
   const run = state.run;
-  const apart = run !== null && (run.status === 'unknown' || (typeof run.target === 'number' && state.tabs !== null && !state.tabs.some((tab) => tab.id === run.target)));
+  const apart =
+    run !== null && (run.status === 'unknown' || (typeof run.target === 'number' && state.tabs !== null && !state.tabs.some((tab) => tab.id === run.target)));
   const lostRun = apart && (
     <div className="mt-4 w-full max-w-md text-left">
       <p className="text-sm font-medium text-foreground">{run.title}</p>
@@ -199,7 +200,8 @@ function ToolList({ state }: { state: StationState }) {
         </div>
       ) : tools.length === 0 ? (
         <p className="mt-1 text-xs text-muted-foreground">
-          {state.target === 'cadflow' ? 'No package has a command that runs without a tab.' : 'No package has a command for this tab.'} Turn on a package in cadflow to add its tools here.
+          {state.target === 'cadflow' ? 'No package has a command that runs without a tab.' : 'No package has a command for this tab.'} Turn on a package in
+          cadflow to add its tools here.
         </p>
       ) : (
         <ul aria-labelledby="tools-heading" className="mt-1 flex flex-col">

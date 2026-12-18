@@ -123,11 +123,16 @@ describe('Programs', () => {
 
   it('pairs nothing from a file with a broken digest, and still refuses a wrong token', async () => {
     const userFolder = folder();
-    writeFileSync(join(userFolder, 'programs.json'), JSON.stringify({ programs: [{ id: 'a', name: 'A', access: 'full', digest: 'abc', paired: '2026-12-12T10:00:00Z', lastActed: null }] }));
+    writeFileSync(
+      join(userFolder, 'programs.json'),
+      JSON.stringify({ programs: [{ id: 'a', name: 'A', access: 'full', digest: 'abc', paired: '2026-12-12T10:00:00Z', lastActed: null }] }),
+    );
     const programs = new Programs(userFolder);
     expect(programs.list()).toEqual([]);
     expect(programs.find('anything')).toBeNull();
-    expect(programs.problems).toEqual([{ file: 'programs.json', line: 1, message: expect.stringMatching(/^digest: .*This program is not paired until you fix it\.$/) }]);
+    expect(programs.problems).toEqual([
+      { file: 'programs.json', line: 1, message: expect.stringMatching(/^digest: .*This program is not paired until you fix it\.$/) },
+    ]);
   });
 
   it('tells its listeners of each change', async () => {
@@ -193,7 +198,10 @@ describe('what programs may do to models', () => {
   it('asks for a program paired before there was a choice', () => {
     const dir = folder();
     const digest = 'a'.repeat(64);
-    writeFileSync(join(dir, 'programs.json'), JSON.stringify({ programs: [{ id: 'p1', name: 'Old', access: 'act', digest, paired: '2026-12-01T00:00:00Z', lastActed: null }] }));
+    writeFileSync(
+      join(dir, 'programs.json'),
+      JSON.stringify({ programs: [{ id: 'p1', name: 'Old', access: 'act', digest, paired: '2026-12-01T00:00:00Z', lastActed: null }] }),
+    );
     expect(new Programs(dir).changesFor('p1', doc)).toBe('ask');
   });
 });
@@ -237,7 +245,9 @@ describe('a programs.json with a mistake', () => {
     writeFileSync(path(dir), broken);
     const programs = new Programs(dir);
     const answer = programs.ask({ name: 'Another', access: 'read' });
-    expect(() => programs.approve()).toThrow(expect.objectContaining({ code: 'not-saved', message: expect.stringMatching(/has a mistake on line \d+\. Fix it first\./) }));
+    expect(() => programs.approve()).toThrow(
+      expect.objectContaining({ code: 'not-saved', message: expect.stringMatching(/has a mistake on line \d+\. Fix it first\./) }),
+    );
     // It keeps waiting, so the person can pair it once the file is fixed.
     expect(programs.waiting).toEqual({ name: 'Another', access: 'read' });
     expect(readFileSync(path(dir), 'utf8')).toBe(broken);
@@ -252,7 +262,9 @@ describe('a programs.json with a mistake', () => {
     const dir = folder();
     writeFileSync(path(dir), '[]');
     const programs = new Programs(dir);
-    expect(programs.problems).toEqual([{ file: 'programs.json', line: 1, message: 'The file must hold { "programs": [ ... ] }. No program is paired until you fix it.' }]);
+    expect(programs.problems).toEqual([
+      { file: 'programs.json', line: 1, message: 'The file must hold { "programs": [ ... ] }. No program is paired until you fix it.' },
+    ]);
     void programs.ask({ name: 'Agent', access: 'read' });
     expect(() => programs.approve()).toThrow(expect.objectContaining({ code: 'not-saved' }));
     expect(readFileSync(path(dir), 'utf8')).toBe('[]');
@@ -261,7 +273,9 @@ describe('a programs.json with a mistake', () => {
   it('pairs no one from a file it cannot open, and says why', () => {
     const dir = folder();
     mkdirSync(path(dir));
-    expect(new Programs(dir).problems).toEqual([{ file: 'programs.json', message: expect.stringMatching(/^cadflow cannot open it: .*No program is paired until you fix it\.$/) }]);
+    expect(new Programs(dir).problems).toEqual([
+      { file: 'programs.json', message: expect.stringMatching(/^cadflow cannot open it: .*No program is paired until you fix it\.$/) },
+    ]);
   });
 
   it('leaves out only an entry that cannot be read, and keeps it in the file', async () => {
@@ -272,7 +286,9 @@ describe('a programs.json with a mistake', () => {
     expect(programs.find(tokens[0]!)).toBeNull();
     expect(programs.find(tokens[1]!)).toMatchObject({ access: 'act' });
     const line = broken.split('\n').findIndex((l) => l === '    {') + 1;
-    expect(programs.problems).toEqual([{ file: 'programs.json', line, message: expect.stringMatching(/^access: .*This program is not paired until you fix it\.$/) }]);
+    expect(programs.problems).toEqual([
+      { file: 'programs.json', line, message: expect.stringMatching(/^access: .*This program is not paired until you fix it\.$/) },
+    ]);
     const two = programs.list()[0]!;
     expect(() => programs.setChanges(two.id, 'allow')).toThrow(expect.objectContaining({ code: 'not-saved' }));
     programs.acted(two.id);

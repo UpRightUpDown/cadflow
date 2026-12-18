@@ -75,19 +75,28 @@ for (const theme of ['light', 'dark'] as const) {
     await key(overlay, 'r', { ctrl: true, alt: true });
     await key(overlay, 'Enter');
     await poll('the save refused, with lengths focused', () =>
-      overlay.read<boolean>(`!!document.querySelector(${JSON.stringify(lengthsError)}) && !document.body.innerText.includes('Enter to keep') && document.activeElement?.id === 'palette-arg-lengths'`),
+      overlay.read<boolean>(
+        `!!document.querySelector(${JSON.stringify(lengthsError)}) && !document.body.innerText.includes('Enter to keep') && document.activeElement?.id === 'palette-arg-lengths'`,
+      ),
     );
     assert.ok(!(await client.call(keysList, {})).bindings.some((b) => b.keys === 'Ctrl+Alt+R'));
     saw(`${theme}: run and Save as a key with no lengths were both refused, "Give a value for it" beside lengths, and the box took the keyboard back`);
 
     await typeText(overlay, '0.31, 0.5, x');
     await key(overlay, 'Enter');
-    assert.match(await poll('the bad length', async () => ((await textOf(overlay, lengthsError))?.startsWith('Item 3') ? textOf(overlay, lengthsError) : null)), /^Item 3: /);
+    assert.match(
+      await poll('the bad length', async () => ((await textOf(overlay, lengthsError))?.startsWith('Item 3') ? textOf(overlay, lengthsError) : null)),
+      /^Item 3: /,
+    );
     await app.windowShot('palette-field-error');
     await key(overlay, 'a', { ctrl: true });
     await typeText(overlay, '0.31, 0.5, 1.9, 2');
     await key(overlay, 'Enter');
-    const items = await poll('the answer', () => overlay.read<string[] | null>(`(() => { const list = document.querySelector('ul[aria-label="Result"]'); return list ? [...list.children].map((li) => li.textContent) : null; })()`));
+    const items = await poll('the answer', () =>
+      overlay.read<string[] | null>(
+        `(() => { const list = document.querySelector('ul[aria-label="Result"]'); return list ? [...list.children].map((li) => li.textContent) : null; })()`,
+      ),
+    );
     assert.deepEqual(items, ['0.31', '0.5', '1.9']);
     assert.equal(await overlay.read<string | null>(`document.querySelector('section[aria-label="Answer"]').getAttribute('aria-live')`), 'polite');
     assert.equal(await textOf(overlay, lengthsError), null);
@@ -130,7 +139,10 @@ for (const theme of ['light', 'dark'] as const) {
     // A command that takes nothing and answers something shows its answer as it runs.
     await pick(client, overlay, 'unit lengths', 'acme.typed.unit');
     await key(overlay, 'Enter');
-    assert.equal(await poll('its answer', () => overlay.read<string | null>(`document.querySelector('section[aria-label="Answer"] p')?.textContent ?? null`)), 'mm');
+    assert.equal(
+      await poll('its answer', () => overlay.read<string | null>(`document.querySelector('section[aria-label="Answer"] p')?.textContent ?? null`)),
+      'mm',
+    );
     assert.equal(await overlay.read<string | null>(`document.activeElement?.textContent ?? null`), 'Run Say the unit lengths are in');
     saw(`${theme}: Say the unit ran at once and answered mm, with the focus on Run`);
 
@@ -143,7 +155,10 @@ for (const theme of ['light', 'dark'] as const) {
     // It answers nothing, so Run closes the palette as it runs, as Enter on the list does.
     const before = (await client.call(tabsList, {})).tabs.length;
     await pressAt(overlay, button('Run New tab'));
-    await poll('the palette closed and a new tab', async () => !(await overlay.read<boolean>(`!!document.querySelector('h2')`)) && (await client.call(tabsList, {})).tabs.length === before + 1);
+    await poll(
+      'the palette closed and a new tab',
+      async () => !(await overlay.read<boolean>(`!!document.querySelector('h2')`)) && (await client.call(tabsList, {})).tabs.length === before + 1,
+    );
     saw(`${theme}: Tab on New tab showed its page, one of cadflow's own, with its example call; Run closed the palette and opened a tab`);
 
     // A failure that comes after its page was left is said at the right end of the address bar.
@@ -163,7 +178,9 @@ for (const theme of ['light', 'dark'] as const) {
     await poll('its page', () => overlay.read<boolean>(`document.body.innerText.includes('Run Answer the arguments given')`));
     await client.call(packagesTurnOff, { id: 'acme.typed' });
     await pressAt(overlay, button('Run Answer the arguments given'));
-    const echoOff = await poll('the refusal', () => overlay.read<string | null>(`document.querySelector('section[aria-label="Answer"] [role="alert"]')?.textContent ?? null`));
+    const echoOff = await poll('the refusal', () =>
+      overlay.read<string | null>(`document.querySelector('section[aria-label="Answer"] [role="alert"]')?.textContent ?? null`),
+    );
     assert.match(echoOff, /Acme typed is turned off/);
     saw(`${theme}: with Acme typed turned off, Run on Answer the arguments given stayed on its page and said "${echoOff}"`);
     await key(overlay, 'Escape');
@@ -177,7 +194,9 @@ for (const theme of ['light', 'dark'] as const) {
     await client.call(packagesTurnOff, { id: 'acme.typed' });
     await typeText(overlay, '1');
     await key(overlay, 'Enter');
-    const off = await poll('the refusal', () => overlay.read<string | null>(`document.querySelector('section[aria-label="Answer"] [role="alert"]')?.textContent ?? null`));
+    const off = await poll('the refusal', () =>
+      overlay.read<string | null>(`document.querySelector('section[aria-label="Answer"] [role="alert"]')?.textContent ?? null`),
+    );
     assert.equal(off, 'Find short edges cannot run: Acme typed is turned off.');
     saw(`${theme}: with Acme typed turned off, Run said "${off}"`);
   } finally {

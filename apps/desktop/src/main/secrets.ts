@@ -40,7 +40,9 @@ export function secretStore(profile: string, warn: (message: string) => void): S
       kept = file.parse(JSON.parse(text));
     } catch (error) {
       unreadable = join(profile, `secrets.unreadable-${Date.now()}.json`);
-      warn(`The saved secrets could not be read, so each one needs setting again. cadflow keeps the file as ${unreadable} when it next saves a secret: ${String(error)}`);
+      warn(
+        `The saved secrets could not be read, so each one needs setting again. cadflow keeps the file as ${unreadable} when it next saves a secret: ${String(error)}`,
+      );
     }
   }
   const opened = () => {

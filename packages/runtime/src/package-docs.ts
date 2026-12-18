@@ -19,13 +19,20 @@ export function packageTypes(m: Manifest): string {
   if (m.functions.length > 0) {
     out.push('interface PackageFunctions {');
     for (const f of m.functions) {
-      out.push(comment(f.description, '  '), `  ${quote(f.id)}: {`, `    args: ${typeScriptOf(f.args ?? noFields, '    ')};`, `    result: ${f.result ? typeScriptOf(f.result, '    ') : 'unknown'};`, '  };');
+      out.push(
+        comment(f.description, '  '),
+        `  ${quote(f.id)}: {`,
+        `    args: ${typeScriptOf(f.args ?? noFields, '    ')};`,
+        `    result: ${f.result ? typeScriptOf(f.result, '    ') : 'unknown'};`,
+        '  };',
+      );
     }
     out.push('}', '');
   }
   if (m.events.length > 0) {
     out.push('interface PackageEvents {');
-    for (const e of m.events) out.push(comment(`${e.kind === 'before' ? 'Before' : 'After'}: ${e.description}`, '  '), `  ${quote(e.id)}: ${typeScriptOf(e.data ?? noFields, '  ')};`);
+    for (const e of m.events)
+      out.push(comment(`${e.kind === 'before' ? 'Before' : 'After'}: ${e.description}`, '  '), `  ${quote(e.id)}: ${typeScriptOf(e.data ?? noFields, '  ')};`);
     out.push('}', '');
   }
   const before = m.events.filter((e) => e.kind === 'before');
@@ -44,7 +51,12 @@ export function packageReference(m: Manifest): string {
   if (m.functions.length > 0) {
     out.push('## Functions', '', `Call them with \`cadflow.functions.call\`, with \`${m.id}\` in your manifest's \`needs\`.`, '');
     for (const f of m.functions) {
-      const errors = [...Object.entries(f.errors), ...Object.entries(callErrors), ...Object.entries(packageCallErrors), ...(f.host ? Object.entries(hostCallErrors) : [])].map(([code, meaning]) => `- \`${code}\`: ${meaning}`);
+      const errors = [
+        ...Object.entries(f.errors),
+        ...Object.entries(callErrors),
+        ...Object.entries(packageCallErrors),
+        ...(f.host ? Object.entries(hostCallErrors) : []),
+      ].map(([code, meaning]) => `- \`${code}\`: ${meaning}`);
       out.push(
         `### ${f.id}`,
         '',
@@ -69,7 +81,16 @@ export function packageReference(m: Manifest): string {
     out.push('## Events', '', `Hear them with \`cadflow.events.on\`, with \`${m.id}\` in your manifest's \`needs\`.`, '');
     for (const e of m.events) {
       const chain = e.kind === 'before' ? ' Its handlers run as a chain that can change or stop what it is about.' : '';
-      out.push(`### ${e.id}`, '', `${e.kind === 'before' ? 'Before' : 'After'}: ${e.description}${chain}`, '', '**Carries:**', '', fence('ts', typeScriptOf(e.data ?? noFields)), '');
+      out.push(
+        `### ${e.id}`,
+        '',
+        `${e.kind === 'before' ? 'Before' : 'After'}: ${e.description}${chain}`,
+        '',
+        '**Carries:**',
+        '',
+        fence('ts', typeScriptOf(e.data ?? noFields)),
+        '',
+      );
     }
   }
   if (m.commands.length > 0) {

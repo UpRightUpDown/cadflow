@@ -16,7 +16,12 @@ import { quietStart } from '../src/onshape-session.ts';
 
 const app = await launchApp({ packages: ['acme.typed'], files: { 'settings.json': quietStart, 'packages.json': '{ "on": [] }\n' } });
 const { client, userFolder } = app;
-const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? { code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) } : String(error)));
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) =>
+      error instanceof ControlError ? { code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) } : String(error),
+  );
 const edges = async () => (await client.call(packagesList, {})).packages.find((p) => p.id === 'acme.typed');
 const lengths = [0.31, 0.5, 1.9, 2];
 
@@ -27,8 +32,14 @@ try {
   assert.deepEqual(off.package && { id: off.package.id, state: off.package.state }, { id: 'acme.typed', state: 'off' });
   assert.deepEqual(off.result, { type: 'array', items: { type: 'number' } });
   assert.equal((await edges())?.host, undefined);
-  assert.deepEqual(await refusal(client.call(commandsRun, { id: 'acme.typed.short', args: { lengths } })), { code: 'package-off', message: 'Find short edges cannot run: Acme typed is turned off.' });
-  assert.deepEqual(await refusal(client.call(commandsDescribe, { id: 'acme.typed.none' })), { code: 'command-not-found', message: 'There is no command named acme.typed.none.' });
+  assert.deepEqual(await refusal(client.call(commandsRun, { id: 'acme.typed.short', args: { lengths } })), {
+    code: 'package-off',
+    message: 'Find short edges cannot run: Acme typed is turned off.',
+  });
+  assert.deepEqual(await refusal(client.call(commandsDescribe, { id: 'acme.typed.none' })), {
+    code: 'command-not-found',
+    message: 'There is no command named acme.typed.none.',
+  });
   saw('described Find short edges while Acme typed was off, with its defaults and answer, and started no host; running it said package-off');
 
   await client.call(packagesTurnOn, { id: 'acme.typed' });
@@ -48,7 +59,11 @@ try {
   saw('with the default limit of 2 mm, strict, it found 3 edges; with 0.5 mm, 1; with the limit included, 4');
 
   const missing = await refusal(client.call(commandsRun, { id: 'acme.typed.short', args: {} }));
-  assert.deepEqual(missing, { code: 'missing-args', message: 'Find short edges needs lengths.', fields: [{ path: 'lengths', message: 'Give a value for it' }] });
+  assert.deepEqual(missing, {
+    code: 'missing-args',
+    message: 'Find short edges needs lengths.',
+    fields: [{ path: 'lengths', message: 'Give a value for it' }],
+  });
   const malformed = await refusal(client.call(commandsRun, { id: 'acme.typed.short', args: { lengths: [1, 'two'] } }));
   assert.equal(malformed && typeof malformed === 'object' ? malformed.code : malformed, 'invalid-args');
   assert.deepEqual(malformed && typeof malformed === 'object' ? malformed.fields?.map((f) => f.path) : [], ['lengths.1']);
@@ -67,7 +82,10 @@ try {
 
   // The command line and MCP call the same operation.
   const printed: string[] = [];
-  assert.equal(await main(['call', 'commands.describe', '{"id":"acme.typed.short"}', '--user-folder', userFolder], { out: (text) => printed.push(text), err: () => {} }), 0);
+  assert.equal(
+    await main(['call', 'commands.describe', '{"id":"acme.typed.short"}', '--user-folder', userFolder], { out: (text) => printed.push(text), err: () => {} }),
+    0,
+  );
   assert.deepEqual(JSON.parse(printed.join('')).command.defaults, { under: 2, strict: true });
   const { port, token } = readControlFile(userFolder)!;
   const mcp = await fetch(`http://127.0.0.1:${port}/mcp`, {

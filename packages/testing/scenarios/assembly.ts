@@ -44,7 +44,8 @@ try {
 
   // The top part isolated with Onshape's own Isolate, the base faded behind it, and the isolate ended.
   const evaluate = (code: string) => app.evaluate('acme.pairs', code);
-  const panelOpen = "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);";
+  const panelOpen =
+    "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);";
   await evaluate(`await cadflow.view.isolate([${JSON.stringify(pair.top)}], { opacity: 0.3 }); return null;`);
   await poll("Onshape's Isolate panel to open", () => evaluate(panelOpen) as Promise<boolean>, 5000);
   await app.screenshot('pair-isolated');
@@ -108,7 +109,10 @@ try {
   // Part 1 from the version this branch was made from, by Onshape's ids, as from another document.
   // Its input is given by id here; its name does as well.
   const from = { documentId: documentIdOf(app.document)!, versionId: app.startVersion, elementId: elementIdOf(app.document)! };
-  const large = (await run('acme.pairs.insert', { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' } })) as { id: string; values: Record<string, string> };
+  const large = (await run('acme.pairs.insert', { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' } })) as {
+    id: string;
+    values: Record<string, string>;
+  };
   inserted.push(large.id);
   assert.deepEqual(large.values, { List_cadflowSize: 'Large' });
   const added = (await tree()).filter((line) => !before.includes(line));
@@ -127,7 +131,7 @@ try {
   inserted.push(m8.id);
   const nuts = (await tree()).filter((line) => !before.includes(line));
   assert.equal(nuts.length, 1, `One nut was inserted: ${nuts.join(', ')}`);
-  assert.match(nuts[0]!, /^Hex flange nut M8x/, "Onshape names a nut by its size.");
+  assert.match(nuts[0]!, /^Hex flange nut M8x/, 'Onshape names a nut by its size.');
   saw(`inserted standard content: ${nuts[0]}, ${JSON.stringify(m8.values)}`);
   await app.screenshot('inserted-standard-content');
   const oversize = (await run('acme.pairs.insert', { from: nut, configuration: { Size: 'M99' } })) as { code: string; message: string };
@@ -158,7 +162,8 @@ try {
 } finally {
   // Leaves the Assembly as it was.
   for (const id of inserted) await run('acme.pairs.delete', { id }).catch((error: unknown) => console.log(`  could not delete ${id}: ${String(error)}`));
-  for (const pair of made.toReversed()) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(pair)}: ${String(error)}`));
+  for (const pair of made.toReversed())
+    await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(pair)}: ${String(error)}`));
   console.log(`  left: ${JSON.stringify(await tree().catch(() => 'unknown'))}`);
   await app.quit();
 }

@@ -16,7 +16,11 @@ describe('pickInDialog', () => {
   it('opens a file in a dialog over the window that names the package and its filters', async () => {
     const shown = dialog({ canceled: false, filePaths: ['/parts/parts.csv'] }, { canceled: false, filePath: '' });
     expect(await pickInDialog(shown as unknown as Dialog, () => window)({ ...request, title: 'Choose a parts list' })).toBe('/parts/parts.csv');
-    expect(shown.showOpenDialog).toHaveBeenCalledWith(window, { title: 'Acme import: Choose a parts list', filters: request.filters, properties: ['openFile'] });
+    expect(shown.showOpenDialog).toHaveBeenCalledWith(window, {
+      title: 'Acme import: Choose a parts list',
+      filters: request.filters,
+      properties: ['openFile'],
+    });
     expect(shown.showSaveDialog).not.toHaveBeenCalled();
   });
 

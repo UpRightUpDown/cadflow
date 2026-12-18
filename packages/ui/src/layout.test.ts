@@ -4,7 +4,11 @@ import { pageLayout } from './layout.ts';
 
 const pane = (id: number): LayoutNode => ({ kind: 'pane', id, tabs: [id, id + 10], active: id });
 const root: LayoutNode = {
-  kind: 'split', id: 4, axis: 'x', ratio: 0.6, first: pane(1),
+  kind: 'split',
+  id: 4,
+  axis: 'x',
+  ratio: 0.6,
+  first: pane(1),
   second: { kind: 'split', id: 5, axis: 'y', ratio: 0.5, first: pane(2), second: pane(3) },
 };
 const space = { id: 1, name: 'Drive train', root, focus: 3 };

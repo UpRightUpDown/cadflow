@@ -112,7 +112,9 @@ describe('OutsideEvents', () => {
     list.add('acme.views.turned', { view: 'top' }, 1);
     list.add('tab.opened', {}, 1);
     list.add('acme.seen', {}, 1);
-    expect((await read(list, { after: -1, names: ['acme.views.turned'] })).events).toMatchObject([{ name: 'acme.views.turned', tab: 1, data: { view: 'top' } }]);
+    expect((await read(list, { after: -1, names: ['acme.views.turned'] })).events).toMatchObject([
+      { name: 'acme.views.turned', tab: 1, data: { view: 'top' } },
+    ]);
     await vi.advanceTimersByTimeAsync(31_000);
     expect([list.packagesWatched(), calls]).toEqual([false, 2]);
     // The person stopped letting programs hear Acme views: what it sent is gone, cadflow's and Acme's stay.

@@ -96,7 +96,16 @@ function page(elementType = 0, dataType = '') {
     },
     getAnimationController: () => ({ isCameraAnimating: () => animating }),
     // The Part Studio as the view drew it, with no parts, and where it draws each sketch's entities.
-    getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: { id: 'e1', microversionIdAndConfiguration: { microversion: { theId: 'm1' } }, bodyComponent: { idToMetaData: {} }, sketchComponent: { retrieveSketchEntityDeterministicId: () => null, idToMetaData: {} } } }) }),
+    getModelViewManagers: () => ({
+      getManager: () => ({
+        displayedPartStudio: {
+          id: 'e1',
+          microversionIdAndConfiguration: { microversion: { theId: 'm1' } },
+          bodyComponent: { idToMetaData: {} },
+          sketchComponent: { retrieveSketchEntityDeterministicId: () => null, idToMetaData: {} },
+        },
+      }),
+    }),
     hasPendingBodiesToLoad: () => false,
     // The view's own events, which it fires as it draws.
     getEventDispatcher: () => events,
@@ -112,10 +121,25 @@ function page(elementType = 0, dataType = '') {
   const partList = { parts: [] as unknown[], getPartsArray: () => partList.parts };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => ({ partListModel: partList }), getActiveFeatureController: () => null }) } } } },
+      ui: {
+        model: { document: { Model: { getOpenDocumentModel: () => model } } },
+        controller: {
+          documentcontroller: {
+            Controller: {
+              getOpenDocumentController: () => ({ getActivePartListController: () => ({ partListModel: partList }), getActiveFeatureController: () => null }),
+            },
+          },
+        },
+      },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: { getSelectionList: () => selected, getPreselectionList: () => hovered },
-      elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: {}, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } },
+      elements: {
+        featureSpecs: {
+          FeatureSpecManager: {
+            instance: { partStudioElementIdToFeatureSpecSet: {}, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true },
+          },
+        },
+      },
       // Onshape's AngularJS services, as btTs holds them, among them its configurations of each tab.
       get injector() {
         return services;
@@ -126,9 +150,26 @@ function page(elementType = 0, dataType = '') {
   const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
   const configuration = {
     inputs: [
-      { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_size', parameterName: 'Size', defaultValue: 'Small', options: [{ option: 'Small', optionName: 'Small' }, { option: 'Large_1', optionName: 'Large' }] }) },
+      {
+        gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterEnum', {
+          parameterId: 'List_size',
+          parameterName: 'Size',
+          defaultValue: 'Small',
+          options: [
+            { option: 'Small', optionName: 'Small' },
+            { option: 'Large_1', optionName: 'Large' },
+          ],
+        }),
+      },
       { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterBoolean', { parameterId: 'holes', parameterName: 'Holes', defaultValue: false }) },
-      { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'Length', parameterName: 'Length', quantityType: 3, rangeAndDefault: { units: 'inch', minValue: 0.5, maxValue: 48, defaultValue: 4 } }) },
+      {
+        gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterQuantity', {
+          parameterId: 'Length',
+          parameterName: 'Length',
+          quantityType: 3,
+          rangeAndDefault: { units: 'inch', minValue: 0.5, maxValue: 48, defaultValue: 4 },
+        }),
+      },
       { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterString', { parameterId: 'Note', parameterName: 'Note', defaultValue: 'A' }) },
     ],
     // As Onshape's plain configuration gives it: each value as text, none for an input at its default.
@@ -156,7 +197,10 @@ describe('onshapePage', () => {
     expect(onshapePage({}).ready()).toBe(false);
     const { root } = page();
     const model = root.btTs.ui.model.document.Model.getOpenDocumentModel();
-    const loading = { ...root, btTs: { ...root.btTs, ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ ...model, getActiveElement: () => null }) } } } } } };
+    const loading = {
+      ...root,
+      btTs: { ...root.btTs, ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ ...model, getActiveElement: () => null }) } } } } },
+    };
     expect(onshapePage(loading).ready()).toBe(false);
     expect(onshapePage(page().root).ready()).toBe(true);
   });
@@ -187,7 +231,8 @@ describe('onshapePage', () => {
 
   it("lists the document's tabs in the order of the tab bar, with their kinds, a Drawing's too", () => {
     const { root } = page();
-    const tab = (elementId: string, name: string, elementType: number, index: number, dataType = '') => backbone({ elementId, name, elementType, index, dataType });
+    const tab = (elementId: string, name: string, elementType: number, index: number, dataType = '') =>
+      backbone({ elementId, name, elementType, index, dataType });
     Object.assign(root.btTs.ui.model.document.Model.getOpenDocumentModel(), {
       getElements: () => [
         tab('a1', 'Assembly 1', 1, 1),
@@ -220,15 +265,43 @@ describe('onshapePage', () => {
     const { root, partList } = page();
     Object.assign(partList, {
       parts: [
-        { id: 'JID', name: 'Part 1', isHidden: true, material: { id: '', name: '', libraryName: '', properties: {} }, appearance: { color: new Uint8Array(), opacity: 255 } },
-        { id: 'JKD', name: 'Bracket', material: { id: 'Aluminum - 6061', name: 'Aluminum - 6061', libraryName: 'Onshape Material Library', properties: { DENS: { value: '2720', units: 'kg/m^3' } } }, appearance: { color: new Uint8Array([255, 0, 0]), opacity: 128 } },
-        { id: 'JLD', name: 'Block', material: { id: 'CustomMaterial', name: 'Oak', libraryName: '', properties: { DENS: { value: '0.7', units: 'g/cm^3' } } }, appearance: { color: new Uint8Array([0, 128, 255]), opacity: 255 } },
+        {
+          id: 'JID',
+          name: 'Part 1',
+          isHidden: true,
+          material: { id: '', name: '', libraryName: '', properties: {} },
+          appearance: { color: new Uint8Array(), opacity: 255 },
+        },
+        {
+          id: 'JKD',
+          name: 'Bracket',
+          material: {
+            id: 'Aluminum - 6061',
+            name: 'Aluminum - 6061',
+            libraryName: 'Onshape Material Library',
+            properties: { DENS: { value: '2720', units: 'kg/m^3' } },
+          },
+          appearance: { color: new Uint8Array([255, 0, 0]), opacity: 128 },
+        },
+        {
+          id: 'JLD',
+          name: 'Block',
+          material: { id: 'CustomMaterial', name: 'Oak', libraryName: '', properties: { DENS: { value: '0.7', units: 'g/cm^3' } } },
+          appearance: { color: new Uint8Array([0, 128, 255]), opacity: 255 },
+        },
       ],
     });
     expect(onshapePage(root).call('partStudio.parts', {})).toEqual({
       value: [
         { id: 'JID', name: 'Part 1', material: null, color: null, opacity: 1, hidden: true },
-        { id: 'JKD', name: 'Bracket', material: { name: 'Aluminum - 6061', library: 'Onshape Material Library', density: 2720 }, color: '#ff0000', opacity: 0.5, hidden: false },
+        {
+          id: 'JKD',
+          name: 'Bracket',
+          material: { name: 'Aluminum - 6061', library: 'Onshape Material Library', density: 2720 },
+          color: '#ff0000',
+          opacity: 0.5,
+          hidden: false,
+        },
         { id: 'JLD', name: 'Block', material: { name: 'Oak', library: null, density: null }, color: '#0080ff', opacity: 1, hidden: false },
       ],
     });
@@ -239,7 +312,16 @@ describe('onshapePage', () => {
     expect(onshapePage(root).call('partStudio.configuration', {})).toEqual({
       value: {
         inputs: [
-          { id: 'List_size', name: 'Size', type: 'list', options: [{ id: 'Small', name: 'Small' }, { id: 'Large_1', name: 'Large' }], default: 'Small' },
+          {
+            id: 'List_size',
+            name: 'Size',
+            type: 'list',
+            options: [
+              { id: 'Small', name: 'Small' },
+              { id: 'Large_1', name: 'Large' },
+            ],
+            default: 'Small',
+          },
           { id: 'holes', name: 'Holes', type: 'checkbox', default: false },
           { id: 'Length', name: 'Length', type: 'length', units: 'inch', min: 0.5, max: 48, default: '4 in' },
           { id: 'Note', name: 'Note', type: 'text', default: 'A' },
@@ -261,7 +343,9 @@ describe('onshapePage', () => {
     expect(onshapePage(root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
     configuration.inputs.length = 0;
     expect(onshapePage(root).call('partStudio.configuration', {})).toEqual({ value: { inputs: [], values: {} } });
-    expect(onshapePage({ ...root, btTs: { ...root.btTs, injector: {} } }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(onshapePage({ ...root, btTs: { ...root.btTs, injector: {} } }).call('partStudio.configuration', {})).toMatchObject({
+      error: { code: 'not-available' },
+    });
   });
 
   it("lists Onshape's own kinds of feature with each parameter's kind, an array's items and a choice's options", async () => {
@@ -277,23 +361,72 @@ describe('onshapePage', () => {
           namespace: '',
           parameters: [
             spec('Enum', { parameterId: 'filletType', parameterName: 'Fillet type', options: ['EDGE', 'FULL_ROUND'], optionNames: ['Edge', 'Full round'] }),
-            spec('Array', { parameterId: 'pointOnEdgeSettings', parameterName: 'Points on edges', parameters: [spec('Query', { parameterId: 'edge', parameterName: 'Edge' })] }),
+            spec('Array', {
+              parameterId: 'pointOnEdgeSettings',
+              parameterName: 'Points on edges',
+              parameters: [spec('Query', { parameterId: 'edge', parameterName: 'Edge' })],
+            }),
             spec('ReferenceImage', { parameterId: 'image', parameterName: 'Image' }),
           ],
         },
       },
-      { gbtSpec: { featureType: 'linearPattern', featureTypeName: 'Linear pattern', namespace: '', parameters: [spec('FeatureList', { parameterId: 'instanceFunction', parameterName: 'Features to pattern' })] } },
-      { gbtSpec: { featureType: 'importDerived', featureTypeName: 'Derived', namespace: '', parameters: [spec('ReferencePartStudio', { parameterId: 'partStudio', parameterName: 'Part Studio' })] } },
-      { gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: 'e3::m4', parameters: [spec('Quantity', { parameterId: 'teeth', parameterName: 'Teeth' })] } },
+      {
+        gbtSpec: {
+          featureType: 'linearPattern',
+          featureTypeName: 'Linear pattern',
+          namespace: '',
+          parameters: [spec('FeatureList', { parameterId: 'instanceFunction', parameterName: 'Features to pattern' })],
+        },
+      },
+      {
+        gbtSpec: {
+          featureType: 'importDerived',
+          featureTypeName: 'Derived',
+          namespace: '',
+          parameters: [spec('ReferencePartStudio', { parameterId: 'partStudio', parameterName: 'Part Studio' })],
+        },
+      },
+      {
+        gbtSpec: {
+          featureType: 'gear',
+          featureTypeName: 'Gear',
+          namespace: 'e3::m4',
+          parameters: [spec('Quantity', { parameterId: 'teeth', parameterName: 'Teeth' })],
+        },
+      },
     ];
-    const withSpecs = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } }, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } };
+    const withSpecs = {
+      ...root,
+      btTs: {
+        ...(root as { btTs: object }).btTs,
+        elements: {
+          featureSpecs: {
+            FeatureSpecManager: {
+              instance: {
+                partStudioElementIdToFeatureSpecSet: { e1: { specs } },
+                getFeatureSpec: () => null,
+                getAreFeatureSpecsLoadedForCurrentElement: () => true,
+              },
+            },
+          },
+        },
+      },
+    };
     expect(await onshapePage(withSpecs).call('partStudio.featureTypes', {})).toEqual({
       value: [
         {
           type: 'fillet',
           name: 'Fillet',
           parameters: [
-            { id: 'filletType', name: 'Fillet type', kind: 'choice', options: [{ id: 'EDGE', name: 'Edge' }, { id: 'FULL_ROUND', name: 'Full round' }] },
+            {
+              id: 'filletType',
+              name: 'Fillet type',
+              kind: 'choice',
+              options: [
+                { id: 'EDGE', name: 'Edge' },
+                { id: 'FULL_ROUND', name: 'Full round' },
+              ],
+            },
             { id: 'pointOnEdgeSettings', name: 'Points on edges', kind: 'list', items: [{ id: 'edge', name: 'Edge', kind: 'geometry' }] },
             { id: 'image', name: 'Image', kind: 'other' },
           ],
@@ -317,10 +450,25 @@ describe('onshapePage', () => {
 
   it('reads the folders of the feature list and what each holds', () => {
     const { root, element } = page();
-    const folder = (nodeId: string, name: string, isStartFolder: boolean) => ({ ...backbone({ featureId: nodeId, nodeId, name, isFolder: true, hasRegenError: 0 }), getNodeMsg: () => ({ isStartFolder }) });
+    const folder = (nodeId: string, name: string, isStartFolder: boolean) => ({
+      ...backbone({ featureId: nodeId, nodeId, name, isFolder: true, hasRegenError: 0 }),
+      getNodeMsg: () => ({ isStartFolder }),
+    });
     const [origin, f1, f2, f3, bar] = element.nodes;
     const withNode = (n: typeof f1) => backbone({ ...n!.attributes, nodeId: `N${String(n!.attributes.featureId)}` });
-    element.nodes.splice(0, element.nodes.length, origin!, withNode(f1), folder('D1', 'Base', true), withNode(f2), folder('D2', 'Inner', true), withNode(f3), folder('D2e', 'End folder', false), folder('D1e', 'End folder', false), bar!);
+    element.nodes.splice(
+      0,
+      element.nodes.length,
+      origin!,
+      withNode(f1),
+      folder('D1', 'Base', true),
+      withNode(f2),
+      folder('D2', 'Inner', true),
+      withNode(f3),
+      folder('D2e', 'End folder', false),
+      folder('D1e', 'End folder', false),
+      bar!,
+    );
     const toolkit = onshapePage(root);
     expect(toolkit.call('partStudio.folders', {})).toEqual({
       value: [
@@ -328,26 +476,59 @@ describe('onshapePage', () => {
         { id: 'D2', name: 'Inner', folder: 'D1', holds: ['F3'] },
       ],
     });
-    expect(toolkit.call('partStudio.features', {})).toEqual({ value: expect.arrayContaining([{ id: 'F2', name: 'Extrude 1', type: 'extrude', state: 'error' }]) });
+    expect(toolkit.call('partStudio.features', {})).toEqual({
+      value: expect.arrayContaining([{ id: 'F2', name: 'Extrude 1', type: 'extrude', state: 'error' }]),
+    });
   });
 
   // The shapes and values Onshape's 3D view kept for a 40 x 20 x 25 mm block with a 10 mm hole
   // through it, and a 16 mm boss beside it, in meters.
   function geometry(element: ReturnType<typeof page>['element'], root: ReturnType<typeof page>['root']) {
     const points = (list: number[][]) => new Float32Array(list.flat());
-    const ring = (center: number[], radius: number, n = 36) => Array.from({ length: n + 1 }, (_, i) => [center[0]! + radius * Math.cos((2 * Math.PI * i) / n), center[1]! + radius * Math.sin((2 * Math.PI * i) / n), center[2]!]);
+    const ring = (center: number[], radius: number, n = 36) =>
+      Array.from({ length: n + 1 }, (_, i) => [
+        center[0]! + radius * Math.cos((2 * Math.PI * i) / n),
+        center[1]! + radius * Math.sin((2 * Math.PI * i) / n),
+        center[2]!,
+      ]);
     // An edge drawn as wide lines: each segment's two ends, there and back.
     const segments = (list: number[][]) => list.slice(1).flatMap((to, i) => [list[i]!, to, to, list[i]!]);
-    const face = (surfaceType: number, surfaceParameters: number[], flipComputedNormals: boolean, mesh: number[][]) => ({ bodyId: 'JID', geometries: [{ surfaceType, surfaceParameters, flipComputedNormals }], meshIncrement: { points: points(mesh) } });
-    const edge = (edgeType: number, mesh: number[][]) => ({ bodyId: 'JID', geometries: [{ edgeType, isClosed: edgeType === 3 }], meshIncrement: { points: points(segments(mesh)) } });
+    const face = (surfaceType: number, surfaceParameters: number[], flipComputedNormals: boolean, mesh: number[][]) => ({
+      bodyId: 'JID',
+      geometries: [{ surfaceType, surfaceParameters, flipComputedNormals }],
+      meshIncrement: { points: points(mesh) },
+    });
+    const edge = (edgeType: number, mesh: number[][]) => ({
+      bodyId: 'JID',
+      geometries: [{ edgeType, isClosed: edgeType === 3 }],
+      meshIncrement: { points: points(segments(mesh)) },
+    });
     const idToMetaData: Record<string, unknown> = {
       // The feature that made the hole.
-      hole: { ...face(1, [0.0127, 0.0063, 0.025, 0, 0, -1, -1, 0, 0, 0.00635], true, [...ring([0.0127, 0.0063, 0.025], 0.00635), ...ring([0.0127, 0.0063, 0], 0.00635)]), featureIds: ['F2'] },
+      hole: {
+        ...face(1, [0.0127, 0.0063, 0.025, 0, 0, -1, -1, 0, 0, 0.00635], true, [
+          ...ring([0.0127, 0.0063, 0.025], 0.00635),
+          ...ring([0.0127, 0.0063, 0], 0.00635),
+        ]),
+        featureIds: ['F2'],
+      },
       boss: face(1, [0.1, 0, 0.03, 0, 0, -1, -1, 0, 0, 0.008], false, [...ring([0.1, 0, 0.03], 0.008), ...ring([0.1, 0, 0], 0.008)]),
       bottom: face(0, [0.1, 0, 0, 0, 0, 1, 1, 0, 0], true, ring([0.1, 0, 0], 0.008)),
       rim: edge(3, ring([0.0127, 0.0063, 0.025], 0.00635)),
-      side: edge(1, [[0, 0, 0], [0.04, 0, 0]]),
-      corner: { bodyId: 'JID', geometries: [{ point: [] }], meshIncrement: { points: points([[0.04, 0.02, 0.025], [0.04, 0.02, 0.025]]) } },
+      side: edge(1, [
+        [0, 0, 0],
+        [0.04, 0, 0],
+      ]),
+      corner: {
+        bodyId: 'JID',
+        geometries: [{ point: [] }],
+        meshIncrement: {
+          points: points([
+            [0.04, 0.02, 0.025],
+            [0.04, 0.02, 0.025],
+          ]),
+        },
+      },
       // A face Onshape gives no surface for.
       bare: { bodyId: 'JID', geometries: [{ surfaceType: 3 }] },
       // A face of a plane, which belongs to no part.
@@ -377,11 +558,40 @@ describe('onshapePage', () => {
   it("reads a part's faces, edges and vertices by id, a hole and a boss among them, in millimeters", async () => {
     const { root, element } = page();
     geometry(element, root);
-    const answer = await onshapePage(root).call('partStudio.geometry', { ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'bare', 'planeFace', 'JZZ'] });
+    const answer = await onshapePage(root).call('partStudio.geometry', {
+      ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'bare', 'planeFace', 'JZZ'],
+    });
     expect(answer).toEqual({
       value: [
-        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [12.7, 6.3, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[12.7, 6.3, 25], [12.7, 6.3, 0]], part: 'JID', feature: 'F2' },
-        { kind: 'face', id: 'boss', surface: 'cylinder', origin: [100, 0, 30], axis: [0, 0, -1], radius: 8, hole: false, ends: [[100, 0, 30], [100, 0, 0]], part: 'JID' },
+        {
+          kind: 'face',
+          id: 'hole',
+          surface: 'cylinder',
+          origin: [12.7, 6.3, 25],
+          axis: [0, 0, -1],
+          radius: 6.35,
+          hole: true,
+          ends: [
+            [12.7, 6.3, 25],
+            [12.7, 6.3, 0],
+          ],
+          part: 'JID',
+          feature: 'F2',
+        },
+        {
+          kind: 'face',
+          id: 'boss',
+          surface: 'cylinder',
+          origin: [100, 0, 30],
+          axis: [0, 0, -1],
+          radius: 8,
+          hole: false,
+          ends: [
+            [100, 0, 30],
+            [100, 0, 0],
+          ],
+          part: 'JID',
+        },
         { kind: 'face', id: 'bottom', surface: 'plane', origin: [100, 0, 0], normal: [0, 0, -1], part: 'JID' },
         { kind: 'edge', id: 'rim', curve: 'circle', center: [12.7, 6.3, 25], axis: [0, 0, 1], radius: 6.35, part: 'JID' },
         { kind: 'edge', id: 'side', curve: 'line', from: [0, 0, 0], to: [40, 0, 0], length: 40, part: 'JID' },
@@ -398,10 +608,14 @@ describe('onshapePage', () => {
     const { edit, loading, idToMetaData } = geometry(element, root);
     edit(100);
     setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
-    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID' }] });
+    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({
+      value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID' }],
+    });
     loading(100);
     setTimeout(() => (idToMetaData.loaded = idToMetaData.corner), 50);
-    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['loaded'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'loaded', point: [40, 20, 25], part: 'JID' }] });
+    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['loaded'] })).resolves.toEqual({
+      value: [{ kind: 'vertex', id: 'loaded', point: [40, 20, 25], part: 'JID' }],
+    });
     expect(onshapePage(root).call('partStudio.geometry', { ids: 'later' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
@@ -411,7 +625,9 @@ describe('onshapePage', () => {
     // The view shows another version than the model's, as a feature dialog's preview does, for good.
     Object.assign(element.attributes, { microversionId: { theId: 'preview' } });
     expect(onshapePage(root).calls()).toMatchObject({ 'partStudio.drawnGeometry': { own: true }, 'assembly.drawnGeometry': { own: true } });
-    await expect(onshapePage(root).call('partStudio.drawnGeometry', { ids: ['corner'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' }] });
+    await expect(onshapePage(root).call('partStudio.drawnGeometry', { ids: ['corner'] })).resolves.toEqual({
+      value: [{ kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' }],
+    });
   });
 
   it('refuses at once, rather than wait, to read what the view draws while it still shows another tab', async () => {
@@ -419,7 +635,9 @@ describe('onshapePage', () => {
     const { studio } = geometry(element, root);
     // Another tab's ids may be the same, so its faces must never answer for this one's.
     studio.id = 'e0';
-    await expect(onshapePage(root).call('partStudio.drawnGeometry', { ids: ['corner'] })).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('does not show the tab on screen yet') } });
+    await expect(onshapePage(root).call('partStudio.drawnGeometry', { ids: ['corner'] })).resolves.toMatchObject({
+      error: { code: 'failed', message: expect.stringContaining('does not show the tab on screen yet') },
+    });
   });
 
   it('reads geometry only once the 3D view shows the tab on screen, whose ids are its own', async () => {
@@ -429,7 +647,9 @@ describe('onshapePage', () => {
     studio.id = 'e0';
     setTimeout(() => (studio.id = 'e1'), 100);
     setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
-    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID' }] });
+    await expect(onshapePage(root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({
+      value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID' }],
+    });
   });
 
   it("says the read is off when the view's geometry for the tab on screen is not in the shape cadflow expects", async () => {
@@ -451,11 +671,23 @@ describe('onshapePage', () => {
         transform: Object.fromEntries(rows.flatMap((row, i) => [...row.map((n, j) => [`m${i}${j}`, n]), [`m${i}3`, at[i]]])),
       },
     });
-    const flat = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const flat = [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ];
     const occurrences: Record<string, unknown> = {
       A: occurrence(['A'], flat, [0, 0, 0]),
       S: occurrence(['S'], flat, [0, 0, 0], []),
-      'S.B': occurrence(['S', 'B'], [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [0.1, 0, 0]),
+      'S.B': occurrence(
+        ['S', 'B'],
+        [
+          [0, -1, 0],
+          [1, 0, 0],
+          [0, 0, 1],
+        ],
+        [0.1, 0, 0],
+      ),
       C: occurrence(['C'], flat, [0, 0.2, 0]),
     };
     const bodyMetaData = { JID: { isTessellationLoaded: true } };
@@ -473,12 +705,50 @@ describe('onshapePage', () => {
   it("reads any instance's faces, edges and vertices by id, where the instance puts them, sub-assemblies included", async () => {
     const { root } = assembly();
     const answer = await onshapePage(root).call('assembly.geometry', {
-      items: [{ instance: 'A', id: 'hole' }, { path: ['S', 'B'], id: 'hole' }, { path: ['S', 'B'], id: 'rim' }, { path: ['S', 'B'], id: 'side' }, { path: ['S', 'B'], id: 'corner' }, { instance: 'A', id: 'planeFace' }, { instance: 'A', id: 'JZZ' }],
+      items: [
+        { instance: 'A', id: 'hole' },
+        { path: ['S', 'B'], id: 'hole' },
+        { path: ['S', 'B'], id: 'rim' },
+        { path: ['S', 'B'], id: 'side' },
+        { path: ['S', 'B'], id: 'corner' },
+        { instance: 'A', id: 'planeFace' },
+        { instance: 'A', id: 'JZZ' },
+      ],
     });
     expect(answer).toEqual({
       value: [
-        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [12.7, 6.3, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[12.7, 6.3, 25], [12.7, 6.3, 0]], part: 'JID', feature: 'F2', path: ['A'] },
-        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [93.7, 12.7, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[93.7, 12.7, 25], [93.7, 12.7, 0]], part: 'JID', feature: 'F2', path: ['S', 'B'] },
+        {
+          kind: 'face',
+          id: 'hole',
+          surface: 'cylinder',
+          origin: [12.7, 6.3, 25],
+          axis: [0, 0, -1],
+          radius: 6.35,
+          hole: true,
+          ends: [
+            [12.7, 6.3, 25],
+            [12.7, 6.3, 0],
+          ],
+          part: 'JID',
+          feature: 'F2',
+          path: ['A'],
+        },
+        {
+          kind: 'face',
+          id: 'hole',
+          surface: 'cylinder',
+          origin: [93.7, 12.7, 25],
+          axis: [0, 0, -1],
+          radius: 6.35,
+          hole: true,
+          ends: [
+            [93.7, 12.7, 25],
+            [93.7, 12.7, 0],
+          ],
+          part: 'JID',
+          feature: 'F2',
+          path: ['S', 'B'],
+        },
         { kind: 'edge', id: 'rim', curve: 'circle', center: [93.7, 12.7, 25], axis: [0, 0, 1], radius: 6.35, part: 'JID', path: ['S', 'B'] },
         { kind: 'edge', id: 'side', curve: 'line', from: [100, 0, 0], to: [100, 40, 0], length: 40, part: 'JID', path: ['S', 'B'] },
         { kind: 'vertex', id: 'corner', point: [80, 40, 25], part: 'JID', path: ['S', 'B'] },
@@ -492,7 +762,9 @@ describe('onshapePage', () => {
     const { root } = assembly();
     const read = (items: unknown) => onshapePage(root).call('assembly.geometry', { items });
     await expect(read([{ path: ['S', 'Z'], id: 'hole' }])).resolves.toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('S > Z') } });
-    await expect(read([{ instance: 'S', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('instance of an Assembly') } });
+    await expect(read([{ instance: 'S', id: 'hole' }])).resolves.toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('instance of an Assembly') },
+    });
     await expect(read([{ instance: 'C', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('not drawn') } });
     expect(read([{ id: 'hole' }])).toMatchObject({ error: { code: 'invalid-args' } });
     expect(read([{ instance: 'A', path: ['A'], id: 'hole' }])).toMatchObject({ error: { code: 'invalid-args' } });
@@ -501,9 +773,13 @@ describe('onshapePage', () => {
 
   it("turns the Assembly's geometry reads off when the view keeps no table of its Assemblies", async () => {
     const { root } = assembly();
-    const manager = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { assemblies: unknown } } }).getModelViewManagers().getManager();
+    const manager = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { assemblies: unknown } } })
+      .getModelViewManagers()
+      .getManager();
     manager.assemblies = null;
-    await expect(onshapePage(root).call('assembly.geometry', { items: [{ instance: 'A', id: 'hole' }] })).resolves.toMatchObject({ error: { code: 'not-available' } });
+    await expect(onshapePage(root).call('assembly.geometry', { items: [{ instance: 'A', id: 'hole' }] })).resolves.toMatchObject({
+      error: { code: 'not-available' },
+    });
   });
 
   it('reads an Assembly only once the 3D view shows it as it is now', async () => {
@@ -512,7 +788,9 @@ describe('onshapePage', () => {
     setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
     const { element } = { element: root.btTs.ui.model.document.Model.getOpenDocumentModel().getActiveElement() };
     Object.assign(element.attributes, { microversionId: { theId: 'm2' } });
-    await expect(onshapePage(root).call('assembly.geometry', { items: [{ instance: 'A', id: 'later' }] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID', path: ['A'] }] });
+    await expect(onshapePage(root).call('assembly.geometry', { items: [{ instance: 'A', id: 'later' }] })).resolves.toEqual({
+      value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID', path: ['A'] }],
+    });
   });
 
   // A block 40 by 20 by 25 mm with a hole 10 mm across through it at (20, 10), as the 3D view
@@ -520,14 +798,19 @@ describe('onshapePage', () => {
   function block() {
     const m = (v: number[]) => v.map((n) => n / 1000);
     const corner = (x: number, y: number, z: number) => m([x * 40, y * 20, z * 25]);
-    const ring = (z: number) => Array.from({ length: 37 }, (_, i) => m([20 + 5 * Math.cos((2 * Math.PI * i) / 36), 10 + 5 * Math.sin((2 * Math.PI * i) / 36), z]));
+    const ring = (z: number) =>
+      Array.from({ length: 37 }, (_, i) => m([20 + 5 * Math.cos((2 * Math.PI * i) / 36), 10 + 5 * Math.sin((2 * Math.PI * i) / 36), z]));
     const flat = (list: number[][]) => new Float32Array(list.flat());
     const segments = (list: number[][]) => list.slice(1).flatMap((to, i) => [list[i]!, to, to, list[i]!]);
     const v = (name: string) => corner(Number(name[1]), Number(name[2]), Number(name[3]));
     const vertex = (name: string) => ({ bodyId: 'JID', geometries: [{ point: [] }], meshIncrement: { points: flat([v(name)]) } });
     const line = (a: string, b: string) => ({ bodyId: 'JID', geometries: [{ edgeType: 1 }], meshIncrement: { points: flat(segments([v(a), v(b)])) } });
     const circle = (z: number) => ({ bodyId: 'JID', geometries: [{ edgeType: 3, isClosed: true }], meshIncrement: { points: flat(segments(ring(z))) } });
-    const plane = (origin: number[], normal: number[], flip: boolean, points: number[][]) => ({ bodyId: 'JID', geometries: [{ surfaceType: 0, surfaceParameters: [...origin, ...normal, 1, 0, 0], flipComputedNormals: flip }], meshIncrement: { points: flat(points) } });
+    const plane = (origin: number[], normal: number[], flip: boolean, points: number[][]) => ({
+      bodyId: 'JID',
+      geometries: [{ surfaceType: 0, surfaceParameters: [...origin, ...normal, 1, 0, 0], flipComputedNormals: flip }],
+      meshIncrement: { points: flat(points) },
+    });
     const corners = (...names: string[]) => names.map(v);
     const idToMetaData: Record<string, unknown> = {
       top: plane(m([0, 0, 25]), [0, 0, 1], false, [...corners('v001', 'v101', 'v111', 'v011'), ...ring(25)]),
@@ -536,7 +819,11 @@ describe('onshapePage', () => {
       right: plane(m([40, 0, 0]), [1, 0, 0], false, corners('v100', 'v110', 'v111', 'v101')),
       back: plane(m([0, 20, 0]), [0, 1, 0], false, corners('v110', 'v010', 'v011', 'v111')),
       left: plane(m([0, 0, 0]), [1, 0, 0], true, corners('v010', 'v000', 'v001', 'v011')),
-      hole: { bodyId: 'JID', geometries: [{ surfaceType: 1, surfaceParameters: [...m([20, 10, 25]), 0, 0, -1, 1, 0, 0, 0.005], flipComputedNormals: true }], meshIncrement: { points: flat([...ring(25), ...ring(0)]) } },
+      hole: {
+        bodyId: 'JID',
+        geometries: [{ surfaceType: 1, surfaceParameters: [...m([20, 10, 25]), 0, 0, -1, 1, 0, 0, 0.005], flipComputedNormals: true }],
+        meshIncrement: { points: flat([...ring(25), ...ring(0)]) },
+      },
       t1: line('v001', 'v101'),
       t2: line('v101', 'v111'),
       t3: line('v111', 'v011'),
@@ -562,14 +849,40 @@ describe('onshapePage', () => {
     const { root, element } = page();
     const { studio } = geometry(element, root);
     Object.assign(studio, { bodyComponent: block() });
-    const answer = (await onshapePage(root).call('partStudio.partGeometry', { part: 'JID' })) as { value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[]; vertices: unknown[] } };
+    const answer = (await onshapePage(root).call('partStudio.partGeometry', { part: 'JID' })) as {
+      value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[]; vertices: unknown[] };
+    };
     const { faces, edges, vertices } = answer.value;
     expect(faces.map((face) => face.id)).toEqual(['top', 'bottom', 'front', 'right', 'back', 'left', 'hole']);
     // The outer loop first, counter-clockwise seen from the side the face faces, then the hole.
-    expect(faces[0]).toEqual({ kind: 'face', id: 'top', surface: 'plane', origin: [0, 0, 25], normal: [0, 0, 1], part: 'JID', loops: [{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }] });
-    expect(faces[1]!.loops).toEqual([{ edges: ['b4', 'b3', 'b2', 'b1'], vertices: ['v000', 'v010', 'v110', 'v100'] }, { edges: ['rimBottom'], vertices: [] }]);
+    expect(faces[0]).toEqual({
+      kind: 'face',
+      id: 'top',
+      surface: 'plane',
+      origin: [0, 0, 25],
+      normal: [0, 0, 1],
+      part: 'JID',
+      loops: [
+        { edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] },
+        { edges: ['rimTop'], vertices: [] },
+      ],
+    });
+    expect(faces[1]!.loops).toEqual([
+      { edges: ['b4', 'b3', 'b2', 'b1'], vertices: ['v000', 'v010', 'v110', 'v100'] },
+      { edges: ['rimBottom'], vertices: [] },
+    ]);
     expect(faces[6]).toMatchObject({ surface: 'cylinder', hole: true, radius: 5, loops: [{ edges: ['rimTop'] }, { edges: ['rimBottom'] }] });
-    expect(edges.find((edge) => edge.id === 'rimTop')).toEqual({ kind: 'edge', id: 'rimTop', curve: 'circle', center: [20, 10, 25], axis: [0, 0, 1], radius: 5, part: 'JID', faces: ['top', 'hole'], vertices: [] });
+    expect(edges.find((edge) => edge.id === 'rimTop')).toEqual({
+      kind: 'edge',
+      id: 'rimTop',
+      curve: 'circle',
+      center: [20, 10, 25],
+      axis: [0, 0, 1],
+      radius: 5,
+      part: 'JID',
+      faces: ['top', 'hole'],
+      vertices: [],
+    });
     expect(edges.find((edge) => edge.id === 't1')).toMatchObject({ from: [0, 0, 25], to: [40, 0, 25], faces: ['top', 'front'], vertices: ['v001', 'v101'] });
     expect(edges).toHaveLength(14);
     expect(vertices).toHaveLength(8);
@@ -579,7 +892,10 @@ describe('onshapePage', () => {
     const { root, element, partList } = page();
     const { studio } = geometry(element, root);
     Object.assign(studio, { bodyComponent: block() });
-    partList.parts = [{ id: 'JID', name: 'Block' }, { id: 'JKD', name: 'Plate' }];
+    partList.parts = [
+      { id: 'JID', name: 'Block' },
+      { id: 'JKD', name: 'Plate' },
+    ];
     const read = (part: string) => onshapePage(root).call('partStudio.partGeometry', { part });
     expect(await read('Block')).toEqual(await read('JID'));
     await expect(read('Nope')).resolves.toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('Block, Plate') } });
@@ -587,7 +903,7 @@ describe('onshapePage', () => {
     await expect(read('Block')).resolves.toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('JID, JKF') } });
   });
 
-  it("keeps each body of a composite part to its own loops, where two bodies touch", async () => {
+  it('keeps each body of a composite part to its own loops, where two bodies touch', async () => {
     const { root, element } = page();
     const { idToMetaData } = block();
     // A second block against the first, 40 mm along x, as its own body of one composite part.
@@ -599,27 +915,72 @@ describe('onshapePage', () => {
         return [[`${id}B`, { ...entity, bodyId: 'JIE', ...(points ? { meshIncrement: { points } } : {}) }]];
       }),
     );
-    const bodyMetaData = { JIC: { isTessellationLoaded: true, isComposite: true, constituentBodyIds_: ['JID', 'JIE'] }, JID: { isTessellationLoaded: true }, JIE: { isTessellationLoaded: true } };
+    const bodyMetaData = {
+      JIC: { isTessellationLoaded: true, isComposite: true, constituentBodyIds_: ['JID', 'JIE'] },
+      JID: { isTessellationLoaded: true },
+      JIE: { isTessellationLoaded: true },
+    };
     Object.assign(geometry(element, root).studio, { bodyComponent: { idToMetaData: { ...idToMetaData, ...beside }, bodyMetaData } });
-    const answer = (await onshapePage(root).call('partStudio.partGeometry', { part: 'JIC' })) as { value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[] } };
-    expect(answer.value.faces.find((face) => face.id === 'top')!.loops).toEqual([{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }]);
+    const answer = (await onshapePage(root).call('partStudio.partGeometry', { part: 'JIC' })) as {
+      value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[] };
+    };
+    expect(answer.value.faces.find((face) => face.id === 'top')!.loops).toEqual([
+      { edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] },
+      { edges: ['rimTop'], vertices: [] },
+    ]);
     expect(answer.value.edges.find((edge) => edge.id === 't2')).toMatchObject({ faces: ['top', 'right'], vertices: ['v101', 'v111'] });
   });
 
   it('lists the part of an instance where the instance puts it, and refuses a part it cannot read', async () => {
     const { root } = assembly();
-    const drawn = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { getPartStudioDataFromOccurrence: (o: unknown) => { bodyComponent: unknown } } } }).getModelViewManagers().getManager().getPartStudioDataFromOccurrence({ path: ['A'] });
+    const drawn = (
+      root.btTs.graphics.viewer.getActiveViewer() as unknown as {
+        getModelViewManagers: () => { getManager: () => { getPartStudioDataFromOccurrence: (o: unknown) => { bodyComponent: unknown } } };
+      }
+    )
+      .getModelViewManagers()
+      .getManager()
+      .getPartStudioDataFromOccurrence({ path: ['A'] });
     drawn.bodyComponent = block();
     const answer = (await onshapePage(root).call('assembly.partGeometry', { path: ['S', 'B'] })) as { value: { faces: { id: string }[] } };
-    expect(answer.value.faces[0]).toEqual({ kind: 'face', id: 'top', surface: 'plane', origin: [100, 0, 25], normal: [0, 0, 1], part: 'JID', path: ['S', 'B'], loops: [{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }] });
+    expect(answer.value.faces[0]).toEqual({
+      kind: 'face',
+      id: 'top',
+      surface: 'plane',
+      origin: [100, 0, 25],
+      normal: [0, 0, 1],
+      part: 'JID',
+      path: ['S', 'B'],
+      loops: [
+        { edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] },
+        { edges: ['rimTop'], vertices: [] },
+      ],
+    });
     expect(answer.value.faces[6]).toMatchObject({ id: 'hole', origin: [90, 20, 25], axis: [0, 0, -1] });
     await expect(onshapePage(root).call('assembly.partGeometry', { instance: 'C' })).resolves.toMatchObject({ error: { code: 'failed' } });
     await expect(onshapePage(root).call('assembly.partGeometry', { instance: 'S' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
     // An instance mirrored across x: its outline still runs counterclockwise seen from the side the face faces.
-    const occurrences = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { assemblies: { e1: { occurrences: Record<string, unknown> } } } } }).getModelViewManagers().getManager().assemblies.e1.occurrences;
-    occurrences.R = { partIds: ['JID'], occurrenceData: { occurrence: { path: ['R'] }, transform: { m00: -1, m01: 0, m02: 0, m03: 0, m10: 0, m11: 1, m12: 0, m13: 0, m20: 0, m21: 0, m22: 1, m23: 0 } } };
+    const occurrences = (
+      root.btTs.graphics.viewer.getActiveViewer() as unknown as {
+        getModelViewManagers: () => { getManager: () => { assemblies: { e1: { occurrences: Record<string, unknown> } } } };
+      }
+    )
+      .getModelViewManagers()
+      .getManager().assemblies.e1.occurrences;
+    occurrences.R = {
+      partIds: ['JID'],
+      occurrenceData: {
+        occurrence: { path: ['R'] },
+        transform: { m00: -1, m01: 0, m02: 0, m03: 0, m10: 0, m11: 1, m12: 0, m13: 0, m20: 0, m21: 0, m22: 1, m23: 0 },
+      },
+    };
     const mirrored = (await onshapePage(root).call('assembly.partGeometry', { instance: 'R' })) as { value: { faces: { id: string }[] } };
-    expect(mirrored.value.faces[0]).toMatchObject({ id: 'top', origin: [0, 0, 25], normal: [0, 0, 1], loops: [{ edges: ['t4', 't3', 't2', 't1'], vertices: ['v001', 'v011', 'v111', 'v101'] }, { edges: ['rimTop'] }] });
+    expect(mirrored.value.faces[0]).toMatchObject({
+      id: 'top',
+      origin: [0, 0, 25],
+      normal: [0, 0, 1],
+      loops: [{ edges: ['t4', 't3', 't2', 't1'], vertices: ['v001', 'v011', 'v111', 'v101'] }, { edges: ['rimTop'] }],
+    });
     const { root: studioRoot, element } = page();
     Object.assign(geometry(element, studioRoot).studio, { bodyComponent: block() });
     await expect(onshapePage(studioRoot).call('partStudio.partGeometry', { part: 'JKD' })).resolves.toMatchObject({ error: { code: 'failed' } });
@@ -648,20 +1009,43 @@ describe('onshapePage', () => {
       message('bsedit.GBTMParameterLookupTablePath', { parameterId: 'size', value: { holeType: 'Tapped', size: '#8' } }),
       message('bsedit.GBTMParameterArray', {
         parameterId: 'points',
-        items: [message('bsedit.GBTMArrayParameterItem', { parameters: [message('bsedit.GBTMParameterQueryList', { parameterId: 'edge', queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: ['JHl'] })] }), message('bsedit.GBTMParameterQuantity', { parameterId: 'radius', expression: '2 mm' })] })],
+        items: [
+          message('bsedit.GBTMArrayParameterItem', {
+            parameters: [
+              message('bsedit.GBTMParameterQueryList', {
+                parameterId: 'edge',
+                queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: ['JHl'] })],
+              }),
+              message('bsedit.GBTMParameterQuantity', { parameterId: 'radius', expression: '2 mm' }),
+            ],
+          }),
+        ],
       }),
       message('bsedit.GBTMParameterReference', { parameterId: 'imported' }),
       // Onshape keeps an array item's selection but its copy here has no ids: reading it back as an
       // empty selection would clear it, so the whole array is left out.
       message('bsedit.GBTMParameterArray', {
         parameterId: 'edges',
-        items: [message('bsedit.GBTMArrayParameterItem', { parameters: [message('bsedit.GBTMParameterQueryList', { parameterId: 'edge', queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: [] })] })] })],
+        items: [
+          message('bsedit.GBTMArrayParameterItem', {
+            parameters: [
+              message('bsedit.GBTMParameterQueryList', { parameterId: 'edge', queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: [] })] }),
+            ],
+          }),
+        ],
       }),
       message('bsedit.GBTMParameterQueryList', { parameterId: 'unresolved', queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: [] })] }),
-      message('bsedit.GBTMParameterQueryList', { parameterId: 'noSketch', queries: [message('bsedit.GBTMIndividualSketchRegionQuery', { deterministicIds: [] })] }),
+      message('bsedit.GBTMParameterQueryList', {
+        parameterId: 'noSketch',
+        queries: [message('bsedit.GBTMIndividualSketchRegionQuery', { deterministicIds: [] })],
+      }),
     ];
     element.nodes[2] = backbone({ ...element.nodes[2]!.attributes, namespace: '', featureMsg: { parameters } });
-    element.nodes[3] = backbone({ ...element.nodes[3]!.attributes, namespace: 'd9::v8::e123::m456', featureMsg: { parameters: [message('bsedit.GBTMParameterQuantity', { parameterId: 'teeth', expression: '12' })] } });
+    element.nodes[3] = backbone({
+      ...element.nodes[3]!.attributes,
+      namespace: 'd9::v8::e123::m456',
+      featureMsg: { parameters: [message('bsedit.GBTMParameterQuantity', { parameterId: 'teeth', expression: '12' })] },
+    });
     const toolkit = onshapePage(root);
     expect(toolkit.call('partStudio.feature', { id: 'F2' })).toEqual({
       value: {
@@ -696,11 +1080,34 @@ describe('onshapePage', () => {
     const circle = (geometry: Record<string, unknown>) => message('bsedit.GBTCurveGeometryCircle', geometry);
     // What the sketch keeps is where it was drawn, before Onshape solved it: these are not where it is.
     const entities = [
-      message('bsedit.GBTMSketchCurveSegment', { entityId: 'a', isConstruction: false, startPointId: 'a.start', endPointId: 'a.end', geometry: line({ pntX: 0, pntY: 0, dirX: 1, dirY: 0 }) }),
-      message('bsedit.GBTMSketchCurve', { entityId: 'k', isConstruction: true, centerId: 'k.center', geometry: circle({ radius: 0.001, xCenter: 0, yCenter: 0, clockwise: false }) }),
-      message('bsedit.GBTMSketchCurveSegment', { entityId: 'arc', isConstruction: false, startPointId: 'arc.start', endPointId: 'arc.end', centerId: 'arc.center', geometry: circle({ radius: 0.001, xCenter: 0, yCenter: 0, clockwise: true }) }),
+      message('bsedit.GBTMSketchCurveSegment', {
+        entityId: 'a',
+        isConstruction: false,
+        startPointId: 'a.start',
+        endPointId: 'a.end',
+        geometry: line({ pntX: 0, pntY: 0, dirX: 1, dirY: 0 }),
+      }),
+      message('bsedit.GBTMSketchCurve', {
+        entityId: 'k',
+        isConstruction: true,
+        centerId: 'k.center',
+        geometry: circle({ radius: 0.001, xCenter: 0, yCenter: 0, clockwise: false }),
+      }),
+      message('bsedit.GBTMSketchCurveSegment', {
+        entityId: 'arc',
+        isConstruction: false,
+        startPointId: 'arc.start',
+        endPointId: 'arc.end',
+        centerId: 'arc.center',
+        geometry: circle({ radius: 0.001, xCenter: 0, yCenter: 0, clockwise: true }),
+      }),
       message('bsedit.GBTMSketchPoint', { entityId: 'p', isConstruction: false, x: 0, y: 0 }),
-      message('bsedit.GBTMSketchCurve', { entityId: 'e', isConstruction: false, centerId: 'e.center', geometry: message('bsedit.GBTCurveGeometryEllipse', {}) }),
+      message('bsedit.GBTMSketchCurve', {
+        entityId: 'e',
+        isConstruction: false,
+        centerId: 'e.center',
+        geometry: message('bsedit.GBTCurveGeometryEllipse', {}),
+      }),
     ];
     const text = (parameterId: string, value: string) => message('bsedit.GBTMParameterString', { parameterId, value });
     const constraints = [
@@ -708,15 +1115,36 @@ describe('onshapePage', () => {
       message('bsedit.GBTMSketchConstraint', {
         entityId: 'c2',
         constraintType: 12,
-        parameters: [text('localFirst', 'a.start'), message('bsedit.GBTMParameterQueryList', { parameterId: 'externalSecond', queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: ['JDC'] })] }), message('bsedit.GBTMParameterEnum', { parameterId: 'direction', value: 'HORIZONTAL' }), message('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: '#gap' })],
+        parameters: [
+          text('localFirst', 'a.start'),
+          message('bsedit.GBTMParameterQueryList', {
+            parameterId: 'externalSecond',
+            queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: ['JDC'] })],
+          }),
+          message('bsedit.GBTMParameterEnum', { parameterId: 'direction', value: 'HORIZONTAL' }),
+          message('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: '#gap' }),
+        ],
       }),
       // Onshape's own dimension tool also keeps where its label sits.
-      message('bsedit.GBTMSketchConstraint', { entityId: 'c3', constraintType: 22, parameters: [text('localFirst', 'e'), message('bsedit.GBTMParameterQuantity', { parameterId: 'labelDistance', expression: '0.01 m' }), message('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: '8 mm' })] }),
+      message('bsedit.GBTMSketchConstraint', {
+        entityId: 'c3',
+        constraintType: 22,
+        parameters: [
+          text('localFirst', 'e'),
+          message('bsedit.GBTMParameterQuantity', { parameterId: 'labelDistance', expression: '0.01 m' }),
+          message('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: '8 mm' }),
+        ],
+      }),
       message('bsedit.GBTMSketchConstraint', { entityId: 'c4', constraintType: 99, parameters: [text('localFirst', 'a')] }),
     ];
     // A sketch on the Front plane: its x is the model's x, its y the model's z, and it sits 5 mm along y.
     const planeMatrix = { m00: 1, m01: 0, m02: 0, m03: 0, m10: 0, m11: 0, m12: -1, m13: 0.005, m20: 0, m21: 1, m22: 0, m23: 0 };
-    element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, isSketch: true, featureMsg: message('bsedit.GBTMSketch', { entities, constraints }), computedDataMsg: { planeMatrix } });
+    element.nodes[1] = backbone({
+      ...element.nodes[1]!.attributes,
+      isSketch: true,
+      featureMsg: message('bsedit.GBTMSketch', { entities, constraints }),
+      computedDataMsg: { planeMatrix },
+    });
     // Where the 3D view draws each entity, in the model's meters, as Float32Array points.
     const at = (x: number, y: number) => [x / 1000, 0.005, y / 1000];
     const drawn: Record<string, number[][]> = {
@@ -735,7 +1163,9 @@ describe('onshapePage', () => {
     const ids = Object.fromEntries(Object.keys(drawn).map((name, i) => [name, `J${i}`]));
     const sketchComponent = {
       retrieveSketchEntityDeterministicId: (feature: string, name: string) => (feature === 'F1' ? (ids[name] ?? null) : null),
-      idToMetaData: Object.fromEntries(Object.entries(drawn).map(([name, points]) => [ids[name], { meshIncrement: { points: new Float32Array(points.flat()) } }])),
+      idToMetaData: Object.fromEntries(
+        Object.entries(drawn).map(([name, points]) => [ids[name], { meshIncrement: { points: new Float32Array(points.flat()) } }]),
+      ),
     };
     const viewer = root.btTs.graphics.viewer.getActiveViewer() as Record<string, unknown>;
     // The view shows the model as it is: the tab's version, with no bodies left to load.
@@ -767,17 +1197,23 @@ describe('onshapePage', () => {
     Object.assign(element.attributes, { microversionId: { theId: 'm2' } });
     Object.assign(studio, { sketchComponent: { retrieveSketchEntityDeterministicId: () => null, idToMetaData: {} } });
     setTimeout(() => Object.assign(studio, { microversionIdAndConfiguration: { microversion: { theId: 'm2' } }, sketchComponent }), 30);
-    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { entities: expect.arrayContaining([{ line: 'a', from: [10, 0], to: [20, 5], construction: false }]) } });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({
+      value: { entities: expect.arrayContaining([{ line: 'a', from: [10, 0], to: [20, 5], construction: false }]) },
+    });
     // With a feature open for editing the view draws its preview, for good: it is read as drawn.
     Object.assign(element.attributes, { microversionId: { theId: 'preview' }, idEditingFeature: 'F9' });
     expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { id: 'F1' } });
     Object.assign(element.attributes, { microversionId: { theId: 'm2' }, idEditingFeature: '' });
-    expect(await toolkit.call('partStudio.sketch', { id: 'F2' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('not a sketch') } });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F2' })).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('not a sketch') },
+    });
     // A sketch the 3D view does not draw, such as one below the rollback bar, has no place to read.
     // A tilted plane's axes keep Onshape's precision, so origin + a * x + b * y lands on the point.
     const tilted = { ...planeMatrix, m00: Math.SQRT1_2, m10: Math.SQRT1_2, m01: -Math.SQRT1_2, m11: 0, m21: Math.SQRT1_2 };
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix: tilted } });
-    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { plane: { x: [Math.SQRT1_2, Math.SQRT1_2, 0], y: [-Math.SQRT1_2, 0, Math.SQRT1_2] } } });
+    expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({
+      value: { plane: { x: [Math.SQRT1_2, Math.SQRT1_2, 0], y: [-Math.SQRT1_2, 0, Math.SQRT1_2] } },
+    });
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix } });
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix: {} } });
     expect(await toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'not-available' } });
@@ -811,7 +1247,11 @@ describe('onshapePage', () => {
   // The view as drawn at `version`, which the view's own event says it has caught up to.
   const drawnAt = (root: { btTs: { graphics: { viewer: { getActiveViewer: () => unknown } } } }, version: string) =>
     Object.assign(root.btTs.graphics.viewer.getActiveViewer() as object, {
-      getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: { id: 'e1', microversionIdAndConfiguration: { microversion: { theId: version } }, bodyComponent: { idToMetaData: {} } } }) }),
+      getModelViewManagers: () => ({
+        getManager: () => ({
+          displayedPartStudio: { id: 'e1', microversionIdAndConfiguration: { microversion: { theId: version } }, bodyComponent: { idToMetaData: {} } },
+        }),
+      }),
     });
 
   it('fits once the view shows the model as it is, however long that takes, looking again as the view draws', async () => {
@@ -836,7 +1276,9 @@ describe('onshapePage', () => {
     const toolkit = onshapePage(root);
     const answer = toolkit.call('view.turnTo', { view: 'top' });
     model.show(backbone({ elementId: 'e2', elementType: 0, microversionId: { theId: 'n1' } }));
-    await expect(answer).resolves.toEqual({ error: { code: 'wrong-place', message: 'The tab on screen changed before Onshape drew it, so view.turnTo did nothing.' } });
+    await expect(answer).resolves.toEqual({
+      error: { code: 'wrong-place', message: 'The tab on screen changed before Onshape drew it, so view.turnTo did nothing.' },
+    });
     expect(turned).toEqual([]);
     expect([...heard.values()].every((fns) => fns.size === 0)).toBe(true);
   });
@@ -978,7 +1420,11 @@ describe('onshapePage', () => {
     delete element.featuresInitialized;
     const toolkit = onshapePage(root);
     expect(toolkit.ready()).toBe(true);
-    expect(toolkit.selfTest().find((check) => check.piece === 'featureList')).toEqual({ piece: 'featureList', ok: false, message: 'Found, but not in the shape cadflow expects.' });
+    expect(toolkit.selfTest().find((check) => check.piece === 'featureList')).toEqual({
+      piece: 'featureList',
+      ok: false,
+      message: 'Found, but not in the shape cadflow expects.',
+    });
     expect(toolkit.call('partStudio.features', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
@@ -1009,15 +1455,51 @@ describe('onshapePage', () => {
     const toolkit = onshapePage(root);
     expect(toolkit.ready()).toBe(false);
     expect(toolkit.place()).toBe('none');
-    for (const name of ['document.info', 'partStudio.features', 'partStudio.configuration', 'partStudio.featureTypes', 'partStudio.parts', 'partStudio.folders', 'assembly.tree', 'view.turnTo', 'view.fit']) {
-      expect(toolkit.call(name, { view: 'front' })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Onshape itself is fine.') } });
+    for (const name of [
+      'document.info',
+      'partStudio.features',
+      'partStudio.configuration',
+      'partStudio.featureTypes',
+      'partStudio.parts',
+      'partStudio.folders',
+      'assembly.tree',
+      'view.turnTo',
+      'view.fit',
+    ]) {
+      expect(toolkit.call(name, { view: 'front' })).toMatchObject({
+        error: { code: 'not-available', message: expect.stringContaining('Onshape itself is fine.') },
+      });
     }
     expect(toolkit.watch('selection', () => {})).toBeNull();
     expect(toolkit.watch('model', () => {})).toBeNull();
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage(page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'viewEvents', 'tabChanges', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'cameraAnimation']);
+    expect(
+      onshapePage(page(1).root)
+        .selfTest()
+        .map((check) => check.piece),
+    ).toEqual([
+      'documentModel',
+      'activeElement',
+      'featureSpecs',
+      'configurations',
+      'featureDialogs',
+      'dialogShape',
+      'shownView',
+      'viewer',
+      'viewEvents',
+      'tabChanges',
+      'selection',
+      'pointer',
+      'modelVersion',
+      'assemblyTree',
+      'occurrences',
+      'assemblyGeometry',
+      'standardViews',
+      'zoomFit',
+      'cameraAnimation',
+    ]);
   });
 
   describe('watch', () => {
@@ -1111,7 +1593,9 @@ describe('onshapePage', () => {
           pageChanged.delete(this.fn);
         }
       };
-      (root.btTs.ui.controller.documentcontroller.Controller as Record<string, unknown>).getOpenDocumentController = () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) });
+      (root.btTs.ui.controller.documentcontroller.Controller as Record<string, unknown>).getOpenDocumentController = () => ({
+        getActiveFeatureController: () => (feature ? { featureModel: feature } : null),
+      });
       const open = (type: string, id: string, isNew: boolean, rows: string[]) => {
         const shown = {
           rows: [] as string[],
@@ -1122,7 +1606,12 @@ describe('onshapePage', () => {
           },
         };
         dialog = shown;
-        feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => isNew, parameters: rows.map((row) => ({ getParameterId: () => row })) };
+        feature = {
+          getFeatureType: () => type,
+          getFeatureId: () => id,
+          getIsNewFeature: () => isNew,
+          parameters: rows.map((row) => ({ getParameterId: () => row })),
+        };
         for (const fn of pageChanged) fn();
         shown.rows = rows;
         for (const fn of pageChanged) fn();
@@ -1194,50 +1683,184 @@ describe('onshapePage', () => {
       ['mateList', node('assembly.tree.GBTAssemblyTreeFolder', {})],
       // A row hidden with its eye: the second of its tree node's common flags.
       ['Origin', node('assembly.tree.GBTAssemblyTreeOrigin', { displayName: 'Origin', commonFlags: 2 })],
-      ['Ma', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <1>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
+      [
+        'Ma',
+        node('assembly.tree.GBTAssemblyTreeInstance', {
+          displayName: 'Part 1 <1>',
+          partOrFeatureId: 'JID',
+          referenceData: { documentId: '', elementId: 'p1' },
+        }),
+      ],
       // A suppressed instance, as Onshape's tree has it: in its common flags, not its status.
       // From a version of another document that has a newer version, as Onshape marks it.
-      ['Mb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Gear <1>', partOrFeatureId: 'JKD', referenceData: { documentId: 'd2', elementId: 'p2', versionId: 'v1' }, commonFlags: 1 })],
-      ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false }, indexInParent: 1, commonFlags: 2 })],
+      [
+        'Mb',
+        node('assembly.tree.GBTAssemblyTreeInstance', {
+          displayName: 'Gear <1>',
+          partOrFeatureId: 'JKD',
+          referenceData: { documentId: 'd2', elementId: 'p2', versionId: 'v1' },
+          commonFlags: 1,
+        }),
+      ],
+      [
+        'mateList.F1',
+        node('assembly.tree.GBTAssemblyTreeMate', {
+          displayName: 'Fastened 1',
+          mateType: 'FASTENED',
+          mateConnectors: ['C1', 'C2'],
+          status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false },
+          indexInParent: 1,
+          commonFlags: 2,
+        }),
+      ],
       ['mateList.F1.C1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: ['Ma'] })],
       ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'], indexInParent: 3, commonFlags: 1 })],
       // Standard content, which Onshape never marks out of date.
-      ['Me', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Bolt <1>', partOrFeatureId: 'JBD', referenceData: { documentId: 'd3', elementId: 'p3', versionId: 'v1' }, standardContent: true })],
+      [
+        'Me',
+        node('assembly.tree.GBTAssemblyTreeInstance', {
+          displayName: 'Bolt <1>',
+          partOrFeatureId: 'JBD',
+          referenceData: { documentId: 'd3', elementId: 'p3', versionId: 'v1' },
+          standardContent: true,
+        }),
+      ],
       // From a revision, which Onshape's instance list does not mark from versions either.
-      ['Mf', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Shaft <1>', partOrFeatureId: 'JCD', referenceData: { documentId: 'd4', elementId: 'p4', versionId: 'v1' }, revisionData: { isValidRevisionReference: () => true } })],
+      [
+        'Mf',
+        node('assembly.tree.GBTAssemblyTreeInstance', {
+          displayName: 'Shaft <1>',
+          partOrFeatureId: 'JCD',
+          referenceData: { documentId: 'd4', elementId: 'p4', versionId: 'v1' },
+          revisionData: { isValidRevisionReference: () => true },
+        }),
+      ],
       ['G1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Pair' })],
-      ['G1.Mc', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
+      [
+        'G1.Mc',
+        node('assembly.tree.GBTAssemblyTreeInstance', {
+          displayName: 'Part 1 <2>',
+          partOrFeatureId: 'JID',
+          referenceData: { documentId: '', elementId: 'p1' },
+        }),
+      ],
       ['Mb.Md', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Inside a subassembly' })],
-      ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'], indexInParent: 2, commonFlags: 1 })],
+      [
+        'mateList.R1',
+        node('assembly.tree.GBTAssemblyTreeMateRelation', {
+          displayName: 'Relation 1',
+          relationType: 'RACK_AND_PINION',
+          mates: ['F1', 'F2'],
+          indexInParent: 2,
+          commonFlags: 1,
+        }),
+      ],
       // A folder of the mate list, holding a tangent mate, which names its instances itself, and a
       // mate onto a part's own connector, named by the instance and the connector's feature. It is
       // first in the mate list though later in the tree, so its mates come before F1.
       ['mateList.K1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Joints', indexInParent: 0 })],
       // A kind of mate the api does not name, suppressed: Onshape marks it in the common flags only.
-      ['mateList.W1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Welded 1', mateType: 'WELDED', mateConnectors: ['C1', 'C2'], indexInParent: 4, status: { statusType: 0, suppressed: false }, commonFlags: 1 })],
-      ['mateList.K1.T1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Tangent 1', mateType: 'geometryMate', occurrences: ['Ma', 'Mb'], mateConnectors: [], indexInParent: 1 })],
-      ['mateList.K1.F2', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 2', mateType: 'PIN_SLOT', mateConnectors: ['Mb.Fpc', 'H1'], indexInParent: 0 })],
+      [
+        'mateList.W1',
+        node('assembly.tree.GBTAssemblyTreeMate', {
+          displayName: 'Welded 1',
+          mateType: 'WELDED',
+          mateConnectors: ['C1', 'C2'],
+          indexInParent: 4,
+          status: { statusType: 0, suppressed: false },
+          commonFlags: 1,
+        }),
+      ],
+      [
+        'mateList.K1.T1',
+        node('assembly.tree.GBTAssemblyTreeMate', {
+          displayName: 'Tangent 1',
+          mateType: 'geometryMate',
+          occurrences: ['Ma', 'Mb'],
+          mateConnectors: [],
+          indexInParent: 1,
+        }),
+      ],
+      [
+        'mateList.K1.F2',
+        node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 2', mateType: 'PIN_SLOT', mateConnectors: ['Mb.Fpc', 'H1'], indexInParent: 0 }),
+      ],
       ['mateList.K1.F2.H1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: [] })],
-      ['P1', node('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: 'Linear pattern 1', status: { statusType: 0, suppressed: false }, commonFlags: 1 })],
+      [
+        'P1',
+        node('assembly.tree.GBTAssemblyTreeParametricInstance', {
+          displayName: 'Linear pattern 1',
+          status: { statusType: 0, suppressed: false },
+          commonFlags: 1,
+        }),
+      ],
       ['P1.I1', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <3>' })],
       // An instance of an Assembly, whose own instances, lists and folders sit under its path.
-      ['S', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Drive <1>', type: 1, partOrFeatureId: '', referenceData: { documentId: '', elementId: 'a2' } })],
-      ['S.Sa', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <1>', type: 0, partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
+      [
+        'S',
+        node('assembly.tree.GBTAssemblyTreeInstance', {
+          displayName: 'Drive <1>',
+          type: 1,
+          partOrFeatureId: '',
+          referenceData: { documentId: '', elementId: 'a2' },
+        }),
+      ],
+      [
+        'S.Sa',
+        node('assembly.tree.GBTAssemblyTreeInstance', {
+          displayName: 'Part 1 <1>',
+          type: 0,
+          partOrFeatureId: 'JID',
+          referenceData: { documentId: '', elementId: 'p1' },
+        }),
+      ],
       ['S.G2', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Inner' })],
-      ['S.G2.Sb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', type: 0, partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' }, commonFlags: 1 })],
+      [
+        'S.G2.Sb',
+        node('assembly.tree.GBTAssemblyTreeInstance', {
+          displayName: 'Part 1 <2>',
+          type: 0,
+          partOrFeatureId: 'JID',
+          referenceData: { documentId: '', elementId: 'p1' },
+          commonFlags: 1,
+        }),
+      ],
       ['S.itemList', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Items' })],
       ['S.mateList', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Mate features' })],
     ]);
     Object.assign(element, { definition: { assemblyTree: { pathToNodes: tree } } });
-    Object.assign(model, { externalOutOfDateReferenceData: { versionIdAndElementIdToVersionInfo: { v1p2: { isOutOfDate: true, latestVersionId: 'v2' }, v1p3: { isOutOfDate: true, latestVersionId: 'v2' }, v1p4: { isOutOfDate: true, latestVersionId: 'v2' } } } });
+    Object.assign(model, {
+      externalOutOfDateReferenceData: {
+        versionIdAndElementIdToVersionInfo: {
+          v1p2: { isOutOfDate: true, latestVersionId: 'v2' },
+          v1p3: { isOutOfDate: true, latestVersionId: 'v2' },
+          v1p4: { isOutOfDate: true, latestVersionId: 'v2' },
+        },
+      },
+    });
     // Row by row, in meters, as Onshape keeps it: the axes are the first three columns.
-    const transform = (x: number, rows = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) => {
+    const transform = (
+      x: number,
+      rows = [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ],
+    ) => {
       const [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]] = rows as [number[], number[], number[]];
       return { m00, m01, m02, m03: x, m10, m11, m12, m13: 0.02, m20, m21, m22, m23: -0.0125 };
     };
     // A quarter turn about z, and a turn that takes z to x and x to y.
-    const quarter = [[0, -1, 0], [1, 0, 0], [0, 0, 1]];
-    const corner = [[0, 0, 1], [1, 0, 0], [0, 1, 0]];
+    const quarter = [
+      [0, -1, 0],
+      [1, 0, 0],
+      [0, 0, 1],
+    ];
+    const corner = [
+      [0, 0, 1],
+      [1, 0, 0],
+      [0, 1, 0],
+    ];
     const occurrences = {
       Ma: { occurrenceData: { transform: transform(0), isFixed: true, isHidden: false } },
       Mb: { occurrenceData: { transform: transform(0.06, quarter), isFixed: false, isHidden: true } },
@@ -1247,18 +1870,85 @@ describe('onshapePage', () => {
       'S.Sa': { occurrenceData: { transform: transform(0.1, quarter), isFixed: false, isHidden: false } },
       'S.Sb': { occurrenceData: { transform: transform(0.2, corner), isFixed: false, isHidden: true } },
     };
-    Object.assign(root.btTs.graphics.viewer.getActiveViewer(), { getModelViewManagers: () => ({ getManager: () => ({ assemblies: { e1: { occurrences } } }) }) });
+    Object.assign(root.btTs.graphics.viewer.getActiveViewer(), {
+      getModelViewManagers: () => ({ getManager: () => ({ assemblies: { e1: { occurrences } } }) }),
+    });
     // The tab bar names the tabs of this workspace; a version's or another document's are not on it.
-    Object.assign(model, { getElements: () => [backbone({ elementId: 'p1', elementType: 0, name: 'Part Studio 1', index: 0 }), backbone({ elementId: 'a2', elementType: 1, name: 'Drive', index: 1 })] });
+    Object.assign(model, {
+      getElements: () => [
+        backbone({ elementId: 'p1', elementType: 0, name: 'Part Studio 1', index: 0 }),
+        backbone({ elementId: 'a2', elementType: 1, name: 'Drive', index: 1 }),
+      ],
+    });
     expect(onshapePage(root).call('assembly.tree', {})).toEqual({
       value: {
         origin: { hidden: true },
         instances: [
-          { id: 'Ma', path: ['Ma'], name: 'Part 1 <1>', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' }, outOfDate: false, position: [0, 20, -12.5], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: true, hidden: false, suppressed: false, folder: null },
-          { id: 'Mb', path: ['Mb'], name: 'Gear <1>', source: { documentId: 'd2', versionId: 'v1', elementId: 'p2', tab: null, partId: 'JKD' }, outOfDate: true, position: [60, 20, -12.5], axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] }, fixed: false, hidden: true, suppressed: true, folder: null },
-          { id: 'Me', path: ['Me'], name: 'Bolt <1>', source: { documentId: 'd3', versionId: 'v1', elementId: 'p3', tab: null, partId: 'JBD' }, outOfDate: false, position: [0, 0, 0], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
-          { id: 'Mf', path: ['Mf'], name: 'Shaft <1>', source: { documentId: 'd4', versionId: 'v1', elementId: 'p4', tab: null, partId: 'JCD' }, outOfDate: false, position: [0, 0, 0], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
-          { id: 'Mc', path: ['Mc'], name: 'Part 1 <2>', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' }, outOfDate: false, position: [0, 20, -12.5], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: 'G1' },
+          {
+            id: 'Ma',
+            path: ['Ma'],
+            name: 'Part 1 <1>',
+            source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' },
+            outOfDate: false,
+            position: [0, 20, -12.5],
+            axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] },
+            fixed: true,
+            hidden: false,
+            suppressed: false,
+            folder: null,
+          },
+          {
+            id: 'Mb',
+            path: ['Mb'],
+            name: 'Gear <1>',
+            source: { documentId: 'd2', versionId: 'v1', elementId: 'p2', tab: null, partId: 'JKD' },
+            outOfDate: true,
+            position: [60, 20, -12.5],
+            axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] },
+            fixed: false,
+            hidden: true,
+            suppressed: true,
+            folder: null,
+          },
+          {
+            id: 'Me',
+            path: ['Me'],
+            name: 'Bolt <1>',
+            source: { documentId: 'd3', versionId: 'v1', elementId: 'p3', tab: null, partId: 'JBD' },
+            outOfDate: false,
+            position: [0, 0, 0],
+            axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] },
+            fixed: false,
+            hidden: false,
+            suppressed: false,
+            folder: null,
+          },
+          {
+            id: 'Mf',
+            path: ['Mf'],
+            name: 'Shaft <1>',
+            source: { documentId: 'd4', versionId: 'v1', elementId: 'p4', tab: null, partId: 'JCD' },
+            outOfDate: false,
+            position: [0, 0, 0],
+            axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] },
+            fixed: false,
+            hidden: false,
+            suppressed: false,
+            folder: null,
+          },
+          {
+            id: 'Mc',
+            path: ['Mc'],
+            name: 'Part 1 <2>',
+            source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' },
+            outOfDate: false,
+            position: [0, 20, -12.5],
+            axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] },
+            fixed: false,
+            hidden: false,
+            suppressed: false,
+            folder: 'G1',
+          },
           {
             id: 'S',
             path: ['S'],
@@ -1272,8 +1962,32 @@ describe('onshapePage', () => {
             suppressed: false,
             folder: null,
             instances: [
-              { id: 'Sa', path: ['S', 'Sa'], name: 'Part 1 <1>', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' }, outOfDate: false, position: [100, 20, -12.5], axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
-              { id: 'Sb', path: ['S', 'Sb'], name: 'Part 1 <2>', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' }, outOfDate: false, position: [200, 20, -12.5], axes: { x: [0, 1, 0], y: [0, 0, 1], z: [1, 0, 0] }, fixed: false, hidden: true, suppressed: true, folder: 'G2' },
+              {
+                id: 'Sa',
+                path: ['S', 'Sa'],
+                name: 'Part 1 <1>',
+                source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' },
+                outOfDate: false,
+                position: [100, 20, -12.5],
+                axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] },
+                fixed: false,
+                hidden: false,
+                suppressed: false,
+                folder: null,
+              },
+              {
+                id: 'Sb',
+                path: ['S', 'Sb'],
+                name: 'Part 1 <2>',
+                source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JID' },
+                outOfDate: false,
+                position: [200, 20, -12.5],
+                axes: { x: [0, 1, 0], y: [0, 0, 1], z: [1, 0, 0] },
+                fixed: false,
+                hidden: true,
+                suppressed: true,
+                folder: 'G2',
+              },
             ],
           },
         ],
@@ -1281,7 +1995,16 @@ describe('onshapePage', () => {
         mates: [
           { id: 'F2', name: 'Fastened 2', type: 'pinSlot', state: 'ok', instances: ['Mb', null], folder: 'K1', hidden: false },
           { id: 'T1', name: 'Tangent 1', type: 'tangent', state: 'ok', instances: ['Ma', 'Mb'], folder: 'K1', hidden: false },
-          { id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'], folder: null, hidden: true },
+          {
+            id: 'F1',
+            name: 'Fastened 1',
+            type: 'fastened',
+            state: 'error',
+            message: 'Mate cannot resolve mate connectors.',
+            instances: ['Ma', 'Mb'],
+            folder: null,
+            hidden: true,
+          },
           { id: 'W1', name: 'Welded 1', type: 'other', state: 'suppressed', instances: [null, 'Mb'], folder: null, hidden: false },
         ],
         connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'suppressed', folder: null, hidden: false }],
@@ -1290,6 +2013,8 @@ describe('onshapePage', () => {
         patterns: [{ id: 'P1', name: 'Linear pattern 1', state: 'suppressed' }],
       },
     });
-    expect(onshapePage(page(0).root).call('assembly.tree', {})).toEqual({ error: { code: 'wrong-place', message: 'assembly.tree works only in an Assembly, and the tab on screen is a Part Studio.' } });
+    expect(onshapePage(page(0).root).call('assembly.tree', {})).toEqual({
+      error: { code: 'wrong-place', message: 'assembly.tree works only in an Assembly, and the tab on screen is a Part Studio.' },
+    });
   });
 });

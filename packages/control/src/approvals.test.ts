@@ -17,7 +17,8 @@ async function setUp(...levels: ('read' | 'act' | 'full')[]) {
   }
   let changes = 0;
   const approvals = new Approvals({ programs, documentName: async () => 'Robot Arm', onChange: () => changes++ });
-  const ask = (programIds = ids, document: string | null = doc, ended?: AbortSignal) => approvals.ask({ page: 1, document, programs: programIds, what: ['Undo'] }, ended);
+  const ask = (programIds = ids, document: string | null = doc, ended?: AbortSignal) =>
+    approvals.ask({ page: 1, document, programs: programIds, what: ['Undo'] }, ended);
   return { programs, approvals, ids, ask, changes: () => changes };
 }
 
@@ -25,7 +26,13 @@ describe('Approvals', () => {
   it('holds a change for the person, shows it, and makes it once they allow it', async () => {
     const { approvals, ask, changes } = await setUp('act');
     const answer = ask();
-    expect(approvals.waiting).toEqual({ id: expect.any(Number), programs: ['Program 1'], document: { id: doc, name: 'this document' }, what: ['Undo'], more: 0 });
+    expect(approvals.waiting).toEqual({
+      id: expect.any(Number),
+      programs: ['Program 1'],
+      document: { id: doc, name: 'this document' },
+      what: ['Undo'],
+      more: 0,
+    });
     // The tab names the document a moment later.
     await vi.waitFor(() => expect(approvals.waiting?.document?.name).toBe('Robot Arm'));
     expect(changes()).toBe(2);
@@ -62,7 +69,7 @@ describe('Approvals', () => {
     expect(programs.changesFor(id, doc)).toBe('read');
   });
 
-  it("keeps a choice the person makes while a document is named, over their earlier Always allow", async () => {
+  it('keeps a choice the person makes while a document is named, over their earlier Always allow', async () => {
     const programs = new Programs(mkdtempSync(join(tmpdir(), 'cadflow-approvals-')));
     const asked = programs.ask({ name: 'Program 1', access: 'act' });
     const id = programs.approve().id;
@@ -79,7 +86,7 @@ describe('Approvals', () => {
     expect(approvals.waiting).not.toBeNull();
   });
 
-  it("keeps a choice the person makes while a document is named, over the choice for this document they made before it", async () => {
+  it('keeps a choice the person makes while a document is named, over the choice for this document they made before it', async () => {
     const programs = new Programs(mkdtempSync(join(tmpdir(), 'cadflow-approvals-')));
     const asked = programs.ask({ name: 'Program 1', access: 'act' });
     const id = programs.approve().id;
@@ -151,7 +158,10 @@ describe('Approvals', () => {
     const approvals = new Approvals({ programs, documentName: async (page, document) => (named.push([page, document]), 'Robot Arm'), onChange: () => {} });
     await approvals.setHere(doc, 3, 'ask');
     void approvals.ask({ page: 4, document: doc, programs: [id], what: ['Undo'] });
-    expect(named).toEqual([[3, doc], [4, doc]]);
+    expect(named).toEqual([
+      [3, doc],
+      [4, doc],
+    ]);
   });
 
   it('lets go of a closing tab once its change is answered', async () => {

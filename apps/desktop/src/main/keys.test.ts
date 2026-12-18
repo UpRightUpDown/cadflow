@@ -16,12 +16,25 @@ function page() {
   return { contents: contents as unknown as WebContents & EventEmitter, press };
 }
 
-function keys(shell?: WebContents, available: (id: string) => boolean = () => true, layout: () => Promise<unknown> = () => Promise.resolve({}), layoutChanged: () => void = () => {}) {
+function keys(
+  shell?: WebContents,
+  available: (id: string) => boolean = () => true,
+  layout: () => Promise<unknown> = () => Promise.resolve({}),
+  layoutChanged: () => void = () => {},
+) {
   const dispatcher = new KeyDispatcher();
   dispatcher.set(
     resolveBindings(
-      [{ command: 'tabs.new', keys: 'Mod+T' }, { command: 'tabs.close', keys: 'Mod+W' }, { command: 'tabs.reopen', keys: 'Alt+Z' }, { command: 'palette.close', keys: 'Escape' }],
-      [{ keys: 'N', command: 'tabs.new' }, { keys: 'Ctrl+J', command: 'acme.find', args: { under: '0.5 mm' } }],
+      [
+        { command: 'tabs.new', keys: 'Mod+T' },
+        { command: 'tabs.close', keys: 'Mod+W' },
+        { command: 'tabs.reopen', keys: 'Alt+Z' },
+        { command: 'palette.close', keys: 'Escape' },
+      ],
+      [
+        { keys: 'N', command: 'tabs.new' },
+        { keys: 'Ctrl+J', command: 'acme.find', args: { under: '0.5 mm' } },
+      ],
       'win32',
       () => true,
       new Map(),
@@ -30,7 +43,14 @@ function keys(shell?: WebContents, available: (id: string) => boolean = () => tr
   );
   const ran: string[] = [];
   const given: unknown[] = [];
-  const input = new KeyInput({ dispatcher: () => dispatcher, run: (id, args) => (ran.push(id), given.push(args)), available, isShell: (c) => c === shell, layout, layoutChanged });
+  const input = new KeyInput({
+    dispatcher: () => dispatcher,
+    run: (id, args) => (ran.push(id), given.push(args)),
+    available,
+    isShell: (c) => c === shell,
+    layout,
+    layoutChanged,
+  });
   return { input, ran, given };
 }
 
@@ -74,16 +94,36 @@ describe('KeyInput', () => {
   function held(own: { command: string; keys: string }[], fromPackage: { command: string; keys: string; package: string }[] = []) {
     const dispatcher = new KeyDispatcher();
     const suggested = [{ command: 'tabs.close', keys: 'Mod+W' }, { command: 'app.quit', keys: 'Mod+Q' }, ...fromPackage];
-    dispatcher.set(resolveBindings(suggested, own.map((b, line) => ({ ...b, line })), 'win32', () => true).bindings);
+    dispatcher.set(
+      resolveBindings(
+        suggested,
+        own.map((b, line) => ({ ...b, line })),
+        'win32',
+        () => true,
+      ).bindings,
+    );
     const ran: string[] = [];
-    const input = new KeyInput({ dispatcher: () => dispatcher, run: (id) => ran.push(id), available: () => true, isShell: () => false, layout: () => Promise.resolve({}), layoutChanged: () => {} });
+    const input = new KeyInput({
+      dispatcher: () => dispatcher,
+      run: (id) => ran.push(id),
+      available: () => true,
+      isShell: () => false,
+      layout: () => Promise.resolve({}),
+      layoutChanged: () => {},
+    });
     const tab = page();
     input.attach(tab.contents);
     return { input, ran, tab };
   }
 
   it("follows the person's own keys while a package holds the keyboard, and a package's suggestion cannot take the way back's", () => {
-    const { input, ran, tab } = held([{ command: 'page.reload', keys: 'Ctrl+W' }, { command: 'page.reload', keys: 'G H' }], [{ command: 'acme.grab', keys: 'Mod+Q', package: 'acme' }]);
+    const { input, ran, tab } = held(
+      [
+        { command: 'page.reload', keys: 'Ctrl+W' },
+        { command: 'page.reload', keys: 'G H' },
+      ],
+      [{ command: 'acme.grab', keys: 'Mod+Q', package: 'acme' }],
+    );
     expect(tab.press('g', 'KeyG')).toBe(true);
     input.holding(tab.contents.id, true);
     // The person gave Ctrl+W to reloading, so it reaches the page, as does G, whose H would reload.

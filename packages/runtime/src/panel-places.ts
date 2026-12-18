@@ -53,8 +53,10 @@ function read(path: string): PlacedPanel[] {
   }
   const panels = z.object({ panels: z.array(z.unknown()) }).safeParse(data);
   if (!panels.success) return [];
-  return panels.data.panels.flatMap((entry) => {
-    const panel = placedPanel.safeParse(entry);
-    return panel.success ? [panel.data] : [];
-  }).slice(-most);
+  return panels.data.panels
+    .flatMap((entry) => {
+      const panel = placedPanel.safeParse(entry);
+      return panel.success ? [panel.data] : [];
+    })
+    .slice(-most);
 }

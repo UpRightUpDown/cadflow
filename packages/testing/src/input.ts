@@ -23,8 +23,12 @@ function locate(page: Page, target: Target): Promise<Point> {
   if (typeof target !== 'string') return Promise.resolve(target);
   return poll(`${target} on the page`, async () => {
     await page.send('DOM.getDocument', { depth: -1, pierce: true });
-    const { searchId, resultCount } = (await page.send('DOM.performSearch', { query: target, includeUserAgentShadowDOM: false })) as { searchId: string; resultCount: number };
-    const { nodeIds } = resultCount === 0 ? { nodeIds: [] } : ((await page.send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: 1 })) as { nodeIds: number[] });
+    const { searchId, resultCount } = (await page.send('DOM.performSearch', { query: target, includeUserAgentShadowDOM: false })) as {
+      searchId: string;
+      resultCount: number;
+    };
+    const { nodeIds } =
+      resultCount === 0 ? { nodeIds: [] } : ((await page.send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: 1 })) as { nodeIds: number[] });
     await page.send('DOM.discardSearchResults', { searchId });
     if (nodeIds.length === 0) return null;
     const { model } = (await page.send('DOM.getBoxModel', { nodeId: nodeIds[0] })) as { model: { content: number[] } };
@@ -78,7 +82,12 @@ export async function key(page: Page, name: string, options: { shift?: boolean }
   if (!special && [...name].length !== 1) throw new Error(`No key named ${name}.`);
   const text = special ? special.text : name;
   const code = special ? name : name === ' ' ? 'Space' : /\d/.test(name) ? `Digit${name}` : /[a-z]/i.test(name) ? `Key${name.toUpperCase()}` : '';
-  const pressed = { key: name, code, windowsVirtualKeyCode: special?.code ?? (/^[a-z\d ]$/i.test(name) ? name.toUpperCase().charCodeAt(0) : 0), modifiers: options.shift || /^[A-Z]$/.test(name) ? 8 : 0 };
+  const pressed = {
+    key: name,
+    code,
+    windowsVirtualKeyCode: special?.code ?? (/^[a-z\d ]$/i.test(name) ? name.toUpperCase().charCodeAt(0) : 0),
+    modifiers: options.shift || /^[A-Z]$/.test(name) ? 8 : 0,
+  };
   await page.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...pressed, ...(text ? { text } : {}) });
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...pressed });
 }

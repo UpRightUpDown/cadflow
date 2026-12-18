@@ -27,8 +27,18 @@ const views = manifest.parse({
     { id: 'acme.views.read', description: 'Reads some.', args: { type: 'object', properties: { limit: { type: 'integer' } }, required: ['limit'] } },
   ],
   events: [
-    { id: 'acme.views.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string', enum: ['top', 'front'] } }, required: ['view'] } },
-    { id: 'acme.views.turning', kind: 'before', description: 'Acme is about to turn the view.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
+    {
+      id: 'acme.views.turned',
+      kind: 'after',
+      description: 'Acme turned the view.',
+      data: { type: 'object', properties: { view: { type: 'string', enum: ['top', 'front'] } }, required: ['view'] },
+    },
+    {
+      id: 'acme.views.turning',
+      kind: 'before',
+      description: 'Acme is about to turn the view.',
+      data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] },
+    },
   ],
   needs: [{ id: 'globex.parts', optional: true }],
 });
@@ -45,11 +55,20 @@ function typeCheck(codes: string[]): string[] {
       writeFileSync(join(dir, `page-${i}.ts`), `export {};\nasync function run() {\n${code}\n}\nvoid run;\n`);
       return `page-${i}.ts`;
     });
-    const config = { compilerOptions: { target: 'es2024', lib: ['es2024'], module: 'esnext', strict: true, noEmit: true, types: [] }, files: ['cadflow.d.ts', 'acme.views.d.ts', ...pages] };
+    const config = {
+      compilerOptions: { target: 'es2024', lib: ['es2024'], module: 'esnext', strict: true, noEmit: true, types: [] },
+      files: ['cadflow.d.ts', 'acme.views.d.ts', ...pages],
+    };
     writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(config));
-    const result = spawnSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--pretty', 'false'], { cwd: dir, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--pretty', 'false'], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
     // A diagnostic starts at the line's start with its file; the lines under it are indented.
-    const diagnostics = `${result.stdout}${result.stderr}`.trim().split(/\r?\n(?=\S)/).filter(Boolean);
+    const diagnostics = `${result.stdout}${result.stderr}`
+      .trim()
+      .split(/\r?\n(?=\S)/)
+      .filter(Boolean);
     const elsewhere = diagnostics.filter((d) => !pages.some((page) => d.startsWith(`${page}(`)));
     if (elsewhere.length > 0) throw new Error(`tsc failed outside the page code:\n${elsewhere.join('\n')}`);
     return pages.map((page) => diagnostics.filter((d) => d.startsWith(`${page}(`)).join('\n'));
@@ -74,7 +93,8 @@ describe('package docs', () => {
       cadflow.events.on('acme.views.turning', async (event, next) => next({ view: event.view.toUpperCase() }));
       await cadflow.events.emit('acme.views.turning', { view: 'top' }, (event) => event.view);
       void n; void anything;`;
-    const either = (other: string, args: string) => `const id = Math.random() > 0.5 ? 'acme.views.read' : '${other}';\nawait cadflow.functions.call(id${args});`;
+    const either = (other: string, args: string) =>
+      `const id = Math.random() > 0.5 ? 'acme.views.read' : '${other}';\nawait cadflow.functions.call(id${args});`;
     const [goodErrors, wrongArg, wrongField, wrongEvent, noArgs, eitherBare, eitherArgs, untypedBare, untypedArgs, anyId] = typeCheck([
       good,
       "await cadflow.functions.call('acme.views.count', { failing: 'yes' });",
@@ -109,7 +129,8 @@ describe('package docs', () => {
     expect(text).toContain('  /** Only the failing ones */\n  failing?: boolean;');
     expect(text).toContain('- `no-part-studio`: The tab on screen is not a Part Studio.');
     // Every error cadflow gives a call, the ones only a page or host gives too.
-    for (const code of ['package-off', 'not-needed', 'function-not-found', 'invalid-args', 'no-handler', 'not-available', 'off', 'failed']) expect(text).toContain(`- \`${code}\`:`);
+    for (const code of ['package-off', 'not-needed', 'function-not-found', 'invalid-args', 'no-handler', 'not-available', 'off', 'failed'])
+      expect(text).toContain(`- \`${code}\`:`);
     expect(text).toContain('### acme.views.turning\n\nBefore: Acme is about to turn the view. Its handlers run as a chain');
   });
 
@@ -144,7 +165,14 @@ describe("a package's reference", () => {
       developer: 'Shop',
       page: 'page.js',
       commands: [
-        { id: 'shop.short', title: 'Find short edges', places: ['partStudio'], args: { type: 'object', properties: { under: { type: 'number' } }, required: ['under'] }, defaults: { under: 2 }, result: { type: 'array', items: { type: 'number' } } },
+        {
+          id: 'shop.short',
+          title: 'Find short edges',
+          places: ['partStudio'],
+          args: { type: 'object', properties: { under: { type: 'number' } }, required: ['under'] },
+          defaults: { under: 2 },
+          result: { type: 'array', items: { type: 'number' } },
+        },
         { id: 'shop.plain', title: 'Plain' },
       ],
     });

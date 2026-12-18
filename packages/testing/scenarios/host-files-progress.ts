@@ -28,7 +28,10 @@ const cancelAvailable = async () => (await client.call(commandsList, {})).comman
 try {
   await client.call(tabsOpen, { url: 'https://example.com/' });
 
-  const reached = (await client.call(functionsCall, { id: 'acme.import.reach', args: { path: other } })).result as Record<string, { ok: boolean; code?: string; message?: string }>;
+  const reached = (await client.call(functionsCall, { id: 'acme.import.reach', args: { path: other } })).result as Record<
+    string,
+    { ok: boolean; code?: string; message?: string }
+  >;
   assert.equal(reached.byPath?.code, 'not-allowed', JSON.stringify(reached));
   saw(`refused another file by its path: ${reached.byPath?.message}`);
 

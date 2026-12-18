@@ -22,7 +22,6 @@ import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
 import { whileRunning } from '../src/running.ts';
 
-
 const app = await launchOnshape({
   packages: ['acme.blocks', 'acme.measure', 'globex.panel'],
   files: {
@@ -39,7 +38,10 @@ const panelIs = async (id: string) => {
 };
 // The center of one of cadflow's elements on the page, read in a package's world, which shares the page's DOM.
 const center = async (selector: string, id = 'acme.measure') =>
-  (await evaluate(id, `const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;`)) as { x: number; y: number } | null;
+  (await evaluate(
+    id,
+    `const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;`,
+  )) as { x: number; y: number } | null;
 const drawn = (id = 'acme.measure') => app.drawn(id);
 // A package's interface in a slot. The slots go in the order page-dom.ts appends them: the view is
 // the second child of cadflow's layer, and in it the prompt is the seventh, the message the eighth.
@@ -133,10 +135,17 @@ try {
   await client.call(packagesTurnOff, { id: 'acme.measure' });
   await assert.rejects(picking, /stopped before it finished/);
   // Its code stops in place, so Acme's section leaves the toolbar with the page still open.
-  await poll("Acme's toolbar section gone", async () => ((await center('[data-cadflow-tool="acme.measure"]', 'globex.panel')) === null ? true : undefined), 10_000);
+  await poll(
+    "Acme's toolbar section gone",
+    async () => ((await center('[data-cadflow-tool="acme.measure"]', 'globex.panel')) === null ? true : undefined),
+    10_000,
+  );
   await drawn('globex.panel');
   await app.windowShot('measure-off');
 } finally {
-  if (block) await client.call(commandsRun, { id: 'acme.blocks.remove', args: block }).catch((error: unknown) => console.log(`  could not take the block out: ${String(error)}`));
+  if (block)
+    await client
+      .call(commandsRun, { id: 'acme.blocks.remove', args: block })
+      .catch((error: unknown) => console.log(`  could not take the block out: ${String(error)}`));
   await app.quit();
 }

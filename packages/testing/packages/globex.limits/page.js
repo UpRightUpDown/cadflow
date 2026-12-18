@@ -21,13 +21,19 @@ cadflow.events.on('model.changing', (event, next) => {
   if (event.place === 'assembly') {
     const lift = Number(cadflow.settings.get('globex.limits.lift'));
     if (!lift) return next();
-    const changes = event.changes.map((change) => (change.insert && !change.insert.onto ? { insert: { ...change.insert, at: (change.insert.at ?? [0, 0, 0]).map((v, i) => (i === 2 ? v + lift : v)) } } : change));
+    const changes = event.changes.map((change) =>
+      change.insert && !change.insert.onto
+        ? { insert: { ...change.insert, at: (change.insert.at ?? [0, 0, 0]).map((v, i) => (i === 2 ? v + lift : v)) } }
+        : change,
+    );
     cadflow.log(`Lifted the parts ${event.package} inserts by ${lift} mm.`);
     return next({ ...event, changes });
   }
   const depth = cadflow.settings.get('globex.limits.depth');
   if (!depth) return next();
-  const changes = event.changes.map((change) => (change.add && change.add.type === 'extrude' ? { add: { ...change.add, parameters: { ...change.add.parameters, depth } } } : change));
+  const changes = event.changes.map((change) =>
+    change.add && change.add.type === 'extrude' ? { add: { ...change.add, parameters: { ...change.add.parameters, depth } } } : change,
+  );
   cadflow.log(`Set the depth of the extrudes ${event.package} adds to ${depth}.`);
   return next({ ...event, changes });
 });

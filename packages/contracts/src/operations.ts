@@ -41,12 +41,17 @@ export const tabsList = defineOperation({
 
 export const tabsOpen = defineOperation({
   name: 'tabs.open',
-  description: 'Open a page in a new tab and show it. Answers once the page has loaded and, for an Onshape document, Onshape has opened it and the page said where it is, or once the page failed to load. It sets no time limit of its own, so it waits as long as Onshape shows no tab of the document.',
+  description:
+    'Open a page in a new tab and show it. Answers once the page has loaded and, for an Onshape document, Onshape has opened it and the page said where it is, or once the page failed to load. It sets no time limit of its own, so it waits as long as Onshape shows no tab of the document.',
   access: 'act',
   args: z.object({ url: z.url({ protocol: /^https?$/ }).describe('An HTTP or HTTPS address') }),
   result: z.object({
     tab,
-    place: pagePlace.optional().describe('Where the page is: none for a page that is no Onshape document, and onshape for a document tab that is no Part Studio, Assembly, Variable Studio or Drawing. Missing when the load failed, or the tab closed or stopped working before the page said'),
+    place: pagePlace
+      .optional()
+      .describe(
+        'Where the page is: none for a page that is no Onshape document, and onshape for a document tab that is no Part Studio, Assembly, Variable Studio or Drawing. Missing when the load failed, or the tab closed or stopped working before the page said',
+      ),
   }),
   errors: { 'tab-not-found': 'The tab closed while its page was loading.' },
 });
@@ -80,7 +85,8 @@ export const tabsScreenshot = defineOperation({
 
 export const tabsMove = defineOperation({
   name: 'tabs.move',
-  description: 'Move a tab to a position in tabs.list, counted from 0 across all spaces and panes. Tabs in their own windows come last and cannot move until they return to the main window.',
+  description:
+    'Move a tab to a position in tabs.list, counted from 0 across all spaces and panes. Tabs in their own windows come last and cannot move until they return to the main window.',
   access: 'act',
   args: z.object({ id: tabId, index: z.number().int().min(0).describe('Past the end means last') }),
   result: z.object({ tabs: z.array(tab) }),
@@ -98,8 +104,7 @@ export const tabsReopen = defineOperation({
 
 export const tabsNavigate = defineOperation({
   name: 'tabs.navigate',
-  description:
-    'Go to what was typed in the address bar: an address, or words to search for. Without an id, use the active tab.',
+  description: 'Go to what was typed in the address bar: an address, or words to search for. Without an id, use the active tab.',
   access: 'act',
   args: z.object({ id: tabId.optional(), to: z.string().min(1).max(4000) }),
   result: z.object({ tab }),
@@ -120,7 +125,7 @@ export const problem = z.object({
   file: z.string().describe('The file in the user folder, such as settings.json or packages/acme.views/manifest.json'),
   line: z.number().int().positive().optional(),
   message: z.string(),
-  package: z.string().optional().describe('The package it is about; absent for a mistake in one of cadflow\'s own files, such as packages.json'),
+  package: z.string().optional().describe("The package it is about; absent for a mistake in one of cadflow's own files, such as packages.json"),
 });
 export type Problem = z.infer<typeof problem>;
 
@@ -138,8 +143,7 @@ export type LogLine = z.infer<typeof logLine>;
 
 export const logsRead = defineOperation({
   name: 'logs.read',
-  description:
-    "Read the log lines written since cadflow started. Earlier runs' logs stay in the user folder's logs folder.",
+  description: "Read the log lines written since cadflow started. Earlier runs' logs stay in the user folder's logs folder.",
   access: 'read',
   args: z.object({
     after: z.number().int().min(-1).optional().describe('Only lines after this seq. Without it, the latest lines'),

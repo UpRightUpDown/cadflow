@@ -26,7 +26,11 @@ assert.equal(made.code, 0, made.out);
 mkdirSync(join(folder, 'node_modules'));
 symlinkSync(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), join(folder, 'node_modules', 'typescript'), 'junction');
 const source = join(folder, 'src', 'index.ts');
-const refused = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
+const refused = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) => (error instanceof ControlError ? error.code : String(error)),
+  );
 
 const app = await launchApp();
 // What `cadflow dev --follow` has printed so far, and a wait for what it prints next.

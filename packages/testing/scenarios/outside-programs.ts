@@ -38,7 +38,10 @@ try {
     join(app.run, 'profile'),
     async () => {
       // Over MCP, functions.call runs one of Acme's functions and answers what Acme gave.
-      const called = (await mcp('tools/call', { name: 'functions.call', arguments: { id: 'acme.views.view', args: {} } })) as { structuredContent?: unknown; isError?: boolean };
+      const called = (await mcp('tools/call', { name: 'functions.call', arguments: { id: 'acme.views.view', args: {} } })) as {
+        structuredContent?: unknown;
+        isError?: boolean;
+      };
       assert.equal(called.isError, undefined);
       assert.deepEqual(called.structuredContent, { result: { view: 'isometric' } });
       saw(`MCP functions.call acme.views.view: ${JSON.stringify(called.structuredContent)}`);
@@ -46,20 +49,25 @@ try {
       // Reading Acme's events has the tab send them; a turn sends the before-event and the after-event.
       let { next } = await client.call(eventsRead, { names: ['acme.views.turning', 'acme.views.turned'] });
       for (const view of ['front', 'top']) await client.call(commandsRun, { id: 'acme.views.turn', args: { view } });
-      const heard = await poll('Acme views\' events', async () => {
+      const heard = await poll("Acme views' events", async () => {
         const answer = await client.call(eventsRead, { after: next, names: ['acme.views.turning', 'acme.views.turned'], wait: true });
         next = answer.next;
         return answer.events.length >= 4 ? answer.events : undefined;
       });
-      assert.deepEqual(heard.slice(-2).map((e) => [e.name, e.data]), [
-        ['acme.views.turning', { view: 'top' }],
-        ['acme.views.turned', { view: 'top' }],
-      ]);
+      assert.deepEqual(
+        heard.slice(-2).map((e) => [e.name, e.data]),
+        [
+          ['acme.views.turning', { view: 'top' }],
+          ['acme.views.turned', { view: 'top' }],
+        ],
+      );
       for (const event of heard) saw(`heard ${event.name} tab ${event.tab} ${JSON.stringify(event.data)}`);
 
       // The Packages screen's switch says allowing Acme lets programs call its functions and hear its events.
       await client.call(shellShow, { screen: 'packages' });
-      await poll('the Packages screen', () => overlay.read<boolean>(`document.body.innerText.includes('Outside programs can call its 2 functions and hear its 2 events')`));
+      await poll('the Packages screen', () =>
+        overlay.read<boolean>(`document.body.innerText.includes('Outside programs can call its 2 functions and hear its 2 events')`),
+      );
       await app.windowShot('packages-outside-switch');
       await client.call(shellShow, { screen: null });
     },

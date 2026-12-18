@@ -116,7 +116,10 @@ export class KeyInput {
       if (!this.#layout || changed) this.#refreshLayout();
       // The keys screen is listening for keys to bind; they must not run anything.
       if (this.#recording && this.#isShell(contents)) return;
-      const chord = chordFromInput({ code: input.code, key: input.key, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta }, this.#layout);
+      const chord = chordFromInput(
+        { code: input.code, key: input.key, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta },
+        this.#layout,
+      );
       if (!chord) return;
       // A package holds the keyboard: every other key goes to the page, where Esc gives it back.
       const held = this.#holding.get(id) ? (command: string) => wayBack.includes(command) : undefined;

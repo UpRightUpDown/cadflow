@@ -51,7 +51,14 @@ const moveTab = (id: number, index: number) => void call(tabsMove, { id, index }
  * that shows them, each group with a small map of where its pane sits. Its menus stay inside it,
  * since the pages cover the rest of the window.
  */
-export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: {
+export function Sidebar({
+  state,
+  space,
+  arranged,
+  top,
+  renaming,
+  setRenaming,
+}: {
   state: ShellState;
   space: Space;
   arranged: Arranged;
@@ -98,7 +105,9 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
   const had = useRef<Element | null>(null);
   useLayoutEffect(() => {
     if (had.current && !had.current.isConnected && document.activeElement === document.body && !follow.current) {
-      (nav.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]') ?? nav.current?.querySelector<HTMLElement>('h2 button'))?.focus({ preventScroll: true });
+      (nav.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]') ?? nav.current?.querySelector<HTMLElement>('h2 button'))?.focus({
+        preventScroll: true,
+      });
     }
   });
   useLayoutEffect(() => {
@@ -154,7 +163,10 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
 
   // A menu acts on its own tab or pane, so that comes in front first, as a click on it would.
   const inFront = (pane: Pane, tab: number) => (space.focus === pane.id && pane.active === tab ? Promise.resolve(true) : switchTo(tab));
-  const then = (pane: Pane, command: string, tab = pane.active) => () => void inFront(pane, tab).then((ok) => ok && run(command));
+  const then =
+    (pane: Pane, command: string, tab = pane.active) =>
+    () =>
+      void inFront(pane, tab).then((ok) => ok && run(command));
 
   // A new space comes in front with its name ready to type over.
   const newSpace = () =>
@@ -199,7 +211,12 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
     return [
       { label: 'Split right', run: then(pane, 'layout.splitRight', tab.id) },
       { label: 'Split down', run: then(pane, 'layout.splitDown', tab.id) },
-      ...(pane.tabs.length > 1 ? [{ label: 'Move up', disabled: at === 0, run: move(at - 1) }, { label: 'Move down', disabled: at === pane.tabs.length - 1, run: move(at + 2) }] : []),
+      ...(pane.tabs.length > 1
+        ? [
+            { label: 'Move up', disabled: at === 0, run: move(at - 1) },
+            { label: 'Move down', disabled: at === pane.tabs.length - 1, run: move(at + 2) },
+          ]
+        : []),
       ...stacks
         .filter((each) => each.id !== pane.id)
         .map((each) => ({
@@ -234,11 +251,7 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
         within={boundary}
         onSelect={() => void switchTo(tab.id)}
         onClose={(now, from) =>
-          now
-            ? from
-              ? stepAside(from, () => closeTab(tab.id))
-              : void closeTab(tab.id)
-            : setClosing((all) => new Set(all).add(tab.id))
+          now ? (from ? stepAside(from, () => closeTab(tab.id)) : void closeTab(tab.id)) : setClosing((all) => new Set(all).add(tab.id))
         }
         onClosed={() => void closeTab(tab.id).finally(() => setClosing((all) => new Set([...all].filter((id) => id !== tab.id))))}
         onGrown={() => setGrowing(null)}
@@ -296,7 +309,10 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
       onBlur={(event) => {
         if (document.activeElement !== event.target) had.current = null;
       }}
-      aria-label="Spaces and tabs" className="absolute left-0 flex flex-col bg-chrome" style={{ top, width: arranged.left, bottom: 0 }}>
+      aria-label="Spaces and tabs"
+      className="absolute left-0 flex flex-col bg-chrome"
+      style={{ top, width: arranged.left, bottom: 0 }}
+    >
       <SpaceHeader
         key={space.id}
         space={space}
@@ -321,16 +337,21 @@ export function Sidebar({ state, space, arranged, top, renaming, setRenaming }: 
           {newTabKeys && <Kbd keys={newTabKeys} className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />}
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {stacks.map(stack)}
-      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">{stacks.map(stack)}</div>
       {menu && <Menu request={menu} onClose={closeMenu} />}
     </nav>
   );
 }
 
 /** The space's name, which opens the menu of spaces, or the box that renames it. */
-function SpaceHeader({ space, count, renaming, menuOpen, onMenu, onRename }: {
+function SpaceHeader({
+  space,
+  count,
+  renaming,
+  menuOpen,
+  onMenu,
+  onRename,
+}: {
   space: Space;
   count: number;
   renaming: boolean;
@@ -430,7 +451,23 @@ interface RowProps {
   onMenu: (at: { x: number; y: number }, keyboard: boolean, opener: HTMLElement) => void;
 }
 
-function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, closeKeys, pointer, within, onSelect, onClose, onClosed, onGrown, onMenu }: RowProps) {
+function TabRow({
+  tab,
+  look,
+  tabIndex,
+  dragging,
+  insert,
+  growing,
+  closing,
+  closeKeys,
+  pointer,
+  within,
+  onSelect,
+  onClose,
+  onClosed,
+  onGrown,
+  onMenu,
+}: RowProps) {
   const title = tabTitle(tab);
   const text = useRef<HTMLSpanElement>(null);
   // Its title shows in a tooltip only when the row cuts it short, and not while the close button shows its own.
@@ -491,7 +528,12 @@ function TabRow({ tab, look, tabIndex, dragging, insert, growing, closing, close
           closing && 'animate-tab-out',
         )}
       >
-        {insert && <span aria-hidden className={cn('pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-primary', insert === 'before' ? '-top-px' : '-bottom-px')} />}
+        {insert && (
+          <span
+            aria-hidden
+            className={cn('pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-primary', insert === 'before' ? '-top-px' : '-bottom-px')}
+          />
+        )}
         {tab.favicon && brokenIcon !== tab.favicon ? (
           <img src={tab.favicon} alt="" draggable={false} onError={() => setBrokenIcon(tab.favicon!)} className={cn(icon, 'rounded-sm')} />
         ) : (
@@ -557,7 +599,9 @@ function PaneGlyph({ root, pane, focused }: { root: LayoutNode; pane: number; fo
           {...crisp(box)}
           rx={1.5}
           strokeWidth={1}
-          className={id !== pane ? 'fill-none stroke-muted-foreground/60' : focused ? 'fill-primary stroke-primary' : 'fill-muted-foreground stroke-muted-foreground'}
+          className={
+            id !== pane ? 'fill-none stroke-muted-foreground/60' : focused ? 'fill-primary stroke-primary' : 'fill-muted-foreground stroke-muted-foreground'
+          }
         />
       ))}
     </svg>
@@ -596,7 +640,12 @@ function useTabDrag(nav: RefObject<HTMLElement | null>, state: ShellState, space
   // over the drag, and the next move must light it again.
   const preview = useCallback((box: Box | null) => {
     // Inset, so the lit part reads as a place inside the pane rather than the pane itself.
-    const bounds = box && { x: Math.round(box.x) + 4, y: Math.round(box.y) + 4, width: Math.max(0, Math.round(box.width) - 8), height: Math.max(0, Math.round(box.height) - 8) };
+    const bounds = box && {
+      x: Math.round(box.x) + 4,
+      y: Math.round(box.y) + 4,
+      width: Math.max(0, Math.round(box.width) - 8),
+      height: Math.max(0, Math.round(box.height) - 8),
+    };
     window.cadflow.preview(bounds);
   }, []);
   const set = (next: Drag | null) => {
@@ -623,7 +672,14 @@ function useTabDrag(nav: RefObject<HTMLElement | null>, state: ShellState, space
       if (!row) return null;
       const box = row.getBoundingClientRect();
       const slot = from.tabs.indexOf(Number(row.dataset.row)) + (y >= box.top + box.height / 2 ? 1 : 0);
-      return moveIndex(now.state.tabs.map((each) => each.id), from.tabs, tab, slot) === null ? null : { kind: 'slot', pane, slot };
+      return moveIndex(
+        now.state.tabs.map((each) => each.id),
+        from.tabs,
+        tab,
+        slot,
+      ) === null
+        ? null
+        : { kind: 'slot', pane, slot };
     }
     const drop = dropOnPages({ x, y }, from, { root: viewedRoot(now.space), panes: now.arranged.panes, seams: now.arranged.seams });
     return drop && { kind: 'page', drop };
@@ -640,7 +696,14 @@ function useTabDrag(nav: RefObject<HTMLElement | null>, state: ShellState, space
     if (target.kind === 'stack') return void run('layout.dock', { tab, target: target.pane, edge: 'center' });
     const now = latest.current;
     const stack = panes(now.space.root).find((pane) => pane.id === target.pane);
-    const index = stack ? moveIndex(now.state.tabs.map((each) => each.id), stack.tabs, tab, target.slot) : null;
+    const index = stack
+      ? moveIndex(
+          now.state.tabs.map((each) => each.id),
+          stack.tabs,
+          tab,
+          target.slot,
+        )
+      : null;
     if (index !== null) moveTab(tab, index);
   };
 

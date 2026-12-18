@@ -35,7 +35,9 @@ async function iconShapes(): Promise<Record<string, unknown>> {
   const shapes: Record<string, unknown> = {};
   for (const file of readdirSync(folder)) {
     if (!file.endsWith('.mjs') || file === 'index.mjs') continue;
-    const { __iconData: data } = (await import(pathToFileURL(join(folder, file)).href)) as { __iconData?: { name: string; node: [string, Record<string, string>][]; aliases?: { name: string }[] } };
+    const { __iconData: data } = (await import(pathToFileURL(join(folder, file)).href)) as {
+      __iconData?: { name: string; node: [string, Record<string, string>][]; aliases?: { name: string }[] };
+    };
     if (!data) continue;
     // React's keys are not part of the shape.
     const node = data.node.map(([tag, { key: _key, ...attributes }]) => [tag, attributes]);

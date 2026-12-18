@@ -89,7 +89,13 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     dataset: Record<string, string | undefined>;
   }
   type Observer = { observe(target: El, options: object): void; disconnect(): void };
-  const doc = any.document as unknown as { querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; createElement(tag: string): El; documentElement: El; body: El | null };
+  const doc = any.document as unknown as {
+    querySelector(s: string): El | null;
+    querySelectorAll(s: string): Iterable<El>;
+    createElement(tag: string): El;
+    documentElement: El;
+    body: El | null;
+  };
   const Observer = any.MutationObserver as unknown as new (fn: () => void) => Observer;
   const element = (selector: string) => () => {
     const found = doc.querySelector(selector);
@@ -213,7 +219,9 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   };
   // Three numbers from where Onshape keeps them, a plain or a typed array; points are in meters.
   const three = (values: unknown, from: number): number[] | undefined => {
-    const found = (values != null && typeof (values as ArrayLike<unknown>).length === 'number' ? Array.from(values as ArrayLike<unknown>) : []).slice(from, from + 3).map(Number);
+    const found = (values != null && typeof (values as ArrayLike<unknown>).length === 'number' ? Array.from(values as ArrayLike<unknown>) : [])
+      .slice(from, from + 3)
+      .map(Number);
     return found.length === 3 && found.every(Number.isFinite) ? found : undefined;
   };
   // Onshape keeps many points as 32-bit numbers, so 40 mm reads 39.999999: rounded to a tenth of a
@@ -221,8 +229,10 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   const toMillimeters = (meters: number) => Math.round(meters * 1e7) / 1e4 || 0;
   const millimeters = (values: unknown, from: number) => three(values, from)?.map(toMillimeters);
   // A point in millimeters, or a direction, moved by a transform; none when the transform is unknown.
-  const placed = (m: number[] | null, p: number[] | undefined) => (p && m ? [0, 1, 2].map((i) => toMillimeters((m[i]! * p[0]! + m[4 + i]! * p[1]! + m[8 + i]! * p[2]!) / 1000 + m[12 + i]!)) : undefined);
-  const turned = (m: number[] | null, d: number[] | undefined) => (d && m ? [0, 1, 2].map((i) => m[i]! * d[0]! + m[4 + i]! * d[1]! + m[8 + i]! * d[2]! || 0) : undefined);
+  const placed = (m: number[] | null, p: number[] | undefined) =>
+    p && m ? [0, 1, 2].map((i) => toMillimeters((m[i]! * p[0]! + m[4 + i]! * p[1]! + m[8 + i]! * p[2]!) / 1000 + m[12 + i]!)) : undefined;
+  const turned = (m: number[] | null, d: number[] | undefined) =>
+    d && m ? [0, 1, 2].map((i) => m[i]! * d[0]! + m[4 + i]! * d[1]! + m[8 + i]! * d[2]! || 0) : undefined;
 
   // What an entry of a selection list is. Onshape's `type` says what kind of selection it is: 0 a
   // face, edge or vertex, 1 a feature, 2 a part, 3 an instance, 7 a mate, 8 a mate connector, 9 a
@@ -235,16 +245,30 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     const path = Array.isArray(occurrence) ? occurrence.map(String) : [];
     // In an Assembly the geometry is the Part Studio's, and the instance's transform (column-major,
     // in meters) puts it where the instance is. One that cannot be read leaves positions out.
-    const m = path.length === 0 ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] : safely(() => {
-      const data = call(call(viewer(), 'getOccurrenceDataManager'), 'getOccurrenceData', (entry.sourcePick as { occurrenceId?: unknown } | undefined)?.occurrenceId) as { transform?: ArrayLike<number> } | null;
-      const values = data?.transform ? Array.from(data.transform) : [];
-      return values.length === 16 && values.every(Number.isFinite) ? values : null;
-    }, null);
-    const meta = entry.entityMetaData as { bodyId?: unknown; bodyMetaData?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: unknown } | undefined;
+    const m =
+      path.length === 0
+        ? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+        : safely(() => {
+            const data = call(
+              call(viewer(), 'getOccurrenceDataManager'),
+              'getOccurrenceData',
+              (entry.sourcePick as { occurrenceId?: unknown } | undefined)?.occurrenceId,
+            ) as { transform?: ArrayLike<number> } | null;
+            const values = data?.transform ? Array.from(data.transform) : [];
+            return values.length === 16 && values.every(Number.isFinite) ? values : null;
+          }, null);
+    const meta = entry.entityMetaData as
+      | { bodyId?: unknown; bodyMetaData?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: unknown }
+      | undefined;
     const geometry = Array.isArray(meta?.geometries) ? meta.geometries[0] : undefined;
     switch (entry.type) {
       case 0:
-        return { ...shape(id, geometry, meta?.meshIncrement, m), ...(meta?.bodyMetaData ? { part: String(meta.bodyId) } : {}), ...(typeof meta?.featureIds?.[0] === 'string' ? { feature: meta.featureIds[0] } : {}), ...(path.length > 0 ? { path } : {}) };
+        return {
+          ...shape(id, geometry, meta?.meshIncrement, m),
+          ...(meta?.bodyMetaData ? { part: String(meta.bodyId) } : {}),
+          ...(typeof meta?.featureIds?.[0] === 'string' ? { feature: meta.featureIds[0] } : {}),
+          ...(path.length > 0 ? { path } : {}),
+        };
       case 9: {
         const point = placed(m, millimeters(geometry?.point, 0));
         return { kind: 'point', id, ...(point ? { point } : {}), ...(path.length > 0 ? { path } : {}) };
@@ -253,7 +277,9 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
         return { kind: 'part', id, name: String(entry.name ?? '') };
       // A pattern, mirror or replicate is an instance Onshape makes from others.
       case 3:
-        return ((entry.occurrenceTypes as number) & 4) === 4 ? { kind: 'pattern', id, name: String(entry.name ?? '') } : { kind: 'instance', id, name: String(entry.name ?? ''), path };
+        return ((entry.occurrenceTypes as number) & 4) === 4
+          ? { kind: 'pattern', id, name: String(entry.name ?? '') }
+          : { kind: 'instance', id, name: String(entry.name ?? ''), path };
       case 1:
       case 7:
       case 8:
@@ -278,10 +304,18 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
       const origin = placed(m, millimeters(values, 0));
       return { kind: 'face', id, surface, ...(origin ? { origin } : {}), ...(normal ? { normal } : {}) };
     }
-    if (typeof geometry?.edgeType === 'number') return { kind: 'edge', id, curve: geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other' };
+    if (typeof geometry?.edgeType === 'number')
+      return { kind: 'edge', id, curve: geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other' };
     if (geometry && 'point' in geometry) {
       // A vertex's own point is empty: Onshape keeps where it is in the mesh it draws.
-      const point = placed(m, millimeters(geometry.point, 0) ?? millimeters(safely(() => call(mesh, 'getPoint', 0), undefined), 0));
+      const point = placed(
+        m,
+        millimeters(geometry.point, 0) ??
+          millimeters(
+            safely(() => call(mesh, 'getPoint', 0), undefined),
+            0,
+          ),
+      );
       return { kind: 'vertex', id, ...(point ? { point } : {}) };
     }
     return { kind: 'other', id };
@@ -289,7 +323,11 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
 
   // Where the pointer last was on the page, which Onshape's lists do not keep.
   let pointer: { x: number; y: number } | null = null;
-  (any.addEventListener as (type: string, fn: (event: { clientX: number; clientY: number }) => void, options: object) => void)('pointermove', (event) => (pointer = { x: event.clientX, y: event.clientY }), { capture: true, passive: true });
+  (any.addEventListener as (type: string, fn: (event: { clientX: number; clientY: number }) => void, options: object) => void)(
+    'pointermove',
+    (event) => (pointer = { x: event.clientX, y: event.clientY }),
+    { capture: true, passive: true },
+  );
   // The point in the model under a point of the page, in millimeters, or null over empty space.
   // Onshape draws its planes see-through in front of the model, so the depth read leaves them out,
   // and a flat face under the pointer, such as a plane's, is met along the line from the eye.
@@ -332,14 +370,20 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   // id is made a selection first, so an id Onshape does not know changes nothing.
   function select(args: Record<string, unknown>): unknown {
     const { ids, add = false } = args;
-    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string' && id !== '')) throw new RangeError('ids must be a list of Onshape ids, such as ["JHD"].');
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string' && id !== ''))
+      throw new RangeError('ids must be a list of Onshape ids, such as ["JHD"].');
     if (typeof add !== 'boolean') throw new RangeError('add must be true or false.');
     const manager = use('selecting');
     const made = ids.map((id: string) => ({ id, selection: call(manager, 'createSelectionFromDeterministicId', id) }));
     const unknown = made.filter((each) => each.selection == null).map((each) => each.id);
     if (unknown.length > 0) throw new RangeError(`This Part Studio has no face, edge, vertex or part with the id ${unknown.join(', ')}.`);
     if (!add) call(manager, 'clearSelection');
-    if (made.length > 0) call(manager, 'addSelectionsToSelectionList', made.map((each) => each.selection));
+    if (made.length > 0)
+      call(
+        manager,
+        'addSelectionsToSelectionList',
+        made.map((each) => each.selection),
+      );
     return (use('selected') as { models: Record<string, unknown>[] }).models.map(read);
   }
 
@@ -348,7 +392,8 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
   // part is on an instance. Read as the view draws it now, as the selection and the pointer are, a
   // feature dialog's preview included.
   type Read = { kind?: unknown; id: string; part?: unknown; path?: string[] };
-  const onPart = (item: unknown): item is Read => ['face', 'edge', 'vertex'].includes((item as Read | null)?.kind as string) && (item as Read).part !== undefined;
+  const onPart = (item: unknown): item is Read =>
+    ['face', 'edge', 'vertex'].includes((item as Read | null)?.kind as string) && (item as Read).part !== undefined;
   const described = async (items: unknown[]): Promise<unknown[]> => {
     const mine = items.filter(onPart);
     if (mine.length === 0) return items;
@@ -584,7 +629,11 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
         const ratio = Number(call(found, 'getEffectiveDevicePixelRatio')) || 1;
         if (!canvas) return points.map(() => null);
         return points.map((point) => {
-          const at = call(camera, 'projectWorldPointToCanvas', point.map((n) => n / 1000)) as number[] | undefined;
+          const at = call(
+            camera,
+            'projectWorldPointToCanvas',
+            point.map((n) => n / 1000),
+          ) as number[] | undefined;
           // A depth outside 0 to 1 is behind the camera or past what it draws.
           if (!Array.isArray(at) || at.length < 3 || !at.every(Number.isFinite) || at[2]! < 0 || at[2]! > 1) return null;
           return { x: canvas.left + at[0]! / ratio, y: canvas.top + at[1]! / ratio };
@@ -604,7 +653,12 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
         const entry = (use('hover') as { models: Record<string, unknown>[] }).models.find((model) => model.selectionId === id);
         const item = entry ? read(entry) : null;
         // Only the faces, edges and vertices of parts: planes and sketches are on no part.
-        return { value: item && ['face', 'edge', 'vertex'].includes(item.kind as string) && item.part !== undefined && !(item.kind === 'vertex' && !item.point) ? (await described([item]))[0] : null };
+        return {
+          value:
+            item && ['face', 'edge', 'vertex'].includes(item.kind as string) && item.part !== undefined && !(item.kind === 'vertex' && !item.point)
+              ? (await described([item]))[0]
+              : null,
+        };
       } catch (error) {
         return unavailable('Reading what is under the pointer', error);
       }
@@ -646,4 +700,3 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     },
   };
 }
-

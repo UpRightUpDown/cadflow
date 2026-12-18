@@ -50,7 +50,8 @@ export function chosenFolderProblem(path: string, guarded: Guarded): string | nu
     const profile = real(guarded.profileFolder);
     if (within(chosen, profile) || within(profile, chosen)) return "It holds cadflow's browser profile, which keeps your Onshape session and package secrets.";
   }
-  if (['packages', 'data', '.staging'].some((name) => within(real(join(guarded.userFolder, name)), chosen))) return "It is inside cadflow's own packages or their data.";
+  if (['packages', 'data', '.staging'].some((name) => within(real(join(guarded.userFolder, name)), chosen)))
+    return "It is inside cadflow's own packages or their data.";
   return null;
 }
 
@@ -61,7 +62,8 @@ export function chosenFolderProblem(path: string, guarded: Guarded): string | nu
 export function pickedFileProblem(path: string, guarded: Guarded): string | null {
   const picked = real(path);
   if (within(real(guarded.userFolder), picked)) return 'It is in your user folder, where cadflow keeps its settings and the key outside programs use.';
-  if (guarded.profileFolder && within(real(guarded.profileFolder), picked)) return "It is in cadflow's browser profile, which keeps your Onshape session and package secrets.";
+  if (guarded.profileFolder && within(real(guarded.profileFolder), picked))
+    return "It is in cadflow's browser profile, which keeps your Onshape session and package secrets.";
   return null;
 }
 
@@ -114,10 +116,12 @@ export const within = (root: string, path: string) => {
  */
 export function programPathsOf(grants: HostGrants): Record<string, string> {
   const roots = rootsOf(grants);
-  return Object.fromEntries(grants.programs.flatMap((name) => {
-    const path = findProgram(name, roots);
-    return path ? [[name, path]] : [];
-  }));
+  return Object.fromEntries(
+    grants.programs.flatMap((name) => {
+      const path = findProgram(name, roots);
+      return path ? [[name, path]] : [];
+    }),
+  );
 }
 
 /**

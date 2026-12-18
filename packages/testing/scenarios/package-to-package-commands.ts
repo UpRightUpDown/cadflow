@@ -25,7 +25,11 @@ const line = 'The command acme.typed.short of acme.typed, which it runs as you w
 const lengths = [0.31, 0.5, 1.9, 2];
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchApp({ theme, packages: ['acme.typed', 'initech.inspect'], files: { 'settings.json': quietStart, 'packages.json': '{ "on": [] }\n' } });
+  const app = await launchApp({
+    theme,
+    packages: ['acme.typed', 'initech.inspect'],
+    files: { 'settings.json': quietStart, 'packages.json': '{ "on": [] }\n' },
+  });
   const { client, userFolder } = app;
   const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
   const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => /index\.html#?$/.test(url));
@@ -64,7 +68,10 @@ for (const theme of ['light', 'dark'] as const) {
     const short = finished.find((event) => event.command === 'acme.typed.short');
     assert.deepEqual({ source: short?.source, package: short?.package }, { source: 'outside', package: 'initech.inspect' });
     const heard = await client.call(logsRead, { after: logged, grep: 'ran Find short edges', wait: true });
-    assert.ok(heard.lines.some((l) => l.message.includes('initech.inspect ran Find short edges.')), JSON.stringify(heard.lines));
+    assert.ok(
+      heard.lines.some((l) => l.message.includes('initech.inspect ran Find short edges.')),
+      JSON.stringify(heard.lines),
+    );
     saw(`command.finished for it: ${JSON.stringify(short)}; Acme typed's code logged "${heard.lines.at(-1)?.message}"`);
 
     assert.deepEqual(await inspect({ lengths: [1, 'two'] }), { result: { code: 'invalid-args' } });

@@ -18,7 +18,10 @@ describe('theme.css scrollbars', () => {
 });
 
 const durations = (block: string) =>
-  /transition-duration:\s*([^;]+);/.exec(block)?.[1]?.split(',').map((d) => d.trim());
+  /transition-duration:\s*([^;]+);/
+    .exec(block)?.[1]
+    ?.split(',')
+    .map((d) => d.trim());
 
 describe('theme.css hover-fade', () => {
   const rule = /@utility hover-fade\s*\{([\s\S]*?)\n\}/.exec(theme)?.[1] ?? '';

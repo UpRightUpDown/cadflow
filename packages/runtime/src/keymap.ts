@@ -20,7 +20,8 @@ const header = `// Your keys. Each entry binds keys to a command: { "keys": "Ctr
 // skips the line instead of running the command without its arguments.
 const preset = z.object({ id: z.string(), args: presetArgs });
 const fileEntry = z.object({ keys: z.string(), command: z.union([z.string(), preset]), inText: z.boolean().optional() });
-const presetHelp = 'A preset is written "command": { "id": "shop.short-edges", "args": { "under": "0.5 mm" } }, with at least one argument and at most 4 KB of them.';
+const presetHelp =
+  'A preset is written "command": { "id": "shop.short-edges", "args": { "under": "0.5 mm" } }, with at least one argument and at most 4 KB of them.';
 
 const commandValue = (command: string, args: JsonObject | undefined) => (args ? { id: command, args } : command);
 
@@ -66,7 +67,12 @@ export class Keymap {
       const parsed = fileEntry.safeParse(value);
       if (parsed.success) {
         const { command, ...rest } = parsed.data;
-        this.#entries.push({ ...rest, ...(typeof command === 'string' ? { command } : { command: command.id, args: command.args }), line: lineOf(node.offset), index });
+        this.#entries.push({
+          ...rest,
+          ...(typeof command === 'string' ? { command } : { command: command.id, args: command.args }),
+          line: lineOf(node.offset),
+          index,
+        });
       } else {
         const command = typeof value === 'object' && value !== null ? (value as { command?: unknown }).command : undefined;
         const isPreset = typeof command === 'object' && command !== null && !preset.safeParse(command).success;
@@ -104,9 +110,7 @@ export class Keymap {
     );
     this.bindings = bindings;
     this.dispatcher.set(bindings);
-    this.problems = [...this.#fileProblems, ...problems.map((p) => ({ file: this.#file.name, ...p }))].toSorted(
-      (a, b) => (a.line ?? 0) - (b.line ?? 0),
-    );
+    this.problems = [...this.#fileProblems, ...problems.map((p) => ({ file: this.#file.name, ...p }))].toSorted((a, b) => (a.line ?? 0) - (b.line ?? 0));
     for (const listener of this.#listeners) listener();
   }
 

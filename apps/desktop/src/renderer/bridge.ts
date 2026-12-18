@@ -2,7 +2,16 @@ import { useEffect, useState } from 'react';
 import type { ArgsOf, OperationDefinition, ResultOf } from '@cadflow/contracts/operation';
 import type { JsonObject } from '@cadflow/contracts/page';
 import type { FieldProblem } from '@cadflow/contracts/value-type';
-import { callAnswer, commandsRun, shellEvent, shellState, type PreviewBounds, type ShellEvent, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import {
+  callAnswer,
+  commandsRun,
+  shellEvent,
+  shellState,
+  type PreviewBounds,
+  type ShellEvent,
+  type ShellState,
+  type TourAnchor,
+} from '@cadflow/contracts/shell';
 
 interface Bridge {
   call(name: string, args: unknown, shows?: boolean): Promise<unknown>;

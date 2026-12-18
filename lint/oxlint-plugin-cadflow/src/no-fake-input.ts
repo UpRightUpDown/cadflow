@@ -20,8 +20,7 @@ export const noFakeInput: Rule = {
   meta: { type: 'problem', docs: { description: 'cadflow never fakes a click, key or other input' } },
   create(context): Record<string, (node: never) => void> {
     if (workspaceOfFile(context.filename) === 'testing' || isTest(context.filename)) return {};
-    const report = (node: object, what: string) =>
-      context.report({ node, message: `${what} fakes input; act through Onshape's page code instead` });
+    const report = (node: object, what: string) => context.report({ node, message: `${what} fakes input; act through Onshape's page code instead` });
     return {
       CallExpression: (node: { callee: Member; arguments: unknown[] }) => {
         const name = propertyName(node.callee);

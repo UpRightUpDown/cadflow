@@ -7,7 +7,10 @@ let last = null;
 
 const failure = (error) => ({ code: error.code, message: error.message });
 const source = () => {
-  const [from, part] = cadflow.settings.get('acme.pairs.part').split('/').map((text) => text.trim());
+  const [from, part] = cadflow.settings
+    .get('acme.pairs.part')
+    .split('/')
+    .map((text) => text.trim());
   return { from, part };
 };
 
@@ -79,7 +82,10 @@ cadflow.commands.handle('acme.pairs.hide', async (args) => {
 });
 
 cadflow.commands.handle('acme.pairs.hinge', async (args) => {
-  await cadflow.assembly.change([{ edit: pair(args).mate, settings: { type: 'revolute' } }, { rename: pair(args).mate, name: 'Acme hinge' }]);
+  await cadflow.assembly.change([
+    { edit: pair(args).mate, settings: { type: 'revolute' } },
+    { rename: pair(args).mate, name: 'Acme hinge' },
+  ]);
   return (await cadflow.assembly.tree()).mates.find((mate) => mate.id === pair(args).mate);
 });
 

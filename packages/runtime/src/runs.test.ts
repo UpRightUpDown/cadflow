@@ -13,34 +13,64 @@ const program = (id: string, access: Access = 'act') => ({ access, via: 'outside
 // A command whose code waits to be let go, and a chain that waits too, so each stage can be seen.
 function setUp(options: { paired?: Map<string, Access>; tabs?: number[] } = {}) {
   const commands = new Commands();
-  const paired = options.paired ?? new Map<string, Access>([['p1', 'act'], ['p2', 'act']]);
+  const paired =
+    options.paired ??
+    new Map<string, Access>([
+      ['p1', 'act'],
+      ['p2', 'act'],
+    ]);
   let clock = 0;
   const ran: { args: unknown; tab: unknown; programs: readonly string[] }[] = [];
   const release: ((value: unknown) => void)[] = [];
-  const chains: { proceed: () => Promise<unknown>; answer: (outcome: { value: unknown; stoppedBy?: string }) => void; fail: (error: unknown) => void; tab: number | undefined }[] = [];
+  const chains: {
+    proceed: () => Promise<unknown>;
+    answer: (outcome: { value: unknown; stoppedBy?: string }) => void;
+    fail: (error: unknown) => void;
+    tab: number | undefined;
+  }[] = [];
   let holdChains = false;
   commands.setChain((event, final, { tab }) => {
     if (!holdChains) return final(event).then((value) => ({ value }));
     return new Promise((resolve, reject) => chains.push({ proceed: () => final(event), answer: resolve, fail: reject, tab }));
   });
-  commands.register({ id: 'acme.slow', title: 'Slow', inTab: true, capture: ({ tab }) => tab ?? 1, run: (args, tab) => new Promise((resolve) => (ran.push({ args, tab, programs: programsNow() }), release.push(resolve))) });
+  commands.register({
+    id: 'acme.slow',
+    title: 'Slow',
+    inTab: true,
+    capture: ({ tab }) => tab ?? 1,
+    run: (args, tab) => new Promise((resolve) => (ran.push({ args, tab, programs: programsNow() }), release.push(resolve))),
+  });
   commands.register({ id: 'acme.quick', title: 'Quick', run: (args) => ({ echoed: args }) });
   commands.register({ id: 'acme.manage', title: 'Manage', access: 'full', run: () => 'managed' });
   commands.register({ id: 'acme.answer', title: 'Answer', person: true, run: () => 'answered' });
   commands.register({ id: 'acme.broken', title: 'Broken', run: () => (undefined as unknown as { x: string }).x });
-  commands.register({ id: 'acme.own', title: 'Own error', run: () => { throw new OperationError('no-view', 'No view is open.'); } });
+  commands.register({
+    id: 'acme.own',
+    title: 'Own error',
+    run: () => {
+      throw new OperationError('no-view', 'No view is open.');
+    },
+  });
   const logged: string[] = [];
   const tabs = new Set(options.tabs ?? [1, 2]);
   const runs = new Runs({
     commands,
-    allowed: (owner, access) => owner === '' || (paired.has(owner) && ['read', 'act', 'full'].indexOf(paired.get(owner)!) >= ['read', 'act', 'full'].indexOf(access)),
+    allowed: (owner, access) =>
+      owner === '' || (paired.has(owner) && ['read', 'act', 'full'].indexOf(paired.get(owner)!) >= ['read', 'act', 'full'].indexOf(access)),
     log: (message) => logged.push(message),
     tabOpen: (tab) => tabs.has(tab),
     off: (id) => (id.startsWith('acme.off') ? { code: 'package-off', message: 'Acme off is turned off.' } : undefined),
     now: () => clock,
   });
   return {
-    commands, runs, ran, release, chains, logged, paired, tabs,
+    commands,
+    runs,
+    ran,
+    release,
+    chains,
+    logged,
+    paired,
+    tabs,
     hold: () => (holdChains = true),
     tick: (ms: number) => (clock += ms),
   };
@@ -77,8 +107,12 @@ describe('Runs', () => {
     const again = runs.start({ id: 'acme.slow', args: { b: { d: 3, c: 2 }, a: 1 }, requestId: 'r1', start: runs.started }, program('p1'));
     expect(again).toEqual({ run: first.run, joined: true });
     expect(ran).toHaveLength(1);
-    expect(() => runs.start({ id: 'acme.slow', args: { a: 2 }, requestId: 'r1', start: runs.started }, program('p1'))).toThrow(expect.objectContaining({ code: 'request-conflict' }));
-    expect(() => runs.start({ id: 'acme.slow', args: { a: 1, b: { c: 2, d: 3 } }, tab: 2, requestId: 'r1', start: runs.started }, program('p1'))).toThrow(expect.objectContaining({ code: 'request-conflict' }));
+    expect(() => runs.start({ id: 'acme.slow', args: { a: 2 }, requestId: 'r1', start: runs.started }, program('p1'))).toThrow(
+      expect.objectContaining({ code: 'request-conflict' }),
+    );
+    expect(() => runs.start({ id: 'acme.slow', args: { a: 1, b: { c: 2, d: 3 } }, tab: 2, requestId: 'r1', start: runs.started }, program('p1'))).toThrow(
+      expect.objectContaining({ code: 'request-conflict' }),
+    );
     // Another program's request id is its own.
     expect(runs.start({ id: 'acme.slow', args: { a: 1, b: { c: 2, d: 3 } }, requestId: 'r1', start: runs.started }, program('p2')).joined).toBe(false);
     expect(ran).toHaveLength(2);
@@ -90,10 +124,15 @@ describe('Runs', () => {
     await settle();
     tick(runLimits.keptMinutes * 60_000 + 1);
     await expect(runs.get(run.id, program('p1'))).rejects.toMatchObject({ code: 'run-not-found' });
-    expect(() => runs.start({ id: 'acme.quick', requestId: 'r1', start: runs.started }, program('p1'))).toThrow(expect.objectContaining({ code: 'request-expired' }));
+    expect(() => runs.start({ id: 'acme.quick', requestId: 'r1', start: runs.started }, program('p1'))).toThrow(
+      expect.objectContaining({ code: 'request-expired' }),
+    );
     expect(() => runs.start({ id: 'acme.quick', requestId: 'r2', start: 'deadbeef' }, program('p1'))).toThrow(expect.objectContaining({ code: 'restarted' }));
     expect(runs.start({ id: 'acme.quick', requestId: 'r2', start: runs.started }, program('p1')).joined).toBe(false);
-    await expect(runs.get('deadbeef-0123456789ab', program('p1'))).rejects.toMatchObject({ code: 'run-not-found', message: expect.stringContaining('started again') });
+    await expect(runs.get('deadbeef-0123456789ab', program('p1'))).rejects.toMatchObject({
+      code: 'run-not-found',
+      message: expect.stringContaining('started again'),
+    });
   });
 
   it('answers a repeated request with its run though its command is gone since, as when its package was turned off', async () => {
@@ -102,9 +141,14 @@ describe('Runs', () => {
     const { run } = runs.start({ id: 'acme.gone', requestId: 'r1', start: runs.started }, program('p1'));
     await settle();
     remove();
-    expect(runs.start({ id: 'acme.gone', requestId: 'r1', start: runs.started }, program('p1'))).toMatchObject({ run: { id: run.id, status: 'done', result: 'ran' }, joined: true });
+    expect(runs.start({ id: 'acme.gone', requestId: 'r1', start: runs.started }, program('p1'))).toMatchObject({
+      run: { id: run.id, status: 'done', result: 'ran' },
+      joined: true,
+    });
     // Read access cannot join what act access asked for.
-    expect(() => runs.start({ id: 'acme.gone', requestId: 'r1', start: runs.started }, program('p1', 'read'))).toThrow(expect.objectContaining({ code: 'not-allowed' }));
+    expect(() => runs.start({ id: 'acme.gone', requestId: 'r1', start: runs.started }, program('p1', 'read'))).toThrow(
+      expect.objectContaining({ code: 'not-allowed' }),
+    );
   });
 
   it("never shows one caller another's run, its arguments or its result, and says it is not found as for an unknown id", async () => {
@@ -145,9 +189,17 @@ describe('Runs', () => {
 
   it("keeps the fields of a typed command's refusal, as commands.run gives them", async () => {
     const { runs, commands } = setUp();
-    commands.register({ id: 'acme.typed', title: 'Typed', args: { type: 'object', properties: { over: { type: 'number' } }, required: ['over'] }, run: () => 'ran' });
+    commands.register({
+      id: 'acme.typed',
+      title: 'Typed',
+      args: { type: 'object', properties: { over: { type: 'number' } }, required: ['over'] },
+      run: () => 'ran',
+    });
     const { run } = runs.start({ id: 'acme.typed' }, person);
-    expect(await runs.get(run.id, person, true)).toMatchObject({ status: 'failed', error: { code: 'missing-args', fields: [{ path: 'over', message: 'Give a value for it' }] } });
+    expect(await runs.get(run.id, person, true)).toMatchObject({
+      status: 'failed',
+      error: { code: 'missing-args', fields: [{ path: 'over', message: 'Give a value for it' }] },
+    });
   });
 
   it('keeps a joined request answering after its tab closed', () => {
@@ -197,7 +249,10 @@ describe('Runs', () => {
     const own = runs.start({ id: 'acme.own' }, person).run;
     expect(await runs.get(own.id, person, true)).toMatchObject({ status: 'failed', error: { code: 'failed', message: 'No view is open.' } });
     const broken = runs.start({ id: 'acme.broken' }, person).run;
-    expect(await runs.get(broken.id, person, true)).toMatchObject({ status: 'failed', error: { code: 'internal', message: 'acme.broken failed inside cadflow.' } });
+    expect(await runs.get(broken.id, person, true)).toMatchObject({
+      status: 'failed',
+      error: { code: 'internal', message: 'acme.broken failed inside cadflow.' },
+    });
     expect(logged[0]).toContain('TypeError');
   });
 
@@ -252,7 +307,10 @@ describe('Runs', () => {
     expect(ran).toEqual([]);
     // Its pairing back, as after a programs file that could not be read for a moment.
     paired.set('p1', 'act');
-    expect(runs.start({ id: 'acme.slow', requestId: 'r1', start: runs.started }, program('p1'))).toMatchObject({ run: { id: run.id, status: 'failed' }, joined: true });
+    expect(runs.start({ id: 'acme.slow', requestId: 'r1', start: runs.started }, program('p1'))).toMatchObject({
+      run: { id: run.id, status: 'failed' },
+      joined: true,
+    });
   });
 
   it('counts a run canceled in its chain as running until its chain ends, so canceling cannot pile up chains', async () => {
@@ -297,7 +355,8 @@ describe('Runs', () => {
   it('forgets the oldest request ids past its limit, never one whose run still goes', async () => {
     const { runs, release } = setUp();
     runs.start({ id: 'acme.slow', requestId: 'held', start: runs.started }, program('p1'));
-    for (let i = 0; i < runLimits.requestIds + 1; i++) await runs.get(runs.start({ id: 'acme.quick', requestId: `r${i}`, start: runs.started }, program('p1')).run.id, program('p1'), true);
+    for (let i = 0; i < runLimits.requestIds + 1; i++)
+      await runs.get(runs.start({ id: 'acme.quick', requestId: `r${i}`, start: runs.started }, program('p1')).run.id, program('p1'), true);
     expect(runs.start({ id: 'acme.slow', requestId: 'held', start: runs.started }, program('p1')).joined).toBe(true);
     // r0 is forgotten, so asking again starts afresh: a request id lasts only so long, as runs.start says.
     expect(runs.start({ id: 'acme.quick', requestId: 'r0', start: runs.started }, program('p1')).joined).toBe(false);
@@ -311,13 +370,20 @@ describe('Runs', () => {
     operations.handle(runsGet, async ({ id, wait }, caller) => ({ run: await runs.get(id, caller, wait) }));
     operations.handle(runsList, (_args, caller) => ({ start: runs.started, runs: runs.list(caller) }));
     operations.handle(runsCancel, ({ id }, caller) => runs.cancel(id, caller));
-    const { run } = (await operations.call('runs.start', { id: 'acme.slow', args: { n: 1 }, tab: 2, requestId: 'r', start: runs.started }, program('p1'))) as { run: { id: string } };
+    const { run } = (await operations.call('runs.start', { id: 'acme.slow', args: { n: 1 }, tab: 2, requestId: 'r', start: runs.started }, program('p1'))) as {
+      run: { id: string };
+    };
     release[0]!({ ok: true });
-    expect(await operations.call('runs.get', { id: run.id, wait: true }, program('p1'))).toMatchObject({ run: { status: 'done', result: { ok: true }, tab: 2, requestId: 'r' } });
+    expect(await operations.call('runs.get', { id: run.id, wait: true }, program('p1'))).toMatchObject({
+      run: { status: 'done', result: { ok: true }, tab: 2, requestId: 'r' },
+    });
     expect(await operations.call('runs.list', {}, program('p1', 'read'))).toEqual({ start: runs.started, runs: [] });
     await expect(operations.call('runs.cancel', { id: run.id }, program('p1', 'read'))).rejects.toMatchObject({ code: 'not-allowed' });
     // A request id without its start could run again after a restart, so the call is refused, naming start.
-    await expect(operations.call('runs.start', { id: 'acme.quick', requestId: 'r3' }, program('p1'))).rejects.toMatchObject({ code: 'invalid-args', message: expect.stringContaining('start:') });
+    await expect(operations.call('runs.start', { id: 'acme.quick', requestId: 'r3' }, program('p1'))).rejects.toMatchObject({
+      code: 'invalid-args',
+      message: expect.stringContaining('start:'),
+    });
     expect(runsStart.description).toContain(String(runLimits.requestIds));
     expect(runsGet.description).toContain(String(runLimits.keptMinutes));
   });

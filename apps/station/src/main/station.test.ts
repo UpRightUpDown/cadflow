@@ -49,7 +49,8 @@ async function withRunGoing(start: 'running' | 'never' | ReturnType<Answer>, get
         return { result: { command: short } };
       case 'runs.start':
         starts.push(params);
-        if (start === 'running') return { result: { run: { id: 'run-1', command: short.id, status: 'running', started: '2026-12-16T00:00:00Z' }, joined: false } };
+        if (start === 'running')
+          return { result: { run: { id: 'run-1', command: short.id, status: 'running', started: '2026-12-16T00:00:00Z' }, joined: false } };
         return start;
       case 'runs.get':
         return get;
@@ -73,22 +74,25 @@ async function withRunGoing(start: 'running' | 'never' | ReturnType<Answer>, get
 }
 
 describe('Station', () => {
-  it.each(['running', 'never'] as const)('says it lost a run that was going when contact ended, and never runs it again (runs.start answering: %s)', async (start) => {
-    const { cadflow, station, starts, ready } = await withRunGoing(start);
-    void station.request({ type: 'run', tool: short.id, target: 'cadflow', args: { lengths: [1] } });
-    await until('the run to start', () => starts.length === 1 && station.state.run?.status === (start === 'never' ? 'starting' : 'running'));
-    expect(starts[0]).toEqual({ id: short.id, args: { lengths: [1] } });
+  it.each(['running', 'never'] as const)(
+    'says it lost a run that was going when contact ended, and never runs it again (runs.start answering: %s)',
+    async (start) => {
+      const { cadflow, station, starts, ready } = await withRunGoing(start);
+      void station.request({ type: 'run', tool: short.id, target: 'cadflow', args: { lengths: [1] } });
+      await until('the run to start', () => starts.length === 1 && station.state.run?.status === (start === 'never' ? 'starting' : 'running'));
+      expect(starts[0]).toEqual({ id: short.id, args: { lengths: [1] } });
 
-    cadflow.cut();
-    await until('the station to see contact end', () => station.state.contact.kind === 'ready');
-    expect(station.state.run?.status).toBe('unknown');
-    expect(station.state.target).toBeNull();
+      cadflow.cut();
+      await until('the station to see contact end', () => station.state.contact.kind === 'ready');
+      expect(station.state.run?.status).toBe('unknown');
+      expect(station.state.target).toBeNull();
 
-    // Pairing again neither runs it again nor forgets that its outcome is unknown.
-    await ready();
-    expect(starts).toHaveLength(1);
-    expect(station.state.run?.status).toBe('unknown');
-  });
+      // Pairing again neither runs it again nor forgets that its outcome is unknown.
+      await ready();
+      expect(starts).toHaveLength(1);
+      expect(station.state.run?.status).toBe('unknown');
+    },
+  );
 
   it('says it does not know how a run ended when following it fails, never that it did not run', async () => {
     const { station, starts } = await withRunGoing('running', { error: 'internal' });

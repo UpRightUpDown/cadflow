@@ -66,7 +66,13 @@ describe('readPackages', () => {
     const keyed = good.replace('"settings": [', '"settings": [{ "id": "acme.views.insert", "title": "Insert", "type": "key", "default": "Hyper+Q" }, ');
     const [entry] = readPackages(folderWith({ views: { 'manifest.json': keyed, 'page.js': '' } }));
     expect(entry?.manifest).toBeNull();
-    expect(entry?.problems).toEqual([{ file: 'packages/views/manifest.json', line: 9, message: 'settings.0.default: Hyper+Q are not keys cadflow can read. Write them as the Keys screen shows keys, such as Alt+Shift+I' }]);
+    expect(entry?.problems).toEqual([
+      {
+        file: 'packages/views/manifest.json',
+        line: 9,
+        message: 'settings.0.default: Hyper+Q are not keys cadflow can read. Write them as the Keys screen shows keys, such as Alt+Shift+I',
+      },
+    ]);
   });
 
   it("refuses a package that takes one of cadflow's own names", () => {
@@ -140,7 +146,15 @@ describe('reachesOf', () => {
         { id: 'acme.out', title: 'Export folder', type: 'folder', write: true },
       ],
     });
-    expect(reachesOf(m).map((reach) => reach.kind)).toEqual(['host', 'data', 'folder:acme.parts', 'folder-write:acme.out', 'network:api.acme.example', 'network:parts.acme.example', 'program:git']);
+    expect(reachesOf(m).map((reach) => reach.kind)).toEqual([
+      'host',
+      'data',
+      'folder:acme.parts',
+      'folder-write:acme.out',
+      'network:api.acme.example',
+      'network:parts.acme.example',
+      'program:git',
+    ]);
     expect(reachesOf(m).map((reach) => reach.text)).toEqual([
       expect.stringContaining('A process of its own'),
       expect.stringContaining('data/acme'),
@@ -157,7 +171,11 @@ describe('reachesOf', () => {
     expect(reachesOf(listed).map((reach) => reach.kind)).toEqual(['pages', 'network:api.acme.example']);
     const all = manifest.parse({ ...base, page: 'page.js', asks: { network: ['*'], onshape: true } });
     expect(reachesOf(all).map((reach) => reach.kind)).toEqual(['pages', 'network:*', 'onshape']);
-    expect(reachesOf(all).map((reach) => reach.text)).toEqual([expect.stringContaining('do anything you can in Onshape'), expect.stringContaining('Onshape included'), expect.stringContaining('in every document')]);
+    expect(reachesOf(all).map((reach) => reach.text)).toEqual([
+      expect.stringContaining('do anything you can in Onshape'),
+      expect.stringContaining('Onshape included'),
+      expect.stringContaining('in every document'),
+    ]);
     const hostOnly = manifest.parse({ ...base, host: 'host.js', asks: { network: ['*'] } });
     expect(reachesOf(hostOnly).at(-1)?.text).toBe('Any site on the internet, this computer and your network.');
   });
@@ -165,13 +183,20 @@ describe('reachesOf', () => {
   it('names deleting workspaces, which only page code can ask for', () => {
     const m = manifest.parse({ ...base, page: 'page.js', asks: { workspaces: true } });
     expect(reachesOf(m).map((reach) => reach.kind)).toEqual(['pages', 'workspaces']);
-    expect(reachesOf(m).at(-1)?.text).toBe('Delete workspaces of your documents, which undo cannot bring back. Main and workspaces open in cadflow are never deleted.');
-    expect(manifest.safeParse({ ...base, host: 'host.js', asks: { workspaces: true } }).error?.issues).toEqual([expect.objectContaining({ path: ['asks', 'workspaces'] })]);
+    expect(reachesOf(m).at(-1)?.text).toBe(
+      'Delete workspaces of your documents, which undo cannot bring back. Main and workspaces open in cadflow are never deleted.',
+    );
+    expect(manifest.safeParse({ ...base, host: 'host.js', asks: { workspaces: true } }).error?.issues).toEqual([
+      expect.objectContaining({ path: ['asks', 'workspaces'] }),
+    ]);
   });
 
-  it("names each command of another package it runs, so a release that runs one more waits for you", () => {
+  it('names each command of another package it runs, so a release that runs one more waits for you', () => {
     const m = manifest.parse({ ...base, page: 'page.js', needs: [{ id: 'shop', commands: ['shop.short'] }] });
-    expect(reachesOf(m)).toEqual([expect.objectContaining({ kind: 'pages' }), { kind: 'command:shop:shop.short', text: 'The command shop.short of shop, which it runs as you would from the palette.' }]);
+    expect(reachesOf(m)).toEqual([
+      expect.objectContaining({ kind: 'pages' }),
+      { kind: 'command:shop:shop.short', text: 'The command shop.short of shop, which it runs as you would from the palette.' },
+    ]);
   });
 
   it('asks for no folder when there is no host to read it', () => {

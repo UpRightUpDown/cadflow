@@ -34,7 +34,10 @@ interface Waiting {
 
 // The review value of a waiting package: where it comes from, and its manifest, code and archive.
 const reviewOf = (entry: PackageEntry, release: Release | null, source: PackageSource) =>
-  createHash('sha256').update(`${JSON.stringify(source)}\0${JSON.stringify(entry.manifest)}\0${entry.code}\0${release?.sha512 ?? ''}`).digest('hex').slice(0, 24);
+  createHash('sha256')
+    .update(`${JSON.stringify(source)}\0${JSON.stringify(entry.manifest)}\0${entry.code}\0${release?.sha512 ?? ''}`)
+    .digest('hex')
+    .slice(0, 24);
 
 const hex = () => randomBytes(6).toString('hex');
 
@@ -115,7 +118,10 @@ export class PackageInstalls {
       if (!waiting) throw new OperationError('nothing-waiting', `No install or update of ${id} waits for you.`);
       const name = waiting.entry.manifest!.name;
       if (review !== undefined && review !== waiting.review) {
-        throw new OperationError('changed', `What waits for ${name} has changed since you saw it: ${waiting.source.type === 'github' ? `${waiting.source.repo} ${waiting.source.tag}` : waiting.entry.path}. Review it again.`);
+        throw new OperationError(
+          'changed',
+          `What waits for ${name} has changed since you saw it: ${waiting.source.type === 'github' ? `${waiting.source.repo} ${waiting.source.tag}` : waiting.entry.path}. Review it again.`,
+        );
       }
       if (waiting.kind === 'update') {
         // An update that waited is applied only while its address still holds the repository it
@@ -138,7 +144,11 @@ export class PackageInstalls {
         if (!waiting.staged) this.#unchanged(waiting);
         await this.#installAndTurnOn(waiting);
       }
-      this.#log('info', 'packages', `${waiting.kind === 'update' ? 'Updated' : 'Installed'} ${name} ${waiting.entry.manifest!.version} from ${this.#from(waiting.source)}.`);
+      this.#log(
+        'info',
+        'packages',
+        `${waiting.kind === 'update' ? 'Updated' : 'Installed'} ${name} ${waiting.entry.manifest!.version} from ${this.#from(waiting.source)}.`,
+      );
       this.#onChange();
       return this.#packages.info(id);
     });
@@ -166,7 +176,11 @@ export class PackageInstalls {
         try {
           await this.#move(placed, waiting.staged!, `${waiting.id} could not be taken back`);
         } catch (back) {
-          this.#log('error', 'packages', `${(back as Error).message} It stays installed and off. It could not be turned on: ${String((error as Error).message)}`);
+          this.#log(
+            'error',
+            'packages',
+            `${(back as Error).message} It stays installed and off. It could not be turned on: ${String((error as Error).message)}`,
+          );
           this.#waiting.delete(waiting.id);
           throw back;
         }
@@ -310,7 +324,8 @@ export class PackageInstalls {
           } catch (error) {
             // The id answers nothing, as when the repository was deleted: the address says whether
             // another repository took its place.
-            const now = error instanceof OperationError && error.code === 'no-release' ? await this.#github.repositoryId(installed.repo).catch(() => known) : known;
+            const now =
+              error instanceof OperationError && error.code === 'no-release' ? await this.#github.repositoryId(installed.repo).catch(() => known) : known;
             throw now === known ? error : this.#refuse(id, entry.manifest.name, installed.repo);
           }
           const held = this.#waiting.get(id);
@@ -326,10 +341,23 @@ export class PackageInstalls {
           this.#refused.delete(id);
           const next = await this.#stage(release);
           try {
-            if (next.manifest!.id !== id) throw new OperationError('invalid', `${release.repo} ${release.tag} holds the package ${next.manifest!.id}, not ${id}.`);
+            if (next.manifest!.id !== id)
+              throw new OperationError('invalid', `${release.repo} ${release.tag} holds the package ${next.manifest!.id}, not ${id}.`);
             const kinds = new Set(reachesOf(entry.manifest).map((reach) => reach.kind));
-            const more = reachesOf(next.manifest!).filter((reach) => !kinds.has(reach.kind)).map((reach) => reach.text);
-            const waiting: Waiting = { id, kind: 'update', entry: next, staged: next.path, release, repositoryId: known, source: { type: 'github', repo: release.repo, tag: release.tag }, more, review: reviewOf(next, release, { type: 'github', repo: release.repo, tag: release.tag }) };
+            const more = reachesOf(next.manifest!)
+              .filter((reach) => !kinds.has(reach.kind))
+              .map((reach) => reach.text);
+            const waiting: Waiting = {
+              id,
+              kind: 'update',
+              entry: next,
+              staged: next.path,
+              release,
+              repositoryId: known,
+              source: { type: 'github', repo: release.repo, tag: release.tag },
+              more,
+              review: reviewOf(next, release, { type: 'github', repo: release.repo, tag: release.tag }),
+            };
             if (more.length > 0) {
               this.#hold(waiting);
               result.waiting.push(id);
@@ -380,11 +408,22 @@ export class PackageInstalls {
 
   async #fromGitHub(text: string): Promise<Waiting> {
     const repo = repoOf(text);
-    if (!repo) throw new OperationError('bad-address', `${text} names no GitHub repository. Paste an address such as https://github.com/acme/notes, or owner/repo.`);
+    if (!repo)
+      throw new OperationError('bad-address', `${text} names no GitHub repository. Paste an address such as https://github.com/acme/notes, or owner/repo.`);
     const repositoryId = await this.#github.repositoryId(repo);
     const release = (await this.#github.latest(repo, repositoryId))!;
     const entry = await this.#stage(release);
-    const waiting: Waiting = { id: entry.manifest!.id, kind: 'install', entry, staged: entry.path, release, repositoryId, source: { type: 'github', repo, tag: release.tag }, more: [], review: reviewOf(entry, release, { type: 'github', repo, tag: release.tag }) };
+    const waiting: Waiting = {
+      id: entry.manifest!.id,
+      kind: 'install',
+      entry,
+      staged: entry.path,
+      release,
+      repositoryId,
+      source: { type: 'github', repo, tag: release.tag },
+      more: [],
+      review: reviewOf(entry, release, { type: 'github', repo, tag: release.tag }),
+    };
     try {
       this.#mustBeNew(waiting.id);
       this.#notWaiting(waiting.id);
@@ -408,7 +447,17 @@ export class PackageInstalls {
     if (!entry.manifest) throw new OperationError('invalid', this.#problem(entry));
     this.#mustBeNew(entry.manifest.id);
     this.#notWaiting(entry.manifest.id);
-    const waiting: Waiting = { id: entry.manifest.id, kind: 'install', entry, staged: null, release: null, repositoryId: null, source: { type: 'folder', path }, more: [], review: reviewOf(entry, null, { type: 'folder', path }) };
+    const waiting: Waiting = {
+      id: entry.manifest.id,
+      kind: 'install',
+      entry,
+      staged: null,
+      release: null,
+      repositoryId: null,
+      source: { type: 'folder', path },
+      more: [],
+      review: reviewOf(entry, null, { type: 'folder', path }),
+    };
     this.#hold(waiting);
     return waiting;
   }
@@ -423,7 +472,8 @@ export class PackageInstalls {
   #mustBeNew(id: string): void {
     const clash = this.#packages.entries().find((e) => e.id === id || e.id.startsWith(`${id}.`) || id.startsWith(`${e.id}.`));
     if (!clash) return;
-    if (clash.id === id) throw new OperationError('installed', `A package with the id ${id} is installed already. Remove it first, or wait for it to update itself.`);
+    if (clash.id === id)
+      throw new OperationError('installed', `A package with the id ${id} is installed already. Remove it first, or wait for it to update itself.`);
     throw new OperationError('installed', `${id} and the installed ${clash.id} start the same way, so their names could clash. Remove ${clash.id} first.`);
   }
 
@@ -435,7 +485,10 @@ export class PackageInstalls {
     try {
       files = readZip(data);
     } catch (error) {
-      throw new OperationError('invalid', `${release.archive} from ${release.repo} ${release.tag} cannot be used: ${error instanceof Error ? error.message : String(error)}`);
+      throw new OperationError(
+        'invalid',
+        `${release.archive} from ${release.repo} ${release.tag} cannot be used: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
     const dir = join(this.#staging, hex());
     try {
@@ -514,7 +567,10 @@ export class PackageInstalls {
         } catch {
           // Put back before the next piece of work, or by a start: see #putBack.
           setTimeout(() => void this.#serial(async () => {}), 2000).unref();
-          throw new OperationError('not-saved', `${(error as Error).message.replace(/ Nothing changed\.$/, '')} The version before is set aside in ${aside}, and cadflow puts it back as soon as it can.`);
+          throw new OperationError(
+            'not-saved',
+            `${(error as Error).message.replace(/ Nothing changed\.$/, '')} The version before is set aside in ${aside}, and cadflow puts it back as soon as it can.`,
+          );
         }
         throw error;
       }

@@ -18,7 +18,8 @@ const app = await launchOnshape({
 });
 const { client } = app;
 // Runs code in Acme pairs' world and answers what it returns, or the code of the error it threw.
-const evaluate = (code: string) => app.evaluate('acme.pairs', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
+const evaluate = (code: string) =>
+  app.evaluate('acme.pairs', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const screw = JSON.stringify({ standard: 'ISO', category: 'Bolts & screws', type: 'Socket head screws', component: 'Hex socket head cap screw ISO 4762' });
 type Tree = { instances: { id: string; name: string }[]; mates: { id: string; name: string; state: string; instances: string[] }[] };
 const tree = async () => (await evaluate('return await cadflow.assembly.tree();')) as Tree;
@@ -52,15 +53,27 @@ try {
   await app.screenshot('inserted');
 
   // A longer screw and the Large motor, in their places, with their mates.
-  await app.record('replace', () => evaluate(`return await cadflow.assembly.change([
+  await app.record('replace', () =>
+    evaluate(`return await cadflow.assembly.change([
     { replace: '${bolt}', with: { from: ${screw}, configuration: { Size: 'M5', Length: '20' } } },
     { replace: '${motor}', with: { from: 'Part Studio 1', part: 'Part 1', configuration: { Size: 'Large' } } },
-  ]);`));
+  ]);`),
+  );
   const after = await tree();
-  assert.deepEqual(after.instances.map((i) => i.id), before.instances.map((i) => i.id), 'Each instance keeps its id.');
+  assert.deepEqual(
+    after.instances.map((i) => i.id),
+    before.instances.map((i) => i.id),
+    'Each instance keeps its id.',
+  );
   assert.match(after.instances.find((i) => i.id === bolt)!.name, /M5x0\.80 x 20/);
-  assert.deepEqual(((await evaluate(`return (await cadflow.assembly.configuration('${motor}')).values;`)) as Record<string, string>), { List_cadflowSize: 'Large' });
-  assert.deepEqual(after.mates.map((m) => [m.id, m.state, m.instances]), before.mates.map((m) => [m.id, 'ok', m.instances]), 'Both mates stay, on the same instances, and solve.');
+  assert.deepEqual((await evaluate(`return (await cadflow.assembly.configuration('${motor}')).values;`)) as Record<string, string>, {
+    List_cadflowSize: 'Large',
+  });
+  assert.deepEqual(
+    after.mates.map((m) => [m.id, m.state, m.instances]),
+    before.mates.map((m) => [m.id, 'ok', m.instances]),
+    'Both mates stay, on the same instances, and solve.',
+  );
   saw(`replaced: ${after.instances.map((i) => i.name).join(', ')}; mates ${after.mates.map((m) => `${m.name} ${m.state}`).join(', ')}`);
   await evaluate('await cadflow.view.fit(); return null;');
   await app.screenshot('replaced');
@@ -68,14 +81,18 @@ try {
   // One undo takes back both replaces.
   await evaluate('return await cadflow.onshape.undo();');
   assert.match((await tree()).instances.find((i) => i.id === bolt)!.name, /M5x0\.80 x 12/);
-  assert.deepEqual(((await evaluate(`return (await cadflow.assembly.configuration('${motor}')).values;`)) as Record<string, string>), { List_cadflowSize: 'Default' });
+  assert.deepEqual((await evaluate(`return (await cadflow.assembly.configuration('${motor}')).values;`)) as Record<string, string>, {
+    List_cadflowSize: 'Default',
+  });
   await evaluate('return await cadflow.onshape.redo();');
   saw('one undo took the replaces back, and one redo put them back');
 
   // Forty screws in one step read standard content as often as one.
   reads.length = 0;
   const started = Date.now();
-  const forty = (await evaluate(`return await cadflow.assembly.change(Array.from({ length: 40 }, (_, i) => ({ insert: { from: ${screw}, configuration: { Size: 'M5', Length: '12' }, at: [(i % 8) * 20, Math.floor(i / 8) * 20, 100] } })));`)) as { added: string[] };
+  const forty = (await evaluate(
+    `return await cadflow.assembly.change(Array.from({ length: 40 }, (_, i) => ({ insert: { from: ${screw}, configuration: { Size: 'M5', Length: '12' }, at: [(i % 8) * 20, Math.floor(i / 8) * 20, 100] } })));`,
+  )) as { added: string[] };
   assert.equal(forty.added?.length, 40, JSON.stringify(forty));
   // Five levels of the hierarchy, the component, each of its two parameters, and the screw made.
   assert.ok(reads.length <= 9, `Forty screws read standard content ${reads.length} times, one read it ${oneScrew} times.`);

@@ -10,11 +10,40 @@ import { documentKit } from './onshape-document.ts';
 
 type Answer = { error: number; measurements: { measurementType: number; value: number }[] };
 const edge = (meters: number): Answer => ({ error: 0, measurements: [{ measurementType: 10, value: meters }] });
-type State = { microversion: string; element: string; elementType: number; configuration: Record<string, string>; broken: boolean; sent: { ids: unknown; path: unknown; elementId: unknown }[] };
+type State = {
+  microversion: string;
+  element: string;
+  elementType: number;
+  configuration: Record<string, string>;
+  broken: boolean;
+  sent: { ids: unknown; path: unknown; elementId: unknown }[];
+};
 
-function edgePage(options: { elementType?: number; answers?: Record<string, Answer>; configured?: boolean | 'odd'; workspaceId?: string | null; during?: (page: State) => void; silent?: boolean; fail?: string[] } = {}) {
-  const state: State = { microversion: 'mv1', element: options.elementType === 1 ? 'a1' : 'p1', elementType: options.elementType ?? 0, configuration: {}, broken: false, sent: [] };
-  const answers: Record<string, Answer> = options.answers ?? { E1: edge(0.00031), E2: edge(0.0005), F1: { error: 0, measurements: [{ measurementType: 19, value: 1e-6 }] }, P1: { error: 17, measurements: [] } };
+function edgePage(
+  options: {
+    elementType?: number;
+    answers?: Record<string, Answer>;
+    configured?: boolean | 'odd';
+    workspaceId?: string | null;
+    during?: (page: State) => void;
+    silent?: boolean;
+    fail?: string[];
+  } = {},
+) {
+  const state: State = {
+    microversion: 'mv1',
+    element: options.elementType === 1 ? 'a1' : 'p1',
+    elementType: options.elementType ?? 0,
+    configuration: {},
+    broken: false,
+    sent: [],
+  };
+  const answers: Record<string, Answer> = options.answers ?? {
+    E1: edge(0.00031),
+    E2: edge(0.0005),
+    F1: { error: 0, measurements: [{ measurementType: 19, value: 1e-6 }] },
+    P1: { error: 17, measurements: [] },
+  };
   const message = (name: string) =>
     class {
       [key: string]: unknown;
@@ -39,7 +68,12 @@ function edgePage(options: { elementType?: number; answers?: Record<string, Answ
   // The tab's own microversion never moves here: a read goes by the document's.
   const tab = { get: (key: string) => ({ elementId: state.element, elementType: state.elementType, microversionId: { theId: 'tab' } })[key] };
   const model = {
-    get: (key: string) => ({ workspaceId: options.workspaceId === undefined ? 'w1' : options.workspaceId, documentId: state.broken ? undefined : 'd1', microversionId: { theId: state.microversion } })[key],
+    get: (key: string) =>
+      ({
+        workspaceId: options.workspaceId === undefined ? 'w1' : options.workspaceId,
+        documentId: state.broken ? undefined : 'd1',
+        microversionId: { theId: state.microversion },
+      })[key],
     getActiveElement: () => tab,
   };
   const root = {
@@ -60,7 +94,9 @@ function edgePage(options: { elementType?: number; answers?: Record<string, Answ
   const world = pageWorld(root);
   for (const piece of options.fail ?? []) world.off.set(piece, 'Not found.');
   documentKit(world);
-  world.add({ functions: { 'partStudio.configuration': { places: ['partStudio'], needs: [], run: () => ({ inputs: [], values: { ...state.configuration } }) } } });
+  world.add({
+    functions: { 'partStudio.configuration': { places: ['partStudio'], needs: [], run: () => ({ inputs: [], values: { ...state.configuration } }) } },
+  });
   return { world, state };
 }
 
@@ -77,11 +113,17 @@ describe('model.observation', () => {
   it('observes an Assembly with no configuration, and refuses a configured one it cannot tell apart', async () => {
     expect(await edgePage({ elementType: 1 }).world.call('model.observation', {})).toEqual({ value: { ...seen, elementId: 'a1', place: 'assembly' } });
     expect(await edgePage({ elementType: 1, configured: true }).world.call('model.observation', {})).toMatchObject({ error: { code: 'not-available' } });
-    expect(await edgePage({ elementType: 1, configured: 'odd' }).world.call('model.observation', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('shape') } });
+    expect(await edgePage({ elementType: 1, configured: 'odd' }).world.call('model.observation', {})).toMatchObject({
+      error: { code: 'not-available', message: expect.stringContaining('shape') },
+    });
   });
 
   it('looks for the configurations it reads in an Assembly as in a Part Studio', () => {
-    expect(edgePage({ elementType: 1 }).world.selfTest(false).map((check) => check.piece)).toContain('configurations');
+    expect(
+      edgePage({ elementType: 1 })
+        .world.selfTest(false)
+        .map((check) => check.piece),
+    ).toContain('configurations');
   });
 
   it('refuses a version, which has no workspace, and a place that is no Part Studio or Assembly', async () => {
@@ -123,7 +165,9 @@ describe('model.edgeLengths', () => {
   it('measures past the first 100 edges as limit, and is then not complete', async () => {
     const answers = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`E${i}`, edge(0.001)]));
     const { world, state } = edgePage({ answers });
-    const read = (await world.call('model.edgeLengths', { edges: Object.keys(answers).map((id) => ({ id })) })) as { value: { edges: { error?: { code: string } }[]; complete: boolean } };
+    const read = (await world.call('model.edgeLengths', { edges: Object.keys(answers).map((id) => ({ id })) })) as {
+      value: { edges: { error?: { code: string } }[]; complete: boolean };
+    };
     expect(read.value.edges.filter((e) => e.error?.code === 'limit')).toHaveLength(1);
     expect(read.value.edges.at(-1)?.error?.code).toBe('limit');
     expect(read.value.complete).toBe(false);
@@ -153,9 +197,15 @@ describe('model.edgeLengths', () => {
 
   it('refuses an observation of another tab or document as wrong-target, and reads nothing in its place', async () => {
     const { world, state } = edgePage();
-    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1' }], observation: { ...seen, elementId: 'p2' } })).toMatchObject({ error: { code: 'wrong-target' } });
-    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1' }], observation: { ...seen, documentId: 'd2' } })).toMatchObject({ error: { code: 'wrong-target' } });
-    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1', path: ['I1'] }], observation: { ...seen, place: 'assembly' } })).toMatchObject({ error: { code: 'wrong-target' } });
+    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1' }], observation: { ...seen, elementId: 'p2' } })).toMatchObject({
+      error: { code: 'wrong-target' },
+    });
+    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1' }], observation: { ...seen, documentId: 'd2' } })).toMatchObject({
+      error: { code: 'wrong-target' },
+    });
+    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1', path: ['I1'] }], observation: { ...seen, place: 'assembly' } })).toMatchObject({
+      error: { code: 'wrong-target' },
+    });
     expect(state.sent).toHaveLength(0);
     // Another tab is wrong-target even where its own configuration cannot be read.
     const configured = edgePage({ elementType: 1, configured: true });
@@ -180,7 +230,7 @@ describe('model.edgeLengths', () => {
     expect(await loading.world.call('model.edgeLengths', { edges: [{ id: 'E1', path: ['I1'] }] })).toMatchObject({ error: { code: 'not-available' } });
   });
 
-  it("tells a page it can no longer read apart from another tab", async () => {
+  it('tells a page it can no longer read apart from another tab', async () => {
     const { world } = edgePage({ during: (page) => (page.broken = true) });
     expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1' }, { id: 'E2' }] })).toMatchObject({ error: { code: 'not-available' } });
   });
@@ -189,7 +239,9 @@ describe('model.edgeLengths', () => {
     vi.useFakeTimers();
     try {
       const { world, state } = edgePage({ silent: true });
-      const reading = world.call('model.edgeLengths', { edges: [{ id: 'E1' }, { id: 'E2' }, { id: 'E3' }] }) as Promise<{ value: { edges: { error?: { code: string } }[] } }>;
+      const reading = world.call('model.edgeLengths', { edges: [{ id: 'E1' }, { id: 'E2' }, { id: 'E3' }] }) as Promise<{
+        value: { edges: { error?: { code: string } }[] };
+      }>;
       await vi.advanceTimersByTimeAsync(30_000);
       const read = await reading;
       expect(read.value.edges.map((e) => e.error?.code)).toEqual(['failed', 'failed', 'limit']);
@@ -205,19 +257,52 @@ describe('model.edgeLengths', () => {
     expect(await world.call('model.edgeLengths', { edges: [{ id: '' }] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1', path: [] }] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await world.call('model.edgeLengths', { edges: [{ id: 'E'.repeat(201) }] })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1', path: Array.from({ length: 51 }, () => 'I1') }] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await world.call('model.edgeLengths', { edges: [{ id: 'E1', path: Array.from({ length: 51 }, () => 'I1') }] })).toMatchObject({
+      error: { code: 'invalid-args' },
+    });
     expect(await world.call('model.edgeLengths', { edges: [], observation: { ...seen, place: 'drawing' } })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(await world.call('model.edgeLengths', { edges: [], observation: { ...seen, microversion: 'm'.repeat(201) } })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(await world.call('model.edgeLengths', { edges: Array.from({ length: 10_001 }, () => ({ id: 'E1' })) })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await world.call('model.edgeLengths', { edges: [], observation: { ...seen, microversion: 'm'.repeat(201) } })).toMatchObject({
+      error: { code: 'invalid-args' },
+    });
+    expect(await world.call('model.edgeLengths', { edges: Array.from({ length: 10_001 }, () => ({ id: 'E1' })) })).toMatchObject({
+      error: { code: 'invalid-args' },
+    });
   });
 
   it("refuses just what the contract's schemas refuse, though it checks by hand", async () => {
     const { world } = edgePage();
     const refused = async (args: unknown) => ((await world.call('model.edgeLengths', args)) as { error?: { code: string } }).error?.code === 'invalid-args';
     const long = 'x'.repeat(201);
-    const refs: unknown[] = [{ id: 'E1' }, { id: 'E1', path: ['I1'] }, { id: 'E1', kind: 'edge' }, { id: '' }, { id: long }, { id: 'x'.repeat(200) }, { id: 7 }, { id: 'E1', path: [] }, { id: 'E1', path: ['I1', ''] }, { id: 'E1', path: [long] }, { id: 'E1', path: Array.from({ length: 50 }, () => 'I1') }, { id: 'E1', path: Array.from({ length: 51 }, () => 'I1') }, { id: 'E1', path: 'I1' }, null, 'E1'];
+    const refs: unknown[] = [
+      { id: 'E1' },
+      { id: 'E1', path: ['I1'] },
+      { id: 'E1', kind: 'edge' },
+      { id: '' },
+      { id: long },
+      { id: 'x'.repeat(200) },
+      { id: 7 },
+      { id: 'E1', path: [] },
+      { id: 'E1', path: ['I1', ''] },
+      { id: 'E1', path: [long] },
+      { id: 'E1', path: Array.from({ length: 50 }, () => 'I1') },
+      { id: 'E1', path: Array.from({ length: 51 }, () => 'I1') },
+      { id: 'E1', path: 'I1' },
+      null,
+      'E1',
+    ];
     for (const ref of refs) expect([ref, await refused({ edges: [ref] })]).toEqual([ref, !edgeRef.safeParse(ref).success]);
-    const observations: unknown[] = [seen, { ...seen, place: 'drawing' }, { ...seen, configuration: 3 }, { ...seen, configuration: '' }, { ...seen, microversion: long }, { ...seen, documentId: '' }, { ...seen, note: 'mine' }, { documentId: 'd1' }, [], null];
+    const observations: unknown[] = [
+      seen,
+      { ...seen, place: 'drawing' },
+      { ...seen, configuration: 3 },
+      { ...seen, configuration: '' },
+      { ...seen, microversion: long },
+      { ...seen, documentId: '' },
+      { ...seen, note: 'mine' },
+      { documentId: 'd1' },
+      [],
+      null,
+    ];
     for (const given of observations) expect([given, await refused({ edges: [], observation: given })]).toEqual([given, !observation.safeParse(given).success]);
   });
 
@@ -235,7 +320,11 @@ describe('selection.edgeLengths', () => {
   };
 
   it('measures the selected edges and lists what else is selected', async () => {
-    const { world } = selecting([{ kind: 'edge', id: 'E1', curve: 'line', length: 99 }, { kind: 'face', id: 'F1', surface: 'plane' }, { kind: 'edge', id: 'E2', curve: 'line' }]);
+    const { world } = selecting([
+      { kind: 'edge', id: 'E1', curve: 'line', length: 99 },
+      { kind: 'face', id: 'F1', surface: 'plane' },
+      { kind: 'edge', id: 'E2', curve: 'line' },
+    ]);
     expect(await world.call('selection.edgeLengths', {})).toEqual({
       value: {
         observation: seen,
@@ -251,12 +340,16 @@ describe('selection.edgeLengths', () => {
 
   it('tells nothing selected from no edge selected', async () => {
     expect(await selecting([]).world.call('selection.edgeLengths', {})).toMatchObject({ value: { edges: [], complete: true, skipped: [] } });
-    expect(await selecting([{ kind: 'face', id: 'F1' }]).world.call('selection.edgeLengths', {})).toMatchObject({ value: { edges: [], complete: true, skipped: [{ id: 'F1', kind: 'face' }] } });
+    expect(await selecting([{ kind: 'face', id: 'F1' }]).world.call('selection.edgeLengths', {})).toMatchObject({
+      value: { edges: [], complete: true, skipped: [{ id: 'F1', kind: 'face' }] },
+    });
   });
 
   it('keeps the path of an edge selected in an Assembly', async () => {
     const { world, state } = selecting([{ kind: 'edge', id: 'E1', path: ['I1'] }], { elementType: 1 });
-    expect(await world.call('selection.edgeLengths', {})).toMatchObject({ value: { edges: [{ edge: { id: 'E1', path: ['I1'] }, length: { value: 0.31, unit: 'mm' } }] } });
+    expect(await world.call('selection.edgeLengths', {})).toMatchObject({
+      value: { edges: [{ edge: { id: 'E1', path: ['I1'] }, length: { value: 0.31, unit: 'mm' } }] },
+    });
     expect(state.sent).toEqual([{ ids: ['E1'], path: ['I1'], elementId: 'a1' }]);
   });
 });

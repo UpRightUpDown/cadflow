@@ -67,7 +67,12 @@ async function escapedHost(grants: (base: string) => HostGrants) {
       host.onMessage((message) => resolve(message as never));
       host.onExit(() => reject(new Error('The host stopped before it answered.')));
     });
-    host.post({ inside: join(base, 'data', 'inside.txt'), elsewhere: join(base, 'elsewhere', 'secret.txt'), readOnly: join(base, 'parts', 'new.csv'), link: join(base, 'data', 'out') } as unknown as MainToHost);
+    host.post({
+      inside: join(base, 'data', 'inside.txt'),
+      elsewhere: join(base, 'elsewhere', 'secret.txt'),
+      readOnly: join(base, 'parts', 'new.csv'),
+      link: join(base, 'data', 'out'),
+    } as unknown as MainToHost);
     return { answer: await answer, base };
   } finally {
     host.kill();
@@ -90,7 +95,11 @@ const refusedOutsideTheGrant = {
 
 describe('a host whose vm context is gone', () => {
   it('is still refused everything its grant does not give, by Node itself', { timeout: 20_000 }, async () => {
-    const { answer, base } = await escapedHost((at) => ({ ...none, data: join(at, 'data'), folders: [{ setting: 'acme.parts', path: join(at, 'parts'), write: false }] }));
+    const { answer, base } = await escapedHost((at) => ({
+      ...none,
+      data: join(at, 'data'),
+      folders: [{ setting: 'acme.parts', path: join(at, 'parts'), write: false }],
+    }));
     expect(answer).toEqual({ direct: refusedOutsideTheGrant, 'import()': refusedOutsideTheGrant, '...import()': refusedOutsideTheGrant });
     expect(readFileSync(join(base, 'elsewhere', 'secret.txt'), 'utf8')).toBe('secret');
     expect(existsSync(join(base, 'elsewhere', 'secret.txt.lnk'))).toBe(false);
@@ -105,7 +114,12 @@ describe('a host whose vm context is gone', () => {
 
 describe('hostFlags', () => {
   it('gives its code to read, and nothing else, to a host that asks for nothing', () => {
-    expect(hostFlags(none, '/app/out/main', 512 * 1024 * 1024)).toEqual(['--permission', '--no-experimental-sqlite', '--allow-fs-read=/app/out/main', '--max-old-space-size=512']);
+    expect(hostFlags(none, '/app/out/main', 512 * 1024 * 1024)).toEqual([
+      '--permission',
+      '--no-experimental-sqlite',
+      '--allow-fs-read=/app/out/main',
+      '--max-old-space-size=512',
+    ]);
   });
 });
 
@@ -119,6 +133,10 @@ describe('codeOf', () => {
 
 describe('hostEnv', () => {
   it('passes what programs need and leaves out the rest, such as tokens', () => {
-    expect(hostEnv({ PATH: '/bin', HOME: '/home/a', GITHUB_TOKEN: 'secret', CADFLOW_TEST_RUN: '{"hidden":true}' })).toEqual({ ELECTRON_RUN_AS_NODE: '1', PATH: '/bin', HOME: '/home/a' });
+    expect(hostEnv({ PATH: '/bin', HOME: '/home/a', GITHUB_TOKEN: 'secret', CADFLOW_TEST_RUN: '{"hidden":true}' })).toEqual({
+      ELECTRON_RUN_AS_NODE: '1',
+      PATH: '/bin',
+      HOME: '/home/a',
+    });
   });
 });

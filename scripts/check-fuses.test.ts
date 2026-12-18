@@ -12,7 +12,10 @@ import { checkFuses } from './check-fuses.ts';
 function fakeElectron(path: string, wire: string): void {
   mkdirSync(dirname(path), { recursive: true });
   const sentinel = 'dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX';
-  writeFileSync(path, Buffer.concat([Buffer.from('code before'), Buffer.from(sentinel), Buffer.from([1, wire.length]), Buffer.from(wire), Buffer.from('code after')]));
+  writeFileSync(
+    path,
+    Buffer.concat([Buffer.from('code before'), Buffer.from(sentinel), Buffer.from([1, wire.length]), Buffer.from(wire), Buffer.from('code after')]),
+  );
 }
 
 const macFramework = 'cadflow.app/Contents/Frameworks/Electron Framework.framework/Electron Framework';

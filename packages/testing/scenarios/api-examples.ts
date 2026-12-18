@@ -32,7 +32,11 @@ const branchNamed = /(\.document\.branch\([^,]+, ')([^']+)'/g;
 // A ts block marked module is a package's source file, which `cadflow build` runs, not page code.
 const written = examplesOf(readSources()).filter((example) => example.lang === 'ts' && example.schema !== 'module');
 const named = written.flatMap((example) => [...example.code.matchAll(branchNamed)].map((m) => `${m[2]!} ${runMark}`));
-assert.equal(named.length, written.flatMap((example) => [...example.code.matchAll(/\.document\.branch\(/g)]).length, 'Every example that branches names its workspace in quotes, so the run can mark it.');
+assert.equal(
+  named.length,
+  written.flatMap((example) => [...example.code.matchAll(/\.document\.branch\(/g)]).length,
+  'Every example that branches names its workspace in quotes, so the run can mark it.',
+);
 const branches = [...new Set(named)];
 const examples = written.map((example) => ({ ...example, code: example.code.replaceAll(branchNamed, `$1$2 ${runMark}'`) }));
 const inAssembly = (code: string) => code.includes('cadflow.assembly.');
@@ -190,7 +194,9 @@ try {
   for (const [index, example] of order) {
     if (stage[placeOf(example)] > 0 && !tidied) {
       // The Part Studio is left as it was before the run moves on.
-      console.log(`  took out what the examples added to the Part Studio: ${JSON.stringify((await client.call(commandsRun, { id: 'acme.tidy', args: { keep } })).result)}`);
+      console.log(
+        `  took out what the examples added to the Part Studio: ${JSON.stringify((await client.call(commandsRun, { id: 'acme.tidy', args: { keep } })).result)}`,
+      );
       tidied = true;
     }
     if (placeOf(example) === 'variableStudio' && !inStudioTab) {
@@ -224,14 +230,18 @@ try {
       continue;
     }
     const inPlace = (place: string) =>
-      poll(`the tab on screen back in a ${place} before ${example.where}`, async () => {
-        // The command waits for Acme to start and Onshape to open the document, so not-available is
-        // a fault. A tab that loads again ends the call, which is tried again.
-        const answer = await client.call(commandsRun, { id: 'acme.place' }).catch((error: Error & { code?: string }) => {
-          throw error.code === 'not-available' ? new Stop(error.message) : error;
-        });
-        return answer.result === place;
-      }, 30_000);
+      poll(
+        `the tab on screen back in a ${place} before ${example.where}`,
+        async () => {
+          // The command waits for Acme to start and Onshape to open the document, so not-available is
+          // a fault. A tab that loads again ends the call, which is tried again.
+          const answer = await client.call(commandsRun, { id: 'acme.place' }).catch((error: Error & { code?: string }) => {
+            throw error.code === 'not-available' ? new Stop(error.message) : error;
+          });
+          return answer.result === place;
+        },
+        30_000,
+      );
     const run = async (id: string, args?: { index: number }) => {
       try {
         return (await client.call(commandsRun, { id, args })).result;
@@ -263,7 +273,10 @@ try {
     // What the Variable Studio's examples left in it, as its table shows it.
     if (index === lastInStudio) {
       saw(`the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
-      const studio = (await client.call(commandsRun, { id: 'acme.studioStep' })).result as Record<'before' | 'changed' | 'entries' | 'undone' | 'redone' | 'after' | 'withUse' | 'afterDelete' | 'left', string[]> & { refused: string | null; deleteRefused: string | null };
+      const studio = (await client.call(commandsRun, { id: 'acme.studioStep' })).result as Record<
+        'before' | 'changed' | 'entries' | 'undone' | 'redone' | 'after' | 'withUse' | 'afterDelete' | 'left',
+        string[]
+      > & { refused: string | null; deleteRefused: string | null };
       // The row, its type and two expressions: four entries in Onshape's undo list, one Ctrl+Z.
       assert.equal(studio.entries.length, 4, JSON.stringify(studio.entries));
       assert.deepEqual(studio.changed, [...studio.before, '#roundTrip = 4 deg']);
@@ -274,7 +287,9 @@ try {
       assert.equal(studio.deleteRefused, 'rejected');
       assert.deepEqual(studio.afterDelete, studio.withUse, 'The delete of a variable another uses was taken back.');
       assert.deepEqual(studio.left, studio.before);
-      saw(`a Variable Studio step undid as one: ${JSON.stringify(studio.entries)}; a variable it could not build, and a delete of a variable another uses, were refused and taken back`);
+      saw(
+        `a Variable Studio step undid as one: ${JSON.stringify(studio.entries)}; a variable it could not build, and a delete of a variable another uses, were refused and taken back`,
+      );
     }
   }
   // The setting.changed examples only registered listeners: a change to a setting calls them.
@@ -291,7 +306,11 @@ try {
   if (home) {
     try {
       const goHome = { id: 'acme.goHome', args: { home, names: branches } };
-      const { left } = await poll("the tab back in the run's workspace", async () => (await client.call(commandsRun, goHome)).result as { left: string[] }, 30_000);
+      const { left } = await poll(
+        "the tab back in the run's workspace",
+        async () => (await client.call(commandsRun, goHome)).result as { left: string[] },
+        30_000,
+      );
       if (left.length > 0) console.log(`  deleted the workspaces examples branched and left: ${JSON.stringify(left)}`);
       atHome = true;
     } catch (error) {
@@ -299,7 +318,13 @@ try {
     }
   }
   // Leaves the Assembly and the Part Studio as they were.
-  const cleanup = inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };
+  const cleanup = inAssemblyTab
+    ? keepInAssembly
+      ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } }
+      : null
+    : tidied || !keep
+      ? null
+      : { id: 'acme.tidy', args: { keep } };
   if (cleanup && atHome) {
     const left = await client.call(commandsRun, cleanup).catch((error: unknown) => ({ result: String(error) }));
     console.log(`  took out what the examples added: ${JSON.stringify(left.result)}`);

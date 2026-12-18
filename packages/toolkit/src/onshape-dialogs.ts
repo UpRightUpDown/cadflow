@@ -59,27 +59,36 @@ export function dialogsKit(world: PageWorld): Dialogs {
     isConnected: boolean;
     contains(other: El): boolean;
   }
-  type Feature = { getFeatureType: () => unknown; getFeatureId: () => unknown; getIsNewFeature: () => unknown; parameters?: { getParameterId: () => unknown }[] };
+  type Feature = {
+    getFeatureType: () => unknown;
+    getFeatureId: () => unknown;
+    getIsNewFeature: () => unknown;
+    parameters?: { getParameterId: () => unknown }[];
+  };
   type Controller = { getActiveFeatureController: () => { featureModel?: Feature } | null };
   const doc = any.document as unknown as { querySelector(selector: string): El | null; documentElement: El; body: El | null };
 
-  add({ pieces: {
-    // What says which feature the open dialog edits. The dialog itself is in the page only while
-    // open, so the self-test cannot look for it: the shape check below looks at each one instead.
-    featureDialogs: {
-      places: ['partStudio', 'assembly'],
-      find: () => {
-        const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as Any | undefined;
-        const controller = typeof found?.getOpenDocumentController === 'function' ? (found.getOpenDocumentController as () => unknown)() : undefined;
-        if (controller == null) throw new Missing('Not found.');
-        if (!has(controller, 'getActiveFeatureController')) throw new Missing('Found, but not in the shape cadflow expects.');
-        return controller;
+  add({
+    pieces: {
+      // What says which feature the open dialog edits. The dialog itself is in the page only while
+      // open, so the self-test cannot look for it: the shape check below looks at each one instead.
+      featureDialogs: {
+        places: ['partStudio', 'assembly'],
+        find: () => {
+          const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as
+            | Any
+            | undefined;
+          const controller = typeof found?.getOpenDocumentController === 'function' ? (found.getOpenDocumentController as () => unknown)() : undefined;
+          if (controller == null) throw new Missing('Not found.');
+          if (!has(controller, 'getActiveFeatureController')) throw new Missing('Found, but not in the shape cadflow expects.');
+          return controller;
+        },
       },
+      // The parts of a dialog cadflow relies on, checked as each dialog opens; off once one was not as
+      // expected. Without what says which feature a dialog edits, no dialog can be checked.
+      dialogShape: { places: ['partStudio', 'assembly'], find: () => use('featureDialogs') },
     },
-    // The parts of a dialog cadflow relies on, checked as each dialog opens; off once one was not as
-    // expected. Without what says which feature a dialog edits, no dialog can be checked.
-    dialogShape: { places: ['partStudio', 'assembly'], find: () => use('featureDialogs') },
-  } });
+  });
 
   const rowsOf = (dialog: El) => [...dialog.querySelectorAll(rowSelector)].map((row) => row.getAttribute('data-parameter-id')).filter((row) => row !== null);
   // Looked up each time: Onshape makes a new document controller when the workspace changes.
@@ -201,7 +210,6 @@ export function dialogsKit(world: PageWorld): Dialogs {
     close();
     watchers.clear();
   }
-
 
   return {
     watch(fn) {

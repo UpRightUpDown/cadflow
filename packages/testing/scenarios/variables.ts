@@ -41,7 +41,10 @@ try {
   // #width = 40 mm before every feature, the first extrude's depth on it, then #width = 60 mm.
   partStudioChanged = true;
   const driven = (await run('acme.variables.width')) as { extrude: string; variables: Variable[] };
-  assert.deepEqual(driven.variables.map((v) => [v.name, v.type, v.expression]), [['width', 'length', '60 mm']]);
+  assert.deepEqual(
+    driven.variables.map((v) => [v.name, v.type, v.expression]),
+    [['width', 'length', '60 mm']],
+  );
   saw(`driven: ${JSON.stringify(driven)}`);
   await app.screenshot('width-60');
 
@@ -70,7 +73,10 @@ try {
   assert.deepEqual(kept, { code: 'canceled', message: 'globex.limits stopped this change.' });
   saw(`kept: ${kept.message}`);
   await client.call(settingsSet, { id: 'globex.limits.variables', value: false });
-  assert.deepEqual(((await run('acme.variables.set', { expression: '50 mm' })) as { variables: Variable[] }).variables.map((v) => v.expression), ['50 mm']);
+  assert.deepEqual(
+    ((await run('acme.variables.set', { expression: '50 mm' })) as { variables: Variable[] }).variables.map((v) => v.expression),
+    ['50 mm'],
+  );
 
   // A variable's description is its Variable feature's own parameter, read back as Onshape keeps it.
   const describe = `const width = (await cadflow.partStudio.features()).find((f) => f.type === 'assignVariable');
@@ -82,7 +88,10 @@ try {
   // The configuration inputs of the Part Studio; switching an instance needs a list among them.
   const { inputs, values } = await listed();
   saw(`configuration: ${JSON.stringify({ inputs, values })}`);
-  assert.ok(inputs.some((input) => input.type === 'list'), 'The scratch Part Studio must have a list configuration input.');
+  assert.ok(
+    inputs.some((input) => input.type === 'list'),
+    'The scratch Part Studio must have a list configuration input.',
+  );
   await client.call(tabsOpen, { url: assemblyUrl });
   assert.deepEqual(await run('acme.pairs.tree'), [], 'The scratch Assembly must start empty.');
   pair = (await run('acme.pairs.add')) as Record<string, string>;
@@ -91,7 +100,7 @@ try {
   const switched = (await run('acme.variables.next')) as Record<string, string>;
   const after = (await run('acme.variables.instances')) as Record<string, string>[];
   assert.notDeepEqual(after, before);
-  saw(`switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${(await run('acme.pairs.tree') as string[]).join(', ')}`);
+  saw(`switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${((await run('acme.pairs.tree')) as string[]).join(', ')}`);
   await app.screenshot('configured');
   await run('acme.variables.undo');
   assert.deepEqual(await run('acme.variables.instances'), before, 'A read right after the undo still shows the switched configuration.');

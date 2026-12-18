@@ -76,7 +76,10 @@ export class Approvals {
         request,
         ...(request.name ? { name: request.name } : {}),
         answer: resolve,
-        timer: setTimeout(() => this.#end(entry, { allowed: false, reason: `You did not answer within ${answerWithin / 60_000} minutes, so cadflow refused this change.` }), answerWithin),
+        timer: setTimeout(
+          () => this.#end(entry, { allowed: false, reason: `You did not answer within ${answerWithin / 60_000} minutes, so cadflow refused this change.` }),
+          answerWithin,
+        ),
       };
       this.#waiting.push(entry);
       if (request.document !== null && !request.name) {
@@ -86,7 +89,8 @@ export class Approvals {
         });
       }
       // Asks in one tab share its signal, so each takes its listener away when it ends.
-      const closed = () => this.#end(entry, { allowed: false, reason: typeof ended?.reason === 'string' ? ended.reason : 'The tab closed or loaded again before you answered.' });
+      const closed = () =>
+        this.#end(entry, { allowed: false, reason: typeof ended?.reason === 'string' ? ended.reason : 'The tab closed or loaded again before you answered.' });
       ended?.addEventListener('abort', closed, { once: true });
       entry.forget = () => ended?.removeEventListener('abort', closed);
       this.#onChange();

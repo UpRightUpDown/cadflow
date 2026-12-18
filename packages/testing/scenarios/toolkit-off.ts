@@ -79,8 +79,10 @@ try {
   // The pieces found through the 3D view or the message classes are off, and so is any other piece
   // that reads either itself; pieces that need neither still work.
   const off = checks.filter((c) => !c.ok).map((c) => c.piece);
-  for (const piece of ['viewer', 'partGeometry', 'sketchGeometry', 'standardViews', 'zoomFit', 'cameraAnimation', 'messageClasses']) assert.ok(off.includes(piece), `${piece} is not off`);
-  for (const piece of ['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureDialogs', 'selected', 'selection', 'pointer', 'shownView']) assert.ok(!off.includes(piece), `${piece} is off`);
+  for (const piece of ['viewer', 'partGeometry', 'sketchGeometry', 'standardViews', 'zoomFit', 'cameraAnimation', 'messageClasses'])
+    assert.ok(off.includes(piece), `${piece} is not off`);
+  for (const piece of ['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureDialogs', 'selected', 'selection', 'pointer', 'shownView'])
+    assert.ok(!off.includes(piece), `${piece} is off`);
   await app.windowShot('toolkit-off-notice');
 
   await assert.rejects(client.call(commandsRun, { id: 'acme.views.turn' }), (error: Error) => {

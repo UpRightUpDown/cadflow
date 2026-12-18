@@ -13,11 +13,9 @@ const oxlint = join(here, '..', '..', '..', 'node_modules', 'oxlint', 'bin', 'ox
 
 function lint(): string {
   try {
-    return execFileSync(
-      process.execPath,
-      [oxlint, '-c', join(fixtures, 'oxlintrc.json'), '--disable-nested-config', '--format', 'unix', fixtures],
-      { encoding: 'utf8' },
-    );
+    return execFileSync(process.execPath, [oxlint, '-c', join(fixtures, 'oxlintrc.json'), '--disable-nested-config', '--format', 'unix', fixtures], {
+      encoding: 'utf8',
+    });
   } catch (error) {
     return (error as { stdout: string }).stdout;
   }

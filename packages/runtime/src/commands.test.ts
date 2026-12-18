@@ -52,26 +52,41 @@ describe('Commands', () => {
     const commands = new Commands();
     const chained: (number | undefined)[] = [];
     commands.setChain(async (event, final, { tab }) => (chained.push(tab), { value: await final(event) }));
-    commands.register({ id: 'acme.turn', title: 'Turn', inTab: true, available: ({ tab }) => tab !== 3, capture: ({ tab }) => tab ?? 1, run: (_args, tab) => ({ turned: tab }) });
+    commands.register({
+      id: 'acme.turn',
+      title: 'Turn',
+      inTab: true,
+      available: ({ tab }) => tab !== 3,
+      capture: ({ tab }) => tab ?? 1,
+      run: (_args, tab) => ({ turned: tab }),
+    });
     commands.register({ id: 'app.quit', title: 'Quit', run: () => 'quit' });
     expect(await commands.run('acme.turn', { source: 'outside', tab: 2 })).toEqual({ value: { turned: 2 } });
     expect(await commands.run('acme.turn', { source: 'outside' })).toEqual({ value: { turned: 1 } });
     expect(chained).toEqual([2, undefined]);
-    await expect(commands.run('acme.turn', { source: 'outside', tab: 3 })).rejects.toMatchObject({ code: 'not-available', message: 'Turn cannot run in that tab now.' });
+    await expect(commands.run('acme.turn', { source: 'outside', tab: 3 })).rejects.toMatchObject({
+      code: 'not-available',
+      message: 'Turn cannot run in that tab now.',
+    });
     await expect(commands.run('app.quit', { source: 'outside', tab: 2 })).rejects.toMatchObject({ code: 'not-in-tab' });
     expect(commands.list([], 3).map((c) => c.available)).toEqual([false, false]);
     expect(commands.list([], 2).map((c) => c.available)).toEqual([true, false]);
     expect(commands.list([]).map((c) => c.available)).toEqual([true, true]);
   });
 
-  it("asks whoever started a command, just before its own code starts, whether it still may, after its chain", async () => {
+  it('asks whoever started a command, just before its own code starts, whether it still may, after its chain', async () => {
     const commands = new Commands();
     const order: string[] = [];
     commands.setChain(async (event, final) => (order.push('chain'), { value: await final(event) }));
     commands.register({ id: 'acme.turn', title: 'Turn', run: () => order.push('ran') });
     await commands.run('acme.turn', { source: 'outside', starting: () => order.push('starting') });
     expect(order).toEqual(['chain', 'starting', 'ran']);
-    const refused = commands.run('acme.turn', { source: 'outside', starting: () => { throw new OperationError('canceled', 'Canceled.'); } });
+    const refused = commands.run('acme.turn', {
+      source: 'outside',
+      starting: () => {
+        throw new OperationError('canceled', 'Canceled.');
+      },
+    });
     await expect(refused).rejects.toMatchObject({ code: 'canceled' });
     expect(order.filter((step) => step === 'ran')).toHaveLength(1);
   });
@@ -137,7 +152,10 @@ describe('Commands', () => {
     expect(await commands.run('packages.turnOff', { args: { id: 'acme.views' }, source: 'shell' })).toEqual({ value: 1 });
     await commands.run('tabs.new', { source: 'shell' });
     expect(turnedOff).toEqual(['acme.views']);
-    expect(told).toEqual([['packages.turnOff', true], ['tabs.new', false]]);
+    expect(told).toEqual([
+      ['packages.turnOff', true],
+      ['tabs.new', false],
+    ]);
   });
 
   it('lists what a command must be given, and the access an outside program needs to run it', () => {
@@ -173,7 +191,10 @@ describe('Commands for outside programs', () => {
     const commands = new Commands();
     let ran = 0;
     commands.register({ id: 'outside.allow', title: 'Allow the change', person: true, run: () => ran++ });
-    await expect(commands.run('outside.allow', { source: 'outside' })).rejects.toMatchObject({ code: 'not-allowed', message: expect.stringContaining('Only you can allow the change') });
+    await expect(commands.run('outside.allow', { source: 'outside' })).rejects.toMatchObject({
+      code: 'not-allowed',
+      message: expect.stringContaining('Only you can allow the change'),
+    });
     await commands.run('outside.allow', { source: 'key' });
     expect(ran).toBe(1);
     // keys.add asks this before an outside program binds a key, which runs as the person.
@@ -215,7 +236,12 @@ describe('Commands for outside programs', () => {
       onBehalfOf(callers, () => ended());
       return (await ran).value;
     };
-    expect(await ending(onBehalfOf(['p1'], () => commands.run('acme.build', { source: 'outside' })), [])).toEqual(['p1']);
+    expect(
+      await ending(
+        onBehalfOf(['p1'], () => commands.run('acme.build', { source: 'outside' })),
+        [],
+      ),
+    ).toEqual(['p1']);
     expect(await ending(commands.run('acme.build', { source: 'key' }), ['p1'])).toEqual([]);
   });
 });
@@ -224,7 +250,11 @@ describe('a typed command', () => {
   const short = {
     id: 'shop.short',
     title: 'Find short edges',
-    args: { type: 'object' as const, properties: { under: { type: 'number' as const, minimum: 0 }, strict: { type: 'boolean' as const } }, required: ['under', 'strict'] },
+    args: {
+      type: 'object' as const,
+      properties: { under: { type: 'number' as const, minimum: 0 }, strict: { type: 'boolean' as const } },
+      required: ['under', 'strict'],
+    },
     defaults: { strict: true },
     result: { type: 'array' as const, items: { type: 'number' as const } },
   };
@@ -245,13 +275,27 @@ describe('a typed command', () => {
     const commands = new Commands();
     const finished: unknown[] = [];
     commands.onFinished((event) => finished.push(event));
-    const chain = vi.fn<(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>) => Promise<{ value: unknown }>>(async (event, final) => ({ value: await final(event) }));
+    const chain = vi.fn<(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>) => Promise<{ value: unknown }>>(async (event, final) => ({
+      value: await final(event),
+    }));
     commands.register({ ...short, run });
     commands.setChain(chain);
-    await expect(commands.run('shop.short', { source: 'outside' })).rejects.toMatchObject({ code: 'missing-args', fields: [{ path: 'under', message: expect.any(String) }] });
-    await expect(commands.run('shop.short', { args: { under: 'two' }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under' }] });
-    await expect(commands.run('shop.short', { args: { under: -1 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under' }] });
-    await expect(commands.run('shop.short', { args: { under: 2, extra: 1 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'extra' }] });
+    await expect(commands.run('shop.short', { source: 'outside' })).rejects.toMatchObject({
+      code: 'missing-args',
+      fields: [{ path: 'under', message: expect.any(String) }],
+    });
+    await expect(commands.run('shop.short', { args: { under: 'two' }, source: 'outside' })).rejects.toMatchObject({
+      code: 'invalid-args',
+      fields: [{ path: 'under' }],
+    });
+    await expect(commands.run('shop.short', { args: { under: -1 }, source: 'outside' })).rejects.toMatchObject({
+      code: 'invalid-args',
+      fields: [{ path: 'under' }],
+    });
+    await expect(commands.run('shop.short', { args: { under: 2, extra: 1 }, source: 'outside' })).rejects.toMatchObject({
+      code: 'invalid-args',
+      fields: [{ path: 'extra' }],
+    });
     expect(chain).not.toHaveBeenCalled();
     expect(finished).toEqual([
       { command: 'shop.short', source: 'outside', error: { code: 'missing-args', message: expect.stringContaining('under') } },
@@ -273,7 +317,10 @@ describe('a typed command', () => {
     });
     // A required field the handler dropped is the chain's mistake, not the caller's.
     commands.setChain(async (event, final) => ({ value: await final({ ...event, args: {} }) }));
-    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'key' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under', message: 'Give a value for it' }] });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'key' })).rejects.toMatchObject({
+      code: 'invalid-args',
+      fields: [{ path: 'under', message: 'Give a value for it' }],
+    });
     // A field the handler dropped gets its default again.
     commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { under: 1 } }) }));
     expect(await commands.run('shop.short', { args: { under: 2, strict: false }, source: 'key' })).toEqual({ value: [0.31, 0.5] });
@@ -285,12 +332,18 @@ describe('a typed command', () => {
     const finished: unknown[] = [];
     commands.onFinished((event) => finished.push(event));
     commands.register({ ...short, run: () => ['short'] });
-    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-result', fields: [{ path: '0' }] });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({
+      code: 'invalid-result',
+      fields: [{ path: '0' }],
+    });
     commands.register({ ...short, id: 'shop.short2', run });
     commands.setChain(async (event, final) => (await final(event), { value: 'replaced' }));
     await expect(commands.run('shop.short2', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-result' });
     commands.setChain(async () => ({ value: { held: true }, stoppedBy: 'globex.watch' }));
-    await expect(commands.run('shop.short2', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-result', message: expect.stringContaining('globex.watch') });
+    await expect(commands.run('shop.short2', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({
+      code: 'invalid-result',
+      message: expect.stringContaining('globex.watch'),
+    });
     expect(finished.map((event) => (event as { error?: { code: string } }).error?.code)).toEqual(['invalid-result', 'invalid-result', 'invalid-result']);
   });
 
@@ -348,8 +401,16 @@ describe('a typed command', () => {
 
   it('says why it cannot run, by the reason its owner gives', async () => {
     const commands = new Commands();
-    commands.register({ ...short, available: () => false, unavailable: () => ({ code: 'wrong-place', message: 'Find short edges works in a Part Studio.' }), run });
-    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({ code: 'wrong-place', message: 'Find short edges works in a Part Studio.' });
+    commands.register({
+      ...short,
+      available: () => false,
+      unavailable: () => ({ code: 'wrong-place', message: 'Find short edges works in a Part Studio.' }),
+      run,
+    });
+    await expect(commands.run('shop.short', { args: { under: 2 }, source: 'outside' })).rejects.toMatchObject({
+      code: 'wrong-place',
+      message: 'Find short edges works in a Part Studio.',
+    });
     commands.register({ id: 'acme.turn', title: 'Turn', available: () => false, run });
     await expect(commands.run('acme.turn', { source: 'outside' })).rejects.toMatchObject({ code: 'not-available', message: 'Turn cannot run now.' });
   });
@@ -358,10 +419,22 @@ describe('a typed command', () => {
     const commands = new Commands();
     const ran = vi.fn<typeof run>(run);
     const available = vi.fn<() => boolean>(() => false);
-    commands.register({ ...short, package: 'shop', keys: ['Alt+S'], available, unavailable: () => ({ code: 'wrong-place', message: 'Find short edges works in a Part Studio.' }), run: ran });
+    commands.register({
+      ...short,
+      package: 'shop',
+      keys: ['Alt+S'],
+      available,
+      unavailable: () => ({ code: 'wrong-place', message: 'Find short edges works in a Part Studio.' }),
+      run: ran,
+    });
     commands.register({ id: 'app.approve', title: 'Allow the change', person: true, access: 'full', run: () => undefined });
     // A preset's keys run it with other arguments, so they are not its keys.
-    expect(commands.describe('shop.short', [{ keys: 'Alt+S', command: 'shop.short', runs: true }, { keys: 'Alt+1', command: 'shop.short', runs: true, args: { under: 1 } }] as never)).toEqual({
+    expect(
+      commands.describe('shop.short', [
+        { keys: 'Alt+S', command: 'shop.short', runs: true },
+        { keys: 'Alt+1', command: 'shop.short', runs: true, args: { under: 1 } },
+      ] as never),
+    ).toEqual({
       id: 'shop.short',
       title: 'Find short edges',
       keys: ['Alt+S'],
@@ -389,7 +462,10 @@ describe('a command that picks edges', () => {
     id: 'shop.short',
     title: 'Find short edges',
     package: 'shop',
-    args: { type: 'object' as const, properties: { edges: edgeRefsType, observation: observationType, under: { type: 'string' as const, format: 'positive-length' as const } } },
+    args: {
+      type: 'object' as const,
+      properties: { edges: edgeRefsType, observation: observationType, under: { type: 'string' as const, format: 'positive-length' as const } },
+    },
     defaults: { under: '2 mm' },
     picks: ['edges'],
     run: (args: Record<string, unknown>) => args,
@@ -419,10 +495,19 @@ describe('a command that picks edges', () => {
       });
     }
     // A ref with a length of its own is refused: cadflow measures, a caller only names.
-    await expect(commands.run('shop.short', { args: { edges: [{ id: 'JHK', length: { value: 1, unit: 'mm' } }], observation }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'edges.0.length' }] });
-    await expect(commands.run('shop.short', { args: { edges: [], observation, under: '0 mm' }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under', message: 'This length must be more than zero.' }] });
+    await expect(
+      commands.run('shop.short', { args: { edges: [{ id: 'JHK', length: { value: 1, unit: 'mm' } }], observation }, source: 'outside' }),
+    ).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'edges.0.length' }] });
+    await expect(commands.run('shop.short', { args: { edges: [], observation, under: '0 mm' }, source: 'outside' })).rejects.toMatchObject({
+      code: 'invalid-args',
+      fields: [{ path: 'under', message: 'This length must be more than zero.' }],
+    });
     // What is missing comes first, alone: a length that does not fit waits for the next try.
-    await expect(commands.run('shop.short', { args: { under: '0 mm' }, source: 'outside' })).rejects.toMatchObject({ code: 'missing-args', message: 'Find short edges needs edges.', fields: [{ path: 'edges' }] });
+    await expect(commands.run('shop.short', { args: { under: '0 mm' }, source: 'outside' })).rejects.toMatchObject({
+      code: 'missing-args',
+      message: 'Find short edges needs edges.',
+      fields: [{ path: 'edges' }],
+    });
     expect(run).not.toHaveBeenCalled();
   });
 
@@ -431,8 +516,10 @@ describe('a command that picks edges', () => {
     const run = vi.fn<(args: Record<string, unknown>) => unknown>();
     commands.register({ ...spec, run });
     commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { under: '1 mm' } }) }));
-    await expect(commands.run('shop.short', { args: { edges: [{ id: 'JHK' }], observation }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'edges' }] });
+    await expect(commands.run('shop.short', { args: { edges: [{ id: 'JHK' }], observation }, source: 'outside' })).rejects.toMatchObject({
+      code: 'invalid-args',
+      fields: [{ path: 'edges' }],
+    });
     expect(run).not.toHaveBeenCalled();
   });
 });
-

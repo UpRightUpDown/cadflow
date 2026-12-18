@@ -46,7 +46,13 @@ describe('secretStore', () => {
     const warnings: string[] = [];
     const store = secretStore(profile, (message) => warnings.push(message));
     expect(warnings).toEqual([expect.stringContaining('reads and changes none of them until it starts again')]);
-    for (const use of [() => store.read('acme.old'), () => store.has('acme.old'), () => store.ownedBy('acme'), () => store.write('acme.key', 'sk-1', 'acme'), () => store.forget('acme')]) {
+    for (const use of [
+      () => store.read('acme.old'),
+      () => store.has('acme.old'),
+      () => store.ownedBy('acme'),
+      () => store.write('acme.key', 'sk-1', 'acme'),
+      () => store.forget('acme'),
+    ]) {
       expect(use).toThrow(/could not be opened/);
     }
     // The file opening later changes nothing for this run: it is read once, at start.
@@ -58,18 +64,21 @@ describe('secretStore', () => {
   });
 
   // A profile folder that cannot be read hides whether the file is there; root reads it anyway.
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('takes a profile folder it cannot read as one whose secrets cannot be opened, not as one with none', () => {
-    const profile = mkdtempSync(join(tmpdir(), 'cadflow-secrets-'));
-    secretStore(profile, () => {}).write('acme.old', 'sk-old', 'acme');
-    chmodSync(profile, 0o000);
-    const store = secretStore(profile, () => {});
-    try {
-      expect(() => store.write('acme.key', 'sk-1', 'acme')).toThrow(/could not be opened/);
-    } finally {
-      chmodSync(profile, 0o700);
-    }
-    expect(secretStore(profile, () => {}).ownedBy('acme')).toEqual(['acme.old']);
-  });
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'takes a profile folder it cannot read as one whose secrets cannot be opened, not as one with none',
+    () => {
+      const profile = mkdtempSync(join(tmpdir(), 'cadflow-secrets-'));
+      secretStore(profile, () => {}).write('acme.old', 'sk-old', 'acme');
+      chmodSync(profile, 0o000);
+      const store = secretStore(profile, () => {});
+      try {
+        expect(() => store.write('acme.key', 'sk-1', 'acme')).toThrow(/could not be opened/);
+      } finally {
+        chmodSync(profile, 0o700);
+      }
+      expect(secretStore(profile, () => {}).ownedBy('acme')).toEqual(['acme.old']);
+    },
+  );
 
   it('starts with none when the saved secrets cannot be read, and keeps that file aside before saving one', () => {
     const profile = mkdtempSync(join(tmpdir(), 'cadflow-secrets-'));

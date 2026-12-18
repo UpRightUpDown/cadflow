@@ -53,7 +53,32 @@ export function hostFlags(grants: HostGrants, code: string, memory = hostLimits.
 
 // What a host's process sees of cadflow's environment: what Node and the programs it runs need to
 // work, not whatever tokens the person keeps in theirs.
-const passed = ['PATH', 'PATHEXT', 'SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'LANG', 'LC_ALL', 'TZ', 'USER', 'USERNAME', 'LOGNAME'];
+const passed = [
+  'PATH',
+  'PATHEXT',
+  'SystemRoot',
+  'SystemDrive',
+  'windir',
+  'ComSpec',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'HOME',
+  'USERPROFILE',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'ProgramData',
+  'ProgramFiles',
+  'ProgramFiles(x86)',
+  'ProgramW6432',
+  'CommonProgramFiles',
+  'LANG',
+  'LC_ALL',
+  'TZ',
+  'USER',
+  'USERNAME',
+  'LOGNAME',
+];
 
 export function hostEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const kept: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: '1' };

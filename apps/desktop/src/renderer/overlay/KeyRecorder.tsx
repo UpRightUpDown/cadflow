@@ -74,7 +74,10 @@ export function KeyRecorder({
       if (event.key === 'Backspace' && chords.length > 0 && !event.ctrlKey && !event.altKey && !event.metaKey) {
         return setChords(chords.slice(0, -1));
       }
-      const chord = chordFromInput({ code: event.code, key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey }, layout);
+      const chord = chordFromInput(
+        { code: event.code, key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey },
+        layout,
+      );
       if (chord && chords.length < longest) setChords([...chords, chord]);
     };
     window.addEventListener('keydown', press, true);

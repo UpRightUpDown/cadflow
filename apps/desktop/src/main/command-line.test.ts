@@ -49,7 +49,11 @@ describe('the Path value in a reg file', () => {
   });
 
   it('reads a REG_SZ value', () => {
-    expect(parsePath(exported.replace(/"PATH"=hex[^]*?00,00,00/, '"Path"="C:\\\\Tools;C:\\\\\\"odd\\""'), 'Environment')).toEqual({ name: 'Path', type: 'hex(1)', value: 'C:\\Tools;C:\\"odd"' });
+    expect(parsePath(exported.replace(/"PATH"=hex[^]*?00,00,00/, '"Path"="C:\\\\Tools;C:\\\\\\"odd\\""'), 'Environment')).toEqual({
+      name: 'Path',
+      type: 'hex(1)',
+      value: 'C:\\Tools;C:\\"odd"',
+    });
   });
 
   it('reads past a value whose text has a line that starts like a heading', () => {
@@ -115,22 +119,28 @@ describe.runIf(process.platform === 'win32')('on Windows', () => {
     execFileSync(reg, ['delete', `HKCU\\${key}`, '/f'], { stdio: 'ignore' });
   });
 
-  it('puts the folder on a long PATH and takes it off, keeping the rest as it was', tracked(async () => {
-    const before = `%USERPROFILE%\\bin;C:\\Users\\José\\Tools;${Array.from({ length: 60 }, (_, i) => `C:\\Tools\\tool-${i}\\bin`).join(';')}`;
-    expect(before.length).toBeGreaterThan(1024);
-    execFileSync(reg, ['add', `HKCU\\${key}`, '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', before, '/f'], { stdio: 'ignore' });
-    const original = exported();
-    expect(await line.add()).toContain(folder);
-    expect(await line.remove()).toMatch(/is off/);
-    expect(exported()).toBe(original);
-  }));
+  it(
+    'puts the folder on a long PATH and takes it off, keeping the rest as it was',
+    tracked(async () => {
+      const before = `%USERPROFILE%\\bin;C:\\Users\\José\\Tools;${Array.from({ length: 60 }, (_, i) => `C:\\Tools\\tool-${i}\\bin`).join(';')}`;
+      expect(before.length).toBeGreaterThan(1024);
+      execFileSync(reg, ['add', `HKCU\\${key}`, '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', before, '/f'], { stdio: 'ignore' });
+      const original = exported();
+      expect(await line.add()).toContain(folder);
+      expect(await line.remove()).toMatch(/is off/);
+      expect(exported()).toBe(original);
+    }),
+  );
 
-  it('makes a PATH when there is none, and removes it again', tracked(async () => {
-    execFileSync(reg, ['add', `HKCU\\${key}`, '/f'], { stdio: 'ignore' });
-    await line.add();
-    expect(await line.remove()).toMatch(/is off/);
-    expect(exported()).not.toMatch(/"Path"/i);
-  }));
+  it(
+    'makes a PATH when there is none, and removes it again',
+    tracked(async () => {
+      execFileSync(reg, ['add', `HKCU\\${key}`, '/f'], { stdio: 'ignore' });
+      await line.add();
+      expect(await line.remove()).toMatch(/is off/);
+      expect(exported()).not.toMatch(/"Path"/i);
+    }),
+  );
 });
 
 /** A cadflow.app with its launcher, and the two folders to link it into, neither made yet. */
@@ -204,7 +214,10 @@ describe.skipIf(process.platform === 'win32')('on macOS and Linux', () => {
   it('refuses from an AppImage, whose files go when it quits', async () => {
     const { system, options } = setUp();
     mkdirSync(system);
-    await expect(commandLine({ ...options, platform: 'linux', appImage: true }).add()).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/AppImage/) });
+    await expect(commandLine({ ...options, platform: 'linux', appImage: true }).add()).rejects.toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/AppImage/),
+    });
     expect(existsSync(join(system, 'cadflow'))).toBe(false);
   });
 
@@ -218,7 +231,10 @@ describe.skipIf(process.platform === 'win32')('on macOS and Linux', () => {
 it('says why when it cannot make the folder to link into', async () => {
   const { root, options } = setUp();
   writeFileSync(join(root, 'home'), 'a file where the home folder would be');
-  await expect(commandLine({ ...options, folders: [join(root, 'home/.local/bin')] }).add()).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/could not make/) });
+  await expect(commandLine({ ...options, folders: [join(root, 'home/.local/bin')] }).add()).rejects.toMatchObject({
+    code: 'failed',
+    message: expect.stringMatching(/could not make/),
+  });
 });
 
 it('refuses in a cadflow run from source, which has no launcher', async () => {

@@ -3,7 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { keepDetails } from './cookies.ts';
 
 const now = Date.UTC(2026, 11, 6);
-const base: Cookie = { name: 'sid', value: 'v', domain: 'cad.example.com', hostOnly: true, path: '/', secure: true, httpOnly: true, session: true, sameSite: 'lax' };
+const base: Cookie = {
+  name: 'sid',
+  value: 'v',
+  domain: 'cad.example.com',
+  hostOnly: true,
+  path: '/',
+  secure: true,
+  httpOnly: true,
+  session: true,
+  sameSite: 'lax',
+};
 
 describe('keepDetails', () => {
   it('gives a session cookie an end date, keeping everything else', () => {

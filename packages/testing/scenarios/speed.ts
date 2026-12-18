@@ -46,7 +46,9 @@ const within = <T>(what: string, wait: Promise<T>, ms = 10_000): Promise<T> => {
 // open palette, from ending the wait at once. The page is armed while on screen, before the step
 // that hides it: Chromium slows a page out of sight, and on a busy computer it may not run for minutes.
 const armDrawn = (page: Page, what: string, before: string, condition: string) =>
-  within(what, page.read<void>(`void (window.cadflowDrawn = new Promise((ready) => {
+  within(
+    what,
+    page.read<void>(`void (window.cadflowDrawn = new Promise((ready) => {
     const settled = () => (${before}) && (observer.disconnect(), document.removeEventListener('visibilitychange', settled), ready());
     const observer = new MutationObserver(settled);
     observer.observe(document, { subtree: true, childList: true });
@@ -57,7 +59,8 @@ const armDrawn = (page: Page, what: string, before: string, condition: string) =
     after.port1.onmessage = () => done(performance.timeOrigin + performance.now());
     const check = () => (${condition}) ? after.port2.postMessage(null) : requestAnimationFrame(check);
     requestAnimationFrame(check);
-  })))`));
+  })))`),
+  );
 const drawn = (page: Page, what: string) => within(what, page.read<number>('window.cadflowDrawn'));
 
 // Start: from starting the app to the shell's first frame with something in it.
@@ -69,10 +72,15 @@ for (let i = 0; i < 5; i++) {
     const shell = await findPage(join(app.run, 'profile'), 'the shell page', isShellPage);
     // The page can be found while it is still loading, which ends a read sent to it; the paint is
     // kept in the page's timeline, so reading again loses nothing.
-    const painted = await poll('the shell to draw', () => within('the shell to draw', shell.read<number>(`new Promise((done) => new PerformanceObserver((list) => {
+    const painted = await poll('the shell to draw', () =>
+      within(
+        'the shell to draw',
+        shell.read<number>(`new Promise((done) => new PerformanceObserver((list) => {
       const paint = list.getEntriesByName('first-contentful-paint')[0];
       if (paint) done(performance.timeOrigin + paint.startTime);
-    }).observe({ type: 'paint', buffered: true }))`)));
+    }).observe({ type: 'paint', buffered: true }))`),
+      ),
+    );
     shell.close();
     starts.push(painted - before);
   } finally {

@@ -6,7 +6,16 @@ import type { Operations } from '@cadflow/runtime/operations';
 import { Runs } from '@cadflow/runtime/runs';
 
 /** The run operations: commands asked for now and followed later, by whoever asked. */
-export function registerRuns(operations: Operations, options: { commands: Commands; programs: Programs; log: Log; tabOpen: (tab: number) => boolean; off: (id: string) => { code: string; message: string } | undefined }): void {
+export function registerRuns(
+  operations: Operations,
+  options: {
+    commands: Commands;
+    programs: Programs;
+    log: Log;
+    tabOpen: (tab: number) => boolean;
+    off: (id: string) => { code: string; message: string } | undefined;
+  },
+): void {
   const { commands, programs, log } = options;
   const runs = new Runs({
     commands,

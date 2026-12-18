@@ -23,7 +23,8 @@ export interface Field {
 export type Entries = Record<string, string | boolean>;
 
 // Own keys only: an argument may be named constructor or toString, as the runtime allows.
-const own = <T>(record: Readonly<Record<string, T>> | undefined, name: string): T | undefined => (record && Object.hasOwn(record, name) ? record[name] : undefined);
+const own = <T>(record: Readonly<Record<string, T>> | undefined, name: string): T | undefined =>
+  record && Object.hasOwn(record, name) ? record[name] : undefined;
 
 const plain = (type: ValueType | undefined) => type !== undefined && (type.type === 'string' || type.type === 'number' || type.type === 'integer');
 
@@ -52,12 +53,14 @@ export function fieldsOf(command: Pick<CommandDescription, 'args' | 'defaults' |
   const required = new Set(args.required ?? []);
   const left = fromSelection ? picked(command) : new Set<string>();
   // A field with a default may be left empty even when the command requires it: cadflow fills it in.
-  return Object.entries(args.properties ?? {}).filter(([name]) => !left.has(name)).map(([name, type]) => {
-    const fallback = own(command.defaults, name);
-    // A switch has no way to say "not given", so a yes or no with no default is a choice of three.
-    const kind = type.type === 'boolean' && typeof fallback !== 'boolean' ? 'choice' : kindOf(type);
-    return { name, kind, type, required: required.has(name) && fallback === undefined, fallback };
-  });
+  return Object.entries(args.properties ?? {})
+    .filter(([name]) => !left.has(name))
+    .map(([name, type]) => {
+      const fallback = own(command.defaults, name);
+      // A switch has no way to say "not given", so a yes or no with no default is a choice of three.
+      const kind = type.type === 'boolean' && typeof fallback !== 'boolean' ? 'choice' : kindOf(type);
+      return { name, kind, type, required: required.has(name) && fallback === undefined, fallback };
+    });
 }
 
 /** A switch starts at its default; every box starts empty, so a default stays cadflow's to fill. */
@@ -75,7 +78,10 @@ function valueOf(field: Field, entry: string): Json {
     case 'choice':
       return field.type.type === 'boolean' ? entry === 'true' : field.type.type === 'string' ? entry : numberOr(entry);
     case 'list': {
-      const items = entry.split(',').map((item) => item.trim()).filter((item) => item !== '');
+      const items = entry
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item !== '');
       return field.type.items?.type === 'string' ? items : items.map(numberOr);
     }
     case 'json':
@@ -99,14 +105,14 @@ export function argsOf(fields: readonly Field[], entries: Entries): JsonObject {
     const entry = own(entries, field.name);
     if (typeof entry === 'boolean') {
       if (entry !== field.fallback) args[field.name] = entry;
-    }
-    else if (entry !== undefined && entry.trim() !== '') args[field.name] = valueOf(field, entry);
+    } else if (entry !== undefined && entry.trim() !== '') args[field.name] = valueOf(field, entry);
   }
   return args;
 }
 
 /** The problems of a refusal that belong beside the form's boxes: only those of what was given, not of a bad answer. */
-export const givenProblems = (error: { code: string; fields: readonly FieldProblem[] }) => (error.code === 'missing-args' || error.code === 'invalid-args' ? error.fields : []);
+export const givenProblems = (error: { code: string; fields: readonly FieldProblem[] }) =>
+  error.code === 'missing-args' || error.code === 'invalid-args' ? error.fields : [];
 
 /** cadflow's word on each field, by field name. The rest is in the message of the error that carries them. */
 export function problemsByField(fields: readonly Field[], problems: readonly FieldProblem[]): Map<string, string[]> {
@@ -142,10 +148,12 @@ function sampleOf(type: ValueType): Json {
     case 'array':
       return type.items ? [sampleOf(type.items)] : [];
     case 'object':
-      return Object.fromEntries((type.required ?? []).flatMap((name) => {
-        const property = own(type.properties, name);
-        return property ? [[name, sampleOf(property)]] : [];
-      }));
+      return Object.fromEntries(
+        (type.required ?? []).flatMap((name) => {
+          const property = own(type.properties, name);
+          return property ? [[name, sampleOf(property)]] : [];
+        }),
+      );
   }
 }
 

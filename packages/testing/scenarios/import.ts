@@ -20,20 +20,47 @@ type Tab = { elementId: string; name: string; type: string };
 type Imported = { file: { elementId: string; name: string }; tabs: Tab[] };
 type Failed = { code: string; message: string };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
-const importing = async (file: { name: string; data: string }, options: Record<string, unknown> = {}) => (await evaluate(`return await cadflow.document.import(${JSON.stringify(file)}, ${JSON.stringify(options)});`)) as Imported & Failed;
+const evaluate = (code: string) =>
+  app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
+const importing = async (file: { name: string; data: string }, options: Record<string, unknown> = {}) =>
+  (await evaluate(`return await cadflow.document.import(${JSON.stringify(file)}, ${JSON.stringify(options)});`)) as Imported & Failed;
 const tabAddress = (elementId: string) => elementAddress(document, elementId)!;
 const named = (tabs: Tab[]) => tabs.map((t) => `${t.name} (${t.type})`).join(', ');
 const open = (url: string) => client.call(tabsOpen, { url });
-const volume = async (parts?: string[]) => ((await evaluate(`return await cadflow.partStudio.massProperties(${JSON.stringify(parts)});`)) as { volume: number }).volume;
+const volume = async (parts?: string[]) =>
+  ((await evaluate(`return await cadflow.partStudio.massProperties(${JSON.stringify(parts)});`)) as { volume: number }).volume;
 
 // A binary STL of a cube with sides of one unit: an 80-byte header, the triangle count, 50 bytes each.
 function cube(): string {
-  const corners = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
-  const faces = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+  const corners = [
+    [0, 0, 0],
+    [1, 0, 0],
+    [1, 1, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [1, 0, 1],
+    [1, 1, 1],
+    [0, 1, 1],
+  ];
+  const faces = [
+    [0, 2, 1],
+    [0, 3, 2],
+    [4, 5, 6],
+    [4, 6, 7],
+    [0, 1, 5],
+    [0, 5, 4],
+    [1, 2, 6],
+    [1, 6, 5],
+    [2, 3, 7],
+    [2, 7, 6],
+    [3, 0, 4],
+    [3, 4, 7],
+  ];
   const stl = Buffer.alloc(84 + 50 * faces.length);
   stl.writeUInt32LE(faces.length, 80);
-  faces.forEach((face, i) => face.forEach((corner, k) => corners[corner]!.forEach((value, axis) => stl.writeFloatLE(value, 84 + 50 * i + 12 + 12 * k + 4 * axis))));
+  faces.forEach((face, i) =>
+    face.forEach((corner, k) => corners[corner]!.forEach((value, axis) => stl.writeFloatLE(value, 84 + 50 * i + 12 + 12 * k + 4 * axis))),
+  );
   return stl.toString('base64');
 }
 // A one-pixel PNG.
@@ -88,10 +115,15 @@ try {
   // instances: Onshape makes the file of a one-instance assembly into a Part Studio alone.
   await open(assembly);
   const from = elementIdOf(document)!;
-  await evaluate(`return await cadflow.assembly.change([{ insert: { from: '${from}', part: '${part.id}' } }, { insert: { from: '${from}', part: '${part.id}', at: [100, 0, 0] } }]);`);
+  await evaluate(
+    `return await cadflow.assembly.change([{ insert: { from: '${from}', part: '${part.id}' } }, { insert: { from: '${from}', part: '${part.id}', at: [100, 0, 0] } }]);`,
+  );
   const whole = (await evaluate("return await cadflow.assembly.export({ format: 'step' });")) as { name: string; data: string };
   const kept = await importing({ name: 'Import assembly.step', data: whole.data });
-  assert.ok(kept.tabs?.some((t) => t.type === 'assembly'), JSON.stringify(kept));
+  assert.ok(
+    kept.tabs?.some((t) => t.type === 'assembly'),
+    JSON.stringify(kept),
+  );
   saw(`Assembly STEP: ${named(kept.tabs)}`);
   const combined = await importing({ name: 'Import combined.step', data: whole.data }, { singlePartStudio: true });
   assert.ok(combined.tabs?.length > 0 && combined.tabs.every((t) => t.type === 'partStudio'), JSON.stringify(combined));

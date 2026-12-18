@@ -10,7 +10,6 @@ import { call, failureMessage } from '../bridge.ts';
 import { KeyRecorder, KeysTaken } from './KeyRecorder.tsx';
 import { matches, NoMatch, Screen } from './Screen.tsx';
 
-
 // Where a binding's command runs and whose binding it is. Most run anywhere and come from cadflow,
 // so those cells stay blank and the rows that differ stand out.
 function placesOf(state: ShellState, command: string): string {
@@ -26,17 +25,7 @@ function sourceOf(state: ShellState, binding: Binding): string {
 const idOf = (binding: Binding) => `${binding.command} ${binding.keys} ${binding.source} ${binding.entry ?? ''}`;
 
 // Listens for the keys of a new binding; a key that is already some command's says so.
-function Recorder({
-  state,
-  command,
-  onDone,
-  replacing,
-}: {
-  state: ShellState;
-  command: CommandInfo;
-  replacing: Binding | null;
-  onDone: () => void;
-}) {
+function Recorder({ state, command, onDone, replacing }: { state: ShellState; command: CommandInfo; replacing: Binding | null; onDone: () => void }) {
   return (
     <KeyRecorder
       platform={state.platform}
@@ -73,7 +62,10 @@ type Editing = { command: string; replacing: Binding | null } | null;
 const entryOf = (binding: Binding) => (binding.entry === undefined ? {} : { entry: binding.entry });
 
 // A preset's values on one line, such as under: "0.5 mm", count: 3.
-const presetText = (args: NonNullable<Binding['args']>) => Object.entries(args).map(([name, value]) => `${name}: ${JSON.stringify(value)}`).join(', ');
+const presetText = (args: NonNullable<Binding['args']>) =>
+  Object.entries(args)
+    .map(([name, value]) => `${name}: ${JSON.stringify(value)}`)
+    .join(', ');
 
 /**
  * Every binding with its command, keys, the places it runs in and its source, where
@@ -94,14 +86,14 @@ export function KeysScreen({ state }: { state: ShellState }) {
   // Only a preset gives a key what a command must be given, and a preset is saved from the
   // command's page in the palette, so such a command shows here only once a key is bound to it.
   const commands = state.commands.filter(
-    (c) => (!c.takes || state.bindings.some((b) => b.command === c.id)) && matches(search, c.title, c.id, ...state.bindings.filter((b) => b.command === c.id).map((b) => b.keys)),
+    (c) =>
+      (!c.takes || state.bindings.some((b) => b.command === c.id)) &&
+      matches(search, c.title, c.id, ...state.bindings.filter((b) => b.command === c.id).map((b) => b.keys)),
   );
 
   return (
     <Screen title="Keys" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.screen === 'keys')}>
-      {refused && !commands.some((c) => c.id === refused.command) && (
-        <Notice tone="error">{refused.message}</Notice>
-      )}
+      {refused && !commands.some((c) => c.id === refused.command) && <Notice tone="error">{refused.message}</Notice>}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_88px_72px] gap-x-4 text-xs text-muted-foreground">
         <span>Command</span>
         <span>Keys</span>
@@ -109,7 +101,9 @@ export function KeysScreen({ state }: { state: ShellState }) {
         <span>From</span>
       </div>
       <div className="-mt-2 divide-y divide-border">
-        {commands.length === 0 && <NoMatch what="command or key" search={search} looksAt="each command's name and id, and its keys" onClear={() => setSearch('')} />}
+        {commands.length === 0 && (
+          <NoMatch what="command or key" search={search} looksAt="each command's name and id, and its keys" onClear={() => setSearch('')} />
+        )}
         {commands.map((command) => {
           const bindings = state.bindings.filter((b) => b.command === command.id);
           const adding = editing?.command === command.id && editing.replacing === null;
@@ -147,9 +141,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
                         {/* Wrapped in full, since a preset can be long and is read nowhere else on screen. */}
                         {binding.args && <p className="text-xs wrap-anywhere text-muted-foreground">{presetText(binding.args)}</p>}
                         <Clash binding={binding} state={state} />
-                        {refused?.id === idOf(binding) && (
-                          <Notice tone="error">{refused.message}</Notice>
-                        )}
+                        {refused?.id === idOf(binding) && <Notice tone="error">{refused.message}</Notice>}
                       </div>
                     )}
                     <span className="pt-1 text-sm text-muted-foreground">{placesOf(state, binding.command)}</span>

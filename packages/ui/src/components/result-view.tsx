@@ -49,6 +49,10 @@ export function ResultView({ value }: { value: JsonObject[string] | undefined })
         </div>
       );
     case 'json':
-      return <pre className="max-h-96 overflow-auto rounded-md border border-border bg-surface p-2 font-mono text-xs whitespace-pre-wrap break-words text-foreground">{shape.text}</pre>;
+      return (
+        <pre className="max-h-96 overflow-auto rounded-md border border-border bg-surface p-2 font-mono text-xs whitespace-pre-wrap break-words text-foreground">
+          {shape.text}
+        </pre>
+      );
   }
 }

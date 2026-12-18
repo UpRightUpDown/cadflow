@@ -18,7 +18,12 @@ type PlannedGeometry = { ids: string[] } | { sketchRegions: string } | { feature
  * geometry or features, a lookup table's choices such as a hole's size, or an array's items, each
  * with its own parameters.
  */
-export type PlannedValue = { boolean: boolean } | { text: string } | { geometry: PlannedGeometry[] } | { lookup: Record<string, ConfigurationValue> } | { items: Record<string, PlannedValue>[] };
+export type PlannedValue =
+  | { boolean: boolean }
+  | { text: string }
+  | { geometry: PlannedGeometry[] }
+  | { lookup: Record<string, ConfigurationValue> }
+  | { items: Record<string, PlannedValue>[] };
 type PlannedEntity =
   | { line: string; x: number; y: number; dx: number; dy: number; length: number; construction: boolean }
   | { circle: string; x: number; y: number; radius: number; construction: boolean }
@@ -44,7 +49,20 @@ interface PlannedConstraint {
   value?: string;
   direction?: 'MINIMUM' | 'HORIZONTAL' | 'VERTICAL';
 }
-type ConstraintType = 'COINCIDENT' | 'PARALLEL' | 'VERTICAL' | 'HORIZONTAL' | 'PERPENDICULAR' | 'CONCENTRIC' | 'TANGENT' | 'EQUAL' | 'LENGTH' | 'DISTANCE' | 'RADIUS' | 'FIX' | 'DIAMETER';
+type ConstraintType =
+  | 'COINCIDENT'
+  | 'PARALLEL'
+  | 'VERTICAL'
+  | 'HORIZONTAL'
+  | 'PERPENDICULAR'
+  | 'CONCENTRIC'
+  | 'TANGENT'
+  | 'EQUAL'
+  | 'LENGTH'
+  | 'DISTANCE'
+  | 'RADIUS'
+  | 'FIX'
+  | 'DIAMETER';
 /** A tab in a version of another document, by Onshape's ids. */
 export interface OtherDocumentTab {
   documentId: string;
@@ -83,7 +101,8 @@ const name = z.string().min(1).max(200);
 const onshapeId = z.string().regex(/^[0-9a-f]{24}$/, "an Onshape id is 24 digits and letters a to f, as in the tab's address");
 /** A tab of this document by its name or id, or a tab in a version of another document by Onshape's ids. */
 export const insertFrom = z.union([name, z.strictObject({ documentId: onshapeId, versionId: onshapeId, elementId: onshapeId })], {
-  error: "give a tab of this document by its name or id, or a tab in a version of another document as { documentId, versionId, elementId }, the ids in that version's address",
+  error:
+    "give a tab of this document by its name or id, or a tab in a version of another document as { documentId, versionId, elementId }, the ids in that version's address",
 });
 const point = z.tuple([z.number().finite(), z.number().finite()]);
 const expression = z.string().min(1).max(500);
@@ -122,12 +141,37 @@ const entity = z.union([
   z.strictObject({ line: id, from: point, to: point, construction: z.boolean().optional() }),
   z.strictObject({ circle: id, center: point, radius: z.number().finite().positive(), construction: z.boolean().optional() }),
   z.strictObject({ rectangle: id, from: point, to: point }),
-  z.strictObject({ arc: id, center: point, from: point, to: point, radius: z.number().finite().positive().optional(), clockwise: z.boolean().optional(), construction: z.boolean().optional() }),
+  z.strictObject({
+    arc: id,
+    center: point,
+    from: point,
+    to: point,
+    radius: z.number().finite().positive().optional(),
+    clockwise: z.boolean().optional(),
+    construction: z.boolean().optional(),
+  }),
   z.strictObject({ point: id, at: point, construction: z.boolean().optional() }),
-  z.strictObject({ ellipse: id, center: point, radius: z.number().finite().positive(), minorRadius: z.number().finite().positive(), angle: z.number().finite().optional(), construction: z.boolean().optional() }),
-  z.strictObject({ spline: z.array(point).min(2, 'A spline goes through at least 2 points.').max(100), closed: z.boolean().optional(), construction: z.boolean().optional() }),
+  z.strictObject({
+    ellipse: id,
+    center: point,
+    radius: z.number().finite().positive(),
+    minorRadius: z.number().finite().positive(),
+    angle: z.number().finite().optional(),
+    construction: z.boolean().optional(),
+  }),
+  z.strictObject({
+    spline: z.array(point).min(2, 'A spline goes through at least 2 points.').max(100),
+    closed: z.boolean().optional(),
+    construction: z.boolean().optional(),
+  }),
   z.strictObject({ slot: id, width: z.number().finite().positive(), construction: z.boolean().optional() }),
-  z.strictObject({ text: z.string().min(1).max(500), at: point, height: z.number().finite().positive(), font: z.string().min(1).optional(), construction: z.boolean().optional() }),
+  z.strictObject({
+    text: z.string().min(1).max(500),
+    at: point,
+    height: z.number().finite().positive(),
+    font: z.string().min(1).optional(),
+    construction: z.boolean().optional(),
+  }),
 ]);
 const pair = z.tuple([id, id]);
 const constraint = z.union([
@@ -150,7 +194,13 @@ const constraint = z.union([
 const kinds = {
   add: z.strictObject({ add: z.strictObject({ type: name, name: name.optional(), ref: id.optional(), parameters: parameters.optional() }) }),
   sketch: z.strictObject({
-    sketch: z.strictObject({ on: geometry, name: name.optional(), ref: id.optional(), entities: z.array(entity).max(500), constraints: z.array(constraint).max(1000).optional() }),
+    sketch: z.strictObject({
+      on: geometry,
+      name: name.optional(),
+      ref: id.optional(),
+      entities: z.array(entity).max(500),
+      constraints: z.array(constraint).max(1000).optional(),
+    }),
   }),
   edit: z.strictObject({ edit: id, parameters }),
   rename: z.strictObject({ rename: id, name }),
@@ -161,8 +211,17 @@ const kinds = {
   part: z.strictObject({
     part: id,
     name: name.optional(),
-    material: z.union([z.strictObject({ name, density: z.number().finite().positive() }), z.strictObject({ from: id }), z.strictObject({ name, library: name.optional() })]).optional(),
-    color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a color is #rrggbb, such as #ff0000').optional(),
+    material: z
+      .union([
+        z.strictObject({ name, density: z.number().finite().positive() }),
+        z.strictObject({ from: id }),
+        z.strictObject({ name, library: name.optional() }),
+      ])
+      .optional(),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, 'a color is #rrggbb, such as #ff0000')
+      .optional(),
     opacity: z.number().min(0).max(1).optional(),
   }),
   folder: z.strictObject({ folder: z.strictObject({ name, holds: z.array(id).min(1).max(500), ref: id.optional() }) }),
@@ -182,10 +241,14 @@ const kinds = {
   addOption: z.strictObject({ addOption: id, name }),
   renameInput: z.strictObject({ renameInput: id, name }),
   deleteInput: z.strictObject({ deleteInput: id }),
-  configuration: z.strictObject({ configuration: z.record(id, configurationValue).refine((values) => Object.keys(values).length > 0, 'name at least one input and its value') }),
+  configuration: z.strictObject({
+    configuration: z.record(id, configurationValue).refine((values) => Object.keys(values).length > 0, 'name at least one input and its value'),
+  }),
   passThrough: z.strictObject({ passThrough: id, to: id }),
   useVariableStudio: z.strictObject({ useVariableStudio: name }),
-  insert: z.strictObject({ insert: z.strictObject({ from: insertFrom, part: name, configuration: configuration.optional(), name: name.optional(), ref: id.optional() }) }),
+  insert: z.strictObject({
+    insert: z.strictObject({ from: insertFrom, part: name, configuration: configuration.optional(), name: name.optional(), ref: id.optional() }),
+  }),
 };
 /** The keys that name a kind of change, one of which each change has. */
 export const partStudioKinds = Object.keys(kinds);
@@ -228,7 +291,8 @@ function formOf<T extends z.ZodType>(schema: T, change: object): T {
   const forms = schema.options as z.ZodObject[];
   const keys = Object.keys(change);
   const fits = (form: z.ZodObject) => keys.filter((key) => key in form.shape).length;
-  return (forms.find((form) => keys.every((key) => key in form.shape)) ?? forms.reduce((best, form) => (fits(form) > fits(best) ? form : best))) as unknown as T;
+  return (forms.find((form) => keys.every((key) => key in form.shape)) ??
+    forms.reduce((best, form) => (fits(form) > fits(best) ? form : best))) as unknown as T;
 }
 
 // A list is geometry or features when it is a valid list of them, and an array's items otherwise:
@@ -240,7 +304,9 @@ function planValue(v: z.infer<typeof value>): PlannedValue {
   if (!Array.isArray(v)) return { lookup: v };
   const list = geometryList.safeParse(v);
   if (list.success) return { geometry: list.data.map(planGeometry) };
-  return { items: (v as Record<string, z.infer<typeof plain>>[]).map((item) => Object.fromEntries(Object.entries(item).map(([k, inner]) => [k, planValue(inner)]))) };
+  return {
+    items: (v as Record<string, z.infer<typeof plain>>[]).map((item) => Object.fromEntries(Object.entries(item).map(([k, inner]) => [k, planValue(inner)]))),
+  };
 }
 
 export function planParameters(given: z.infer<typeof parameters> | undefined): Record<string, PlannedValue> {
@@ -274,11 +340,13 @@ function planInput(given: z.infer<typeof kinds.addInput>['addInput']): PlannedIn
   }
   only(type, ['default', 'min', 'max', ...(type === 'length' || type === 'angle' ? ['units'] : [])]);
   const { default: start, min, max } = given;
-  if (typeof start !== 'number' || min === undefined || max === undefined) throw about(`a ${type} input takes a default, a min and a max, as numbers${type === 'length' || type === 'angle' ? ' in its units' : ''}.`);
+  if (typeof start !== 'number' || min === undefined || max === undefined)
+    throw about(`a ${type} input takes a default, a min and a max, as numbers${type === 'length' || type === 'angle' ? ' in its units' : ''}.`);
   if (!(min <= start && start <= max)) throw about(`the default of ${input} is between its min and max.`);
   if (type === 'integer' && ![start, min, max].every(Number.isInteger)) throw about(`an integer input's default, min and max are whole numbers.`);
   const units = type === 'length' || type === 'angle' ? (given.units ?? unitsOf[type][0]) : '';
-  if (units && !(unitsOf[type as 'length' | 'angle'] as readonly string[]).includes(units)) throw about(`a ${type} input's units are ${unitsOf[type as 'length' | 'angle'].join(', ')}.`);
+  if (units && !(unitsOf[type as 'length' | 'angle'] as readonly string[]).includes(units))
+    throw about(`a ${type} input's units are ${unitsOf[type as 'length' | 'angle'].join(', ')}.`);
   return { ...base, type, default: start, min, max, units };
 }
 
@@ -302,13 +370,25 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
     else if ('arc' in e) entities.push(arc(e.arc, e.center, e.from, e.to, e.radius, e.clockwise ?? false, construction));
     else if ('point' in e) entities.push({ point: e.point, x: meters(e.at[0]), y: meters(e.at[1]), construction });
     else if ('ellipse' in e) {
-      if (e.minorRadius > e.radius) throw about(`ellipse ${e.ellipse} has a minor radius larger than its radius. Give the larger as radius, and turn it with angle.`);
+      if (e.minorRadius > e.radius)
+        throw about(`ellipse ${e.ellipse} has a minor radius larger than its radius. Give the larger as radius, and turn it with angle.`);
       const angle = ((e.angle ?? 0) * Math.PI) / 180;
-      entities.push({ ellipse: e.ellipse, x: meters(e.center[0]), y: meters(e.center[1]), radius: meters(e.radius), minorRadius: meters(e.minorRadius), dirX: Math.cos(angle), dirY: Math.sin(angle), construction });
+      entities.push({
+        ellipse: e.ellipse,
+        x: meters(e.center[0]),
+        y: meters(e.center[1]),
+        radius: meters(e.radius),
+        minorRadius: meters(e.minorRadius),
+        dirX: Math.cos(angle),
+        dirY: Math.sin(angle),
+        construction,
+      });
     } else if ('spline' in e) {
       const [first, last] = [e.spline[0]!, e.spline.at(-1)!];
-      if (e.spline.some((p, i) => i > 0 && p[0] === e.spline[i - 1]![0] && p[1] === e.spline[i - 1]![1])) throw about('A spline goes through the same point twice in a row.');
-      if ((e.closed ?? false) && first[0] === last[0] && first[1] === last[1]) throw about('A closed spline joins its last point to its first: leave out the repeated first point at its end.');
+      if (e.spline.some((p, i) => i > 0 && p[0] === e.spline[i - 1]![0] && p[1] === e.spline[i - 1]![1]))
+        throw about('A spline goes through the same point twice in a row.');
+      if ((e.closed ?? false) && first[0] === last[0] && first[1] === last[1])
+        throw about('A closed spline joins its last point to its first: leave out the repeated first point at its end.');
       if ((e.closed ?? false) && e.spline.length < 3) throw about('A closed spline goes through at least 3 points.');
       tools.push({ spline: e.spline.map(at), closed: e.closed ?? false, construction });
     } else if ('slot' in e) tools.push({ slot: e.slot, width: meters(e.width), construction });
@@ -319,9 +399,16 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
       const [y1, y2] = [Math.min(e.from[1], e.to[1]), Math.max(e.from[1], e.to[1])];
       if (x1 === x2 || y1 === y2) throw about(`rectangle ${e.rectangle} has no width or no height.`);
       const r = e.rectangle;
-      entities.push(line(`${r}.bottom`, [x1, y1], [x2, y1], false), line(`${r}.right`, [x2, y1], [x2, y2], false), line(`${r}.top`, [x2, y2], [x1, y2], false), line(`${r}.left`, [x1, y2], [x1, y1], false));
+      entities.push(
+        line(`${r}.bottom`, [x1, y1], [x2, y1], false),
+        line(`${r}.right`, [x2, y1], [x2, y2], false),
+        line(`${r}.top`, [x2, y2], [x1, y2], false),
+        line(`${r}.left`, [x1, y2], [x1, y1], false),
+      );
       const sides = ['bottom', 'right', 'top', 'left'];
-      sides.forEach((side, i) => constraints.push({ id: `${r}.corner${i + 1}`, type: 'COINCIDENT', first: `${r}.${side}.end`, second: `${r}.${sides[(i + 1) % 4]}.start` }));
+      sides.forEach((side, i) =>
+        constraints.push({ id: `${r}.corner${i + 1}`, type: 'COINCIDENT', first: `${r}.${side}.end`, second: `${r}.${sides[(i + 1) % 4]}.start` }),
+      );
       constraints.push(
         { id: `${r}.level1`, type: 'HORIZONTAL', first: `${r}.bottom` },
         { id: `${r}.level2`, type: 'HORIZONTAL', first: `${r}.top` },
@@ -333,7 +420,15 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
   // What a constraint may name: each entity, and the points Onshape gives it.
   const names = new Set<string>();
   const parts = (e: PlannedEntity): [string, string[]] =>
-    'line' in e ? [e.line, ['', '.start', '.end']] : 'arc' in e ? [e.arc, ['', '.start', '.end', '.center']] : 'point' in e ? [e.point, ['']] : 'circle' in e ? [e.circle, ['', '.center']] : [e.ellipse, ['', '.center']];
+    'line' in e
+      ? [e.line, ['', '.start', '.end']]
+      : 'arc' in e
+        ? [e.arc, ['', '.start', '.end', '.center']]
+        : 'point' in e
+          ? [e.point, ['']]
+          : 'circle' in e
+            ? [e.circle, ['', '.center']]
+            : [e.ellipse, ['', '.center']];
   for (const entityId of entities.map((e) => parts(e)[0])) {
     if (names.has(entityId)) throw about(`two sketch entities are named ${entityId}.`);
     if (entityId.startsWith('cadflow.')) throw about(`${entityId} starts with cadflow., which cadflow keeps for the constraints it names.`);
@@ -348,7 +443,9 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
   }
   for (const t of tools) {
     if ('slot' in t && !entities.some((e) => ('line' in e && e.line === t.slot) || ('arc' in e && e.arc === t.slot))) {
-      throw about(`A slot goes around ${t.slot}, which is no line or arc of the sketch. Draw the slot's path as a line or arc, often a construction one, and name it.`);
+      throw about(
+        `A slot goes around ${t.slot}, which is no line or arc of the sketch. Draw the slot's path as a line or arc, often a construction one, and name it.`,
+      );
     }
   }
   (given.constraints ?? []).forEach((c, index) => {
@@ -357,7 +454,9 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
     const [first, second] = Array.isArray(named) ? named : [named];
     for (const ref of [first, second]) {
       if (ref !== undefined && !names.has(ref)) {
-        throw about(`constraint ${index + 1} names ${ref}, which is not in the sketch. Name an entity, or a point such as line.start, arc.end or circle.center.`);
+        throw about(
+          `constraint ${index + 1} names ${ref}, which is not in the sketch. Name an entity, or a point such as line.start, arc.end or circle.center.`,
+        );
       }
     }
     // An id no entity a package names is likely to have.
@@ -372,7 +471,15 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
   return { plane, ...(given.ref ? { ref: given.ref } : {}), ...(given.name ? { name: given.name } : {}), entities, tools, constraints };
 }
 
-function arc(arcId: string, center: [number, number], from: [number, number], to: [number, number], radius: number | undefined, clockwise: boolean, construction: boolean): PlannedEntity {
+function arc(
+  arcId: string,
+  center: [number, number],
+  from: [number, number],
+  to: [number, number],
+  radius: number | undefined,
+  clockwise: boolean,
+  construction: boolean,
+): PlannedEntity {
   const [fx, fy, tx, ty] = [from[0] - center[0], from[1] - center[1], to[0] - center[0], to[1] - center[1]];
   if (Math.hypot(fx, fy) === 0) throw about(`arc ${arcId} starts at its center.`);
   if (Math.hypot(tx, ty) === 0) throw about(`arc ${arcId} ends at its center.`);
@@ -380,11 +487,22 @@ function arc(arcId: string, center: [number, number], from: [number, number], to
   // clockwise for a clockwise one.
   const [cross, dot] = [fx * ty - fy * tx, fx * tx + fy * ty];
   // Rounding leaves a start and end in one direction a hair apart, which is no arc either.
-  if (Math.abs(cross) <= 1e-9 * Math.hypot(fx, fy) * Math.hypot(tx, ty) && dot > 0) throw about(`arc ${arcId} starts and ends at the same angle. Draw a circle instead.`);
+  if (Math.abs(cross) <= 1e-9 * Math.hypot(fx, fy) * Math.hypot(tx, ty) && dot > 0)
+    throw about(`arc ${arcId} starts and ends at the same angle. Draw a circle instead.`);
   let sweep = Math.atan2(clockwise ? -cross : cross, dot);
   if (sweep < 0) sweep += 2 * Math.PI;
   const length = Math.hypot(fx, fy);
-  return { arc: arcId, x: meters(center[0]), y: meters(center[1]), radius: meters(radius ?? length), dirX: fx / length, dirY: fy / length, sweep, clockwise, construction };
+  return {
+    arc: arcId,
+    x: meters(center[0]),
+    y: meters(center[1]),
+    radius: meters(radius ?? length),
+    dirX: fx / length,
+    dirY: fy / length,
+    sweep,
+    clockwise,
+    construction,
+  };
 }
 
 /** Checks a change against the form of the one kind it names, and answers what that form read. */
@@ -437,7 +555,15 @@ export function planStep<P>(
 
 function planOne(change: unknown): PlannedChange {
   const c = parseChange(kinds, change);
-  if ('add' in c) return { add: { type: c.add.type, ...(c.add.name ? { name: c.add.name } : {}), ...(c.add.ref ? { ref: c.add.ref } : {}), parameters: planParameters(c.add.parameters) } };
+  if ('add' in c)
+    return {
+      add: {
+        type: c.add.type,
+        ...(c.add.name ? { name: c.add.name } : {}),
+        ...(c.add.ref ? { ref: c.add.ref } : {}),
+        parameters: planParameters(c.add.parameters),
+      },
+    };
   if ('sketch' in c) return { sketch: planSketch(c.sketch) };
   if ('edit' in c) return { edit: c.edit, parameters: planParameters(c.parameters) };
   if ('suppress' in c) return { suppress: c.suppress, suppressed: true };
@@ -460,7 +586,8 @@ function planPart(c: z.infer<typeof kinds.part>): PlannedChange {
   // Onshape keeps a part's name without spaces around it.
   const newName = c.name?.trim();
   if (newName === '') throw about('give a part a name that is not only spaces.');
-  if (newName === undefined && material === undefined && color === undefined && opacity === undefined) throw about('give a part change at least one of name, material, color or opacity.');
+  if (newName === undefined && material === undefined && color === undefined && opacity === undefined)
+    throw about('give a part change at least one of name, material, color or opacity.');
   return {
     part,
     ...(newName !== undefined ? { name: newName } : {}),
@@ -476,6 +603,16 @@ function planPart(c: z.infer<typeof kinds.part>): PlannedChange {
  */
 export function planChanges(changes: unknown): { plan: PlannedChange[] } | { error: { code: 'invalid-args'; message: string } } {
   return planStep('partStudio.change', '[{ add: { type: "extrude" } }]', changes, planOne, (planned) =>
-    'add' in planned ? planned.add.ref : 'insert' in planned ? planned.insert.ref : 'sketch' in planned ? planned.sketch.ref : 'folder' in planned ? planned.folder.ref : 'addInput' in planned ? planned.addInput.ref : undefined,
+    'add' in planned
+      ? planned.add.ref
+      : 'insert' in planned
+        ? planned.insert.ref
+        : 'sketch' in planned
+          ? planned.sketch.ref
+          : 'folder' in planned
+            ? planned.folder.ref
+            : 'addInput' in planned
+              ? planned.addInput.ref
+              : undefined,
   );
 }

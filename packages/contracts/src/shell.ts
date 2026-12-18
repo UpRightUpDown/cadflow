@@ -12,7 +12,28 @@ import { fieldProblems, valueType } from './value-type.ts';
 
 const menuPlace = z.object({
   in: z
-    .enum(['app.updates', 'app.screens', 'app.path', 'app.quit', 'file.tabs', 'file.close', 'file.packages', 'view.screens', 'view.page', 'view.stop', 'view.sidebar', 'view.bars', 'go.page', 'go.tabs', 'go.windows', 'layout.spaces', 'layout.panes', 'layout.zoom', 'layout.arrange', 'help.tour'])
+    .enum([
+      'app.updates',
+      'app.screens',
+      'app.path',
+      'app.quit',
+      'file.tabs',
+      'file.close',
+      'file.packages',
+      'view.screens',
+      'view.page',
+      'view.stop',
+      'view.sidebar',
+      'view.bars',
+      'go.page',
+      'go.tabs',
+      'go.windows',
+      'layout.spaces',
+      'layout.panes',
+      'layout.zoom',
+      'layout.arrange',
+      'help.tour',
+    ])
     .describe("The group of items it joins, named by its menu: app is the menu named cadflow. A group's commands keep the order they were added in"),
   onlyWhenAvailable: z.boolean().optional().describe('Whether it shows only while it can run, rather than grayed out'),
   opensWindow: z.boolean().optional().describe('Whether it opens the window to do its work, so the menu offers it with the window closed'),
@@ -25,7 +46,12 @@ const commandInfo = z.object({
   keys: z.array(z.string()).describe('The keys that run it, as shown on screen'),
   available: z.boolean().describe('Whether it can run now. The palette hides the rest'),
   package: z.string().optional().describe('The package it came from'),
-  takes: z.string().optional().describe('What it must be given as its arguments, such as a package id as id. The palette and keys do not offer one of cadflow\'s own commands that takes something; for a package\'s, the palette asks for it and a key needs a preset that gives it'),
+  takes: z
+    .string()
+    .optional()
+    .describe(
+      "What it must be given as its arguments, such as a package id as id. The palette and keys do not offer one of cadflow's own commands that takes something; for a package's, the palette asks for it and a key needs a preset that gives it",
+    ),
   accepts: z.string().optional().describe("What it may also be given as its arguments, such as a tab's id as id. Without them it acts on what is on screen"),
   menu: menuPlace.optional().describe("Where one of cadflow's own commands sits in macOS's menu bar. A package's commands sit under Packages instead"),
 });
@@ -43,12 +69,19 @@ export const presetArgs = z
 const binding = z.object({
   keys: z.string().describe('Such as Ctrl+Shift+T, or a sequence such as Ctrl+K Ctrl+S'),
   command: z.string(),
-  source: z.enum(['cadflow', 'you']).describe("'cadflow' for a suggested binding, from cadflow or from the package named in `package`; 'you' for the person's own"),
+  source: z
+    .enum(['cadflow', 'you'])
+    .describe("'cadflow' for a suggested binding, from cadflow or from the package named in `package`; 'you' for the person's own"),
   inText: z.boolean().describe('Whether it runs while typing in a text box'),
   runs: z.boolean().describe('Whether pressing its keys runs it, outside text boxes'),
   runsInText: z.boolean().describe('Whether pressing its keys runs it while typing in a text box'),
   clashesWith: z.array(z.string()).describe('The commands of the bindings it clashes with'),
-  entry: z.number().int().nonnegative().optional().describe("For one of your bindings, its place in keys.json's list. keys.change and keys.remove take it to pick this one"),
+  entry: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe("For one of your bindings, its place in keys.json's list. keys.change and keys.remove take it to pick this one"),
   package: z.string().optional().describe('For a suggested binding, the package that suggested it'),
   args: presetArgs.optional().describe('The arguments it runs its command with, its preset. Only the person and programs with full access see them'),
   argsHidden: z.literal(true).optional().describe('It has a preset this caller may not see'),
@@ -60,7 +93,7 @@ const entry = z
   .number()
   .int()
   .nonnegative()
-  .describe("For one of yours, which one, by its entry from keys.list. Refused if that place in keys.json no longer holds those keys and that command");
+  .describe('For one of yours, which one, by its entry from keys.list. Refused if that place in keys.json no longer holds those keys and that command');
 
 const settingValue = z.union([z.boolean(), z.string(), z.number(), z.array(z.string())]);
 export type SettingValue = z.infer<typeof settingValue>;
@@ -75,8 +108,8 @@ const settingInfo = z.object({
   description: z.string(),
   group: z.string(),
   type: settingType.describe(
-      "choices: any number of the options. key: keys as the Keys screen writes them. color: #rrggbb. list: texts. folder: a full path the person chooses, or empty while none is chosen. secret: kept in the system's key store; its value is always empty here, and changed says whether one is kept",
-    ),
+    "choices: any number of the options. key: keys as the Keys screen writes them. color: #rrggbb. list: texts. folder: a full path the person chooses, or empty while none is chosen. secret: kept in the system's key store; its value is always empty here, and changed says whether one is kept",
+  ),
   options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
   min: z.number().optional(),
   max: z.number().optional(),
@@ -98,7 +131,9 @@ const screen = z.enum(['palette', 'keys', 'settings', 'packages', 'programs']);
 export type Screen = z.infer<typeof screen>;
 
 /** A mistake in a file the person edits, with the screen that lists it. */
-const shellProblem = problem.extend({ screen: screen.extract(['keys', 'settings', 'packages', 'programs']).describe('The screen that lists it, which clicking it opens') });
+const shellProblem = problem.extend({
+  screen: screen.extract(['keys', 'settings', 'packages', 'programs']).describe('The screen that lists it, which clicking it opens'),
+});
 export type ShellProblem = z.infer<typeof shellProblem>;
 
 /** The first-run tour's steps, in order: a welcome, four the person does, and a last one that says so. */
@@ -115,7 +150,11 @@ export const previewBounds = z.object({ x: pixel, y: pixel, width: pixel, height
 export type PreviewBounds = z.infer<typeof previewBounds>;
 
 /** A failure the shell's screen could not show, which the address bar says instead: one short line. */
-export const unshownText = z.string().trim().min(1).transform((text) => text.slice(0, 300));
+export const unshownText = z
+  .string()
+  .trim()
+  .min(1)
+  .transform((text) => text.slice(0, 300));
 
 const updateState = z.object({
   state: z.enum(['idle', 'checking', 'available', 'downloading', 'ready', 'failed']),
@@ -148,11 +187,19 @@ export const shellState = z.object({
   programs: z.array(programInfo).describe('The outside programs the person paired'),
   pairing: pairingInfo.nullable().describe('The program waiting for the person to approve it, if one is'),
   approval: approvalInfo.nullable().describe('The first change outside programs asked for that waits for the person, if one does'),
-  notice: z.object({ text: z.string(), tone: z.enum(['info', 'warning']) }).nullable().describe('One quiet message, such as a package saying something or part of the toolkit turning off'),
+  notice: z
+    .object({ text: z.string(), tone: z.enum(['info', 'warning']) })
+    .nullable()
+    .describe('One quiet message, such as a package saying something or part of the toolkit turning off'),
   tour: tourStep.nullable().describe('The step of the first-run tour on show, or null when it is not running'),
   tourAnchor: tourAnchor.nullable().describe("Where the control the tour's step points at sits, or null when the step points at none"),
-  topRow: z.array(z.object({ package: z.string(), item: topRowItem })).describe("What packages show in the toolbar row for the tab on screen, in the person's order of packages"),
-  progress: z.object({ text: z.string(), done: z.number().min(0).max(1) }).nullable().describe('What is running for the tab on screen and how much of it is done, from 0 to 1, or null when nothing runs'),
+  topRow: z
+    .array(z.object({ package: z.string(), item: topRowItem }))
+    .describe("What packages show in the toolbar row for the tab on screen, in the person's order of packages"),
+  progress: z
+    .object({ text: z.string(), done: z.number().min(0).max(1) })
+    .nullable()
+    .describe('What is running for the tab on screen and how much of it is done, from 0 to 1, or null when nothing runs'),
 });
 export type ShellState = z.infer<typeof shellState>;
 
@@ -165,7 +212,6 @@ export const shellEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('preview'), on: z.boolean() }),
 ]);
 export type ShellEvent = z.infer<typeof shellEvent>;
-
 
 /**
  * What the shell sends on `channels.call`: an operation's name and its arguments, which the operation
@@ -187,7 +233,11 @@ export const commandsList = defineOperation({
   name: 'commands.list',
   description: 'List every command, with its keys and whether it can run now: in the tab on screen, or in the tab named.',
   access: 'read',
-  args: z.object({ tab: tabId.optional().describe('Answer available for this tab. Only a command that acts in a tab, such as a package\'s command in Onshape, can run in a tab named') }),
+  args: z.object({
+    tab: tabId
+      .optional()
+      .describe("Answer available for this tab. Only a command that acts in a tab, such as a package's command in Onshape, can run in a tab named"),
+  }),
   result: z.object({ commands: z.array(commandInfo) }),
   errors: tabNotFound,
 });
@@ -199,24 +249,44 @@ const commandDescription = z.object({
   available: z.boolean().describe('Whether it can run now, in the active tab'),
   unavailable: z
     .object({
-      code: z.string().describe('package-off: its package is not on. wrong-place: the active tab is not one of its places. not-available: anything else, such as no document in the active tab or a host that is off'),
+      code: z
+        .string()
+        .describe(
+          'package-off: its package is not on. wrong-place: the active tab is not one of its places. not-available: anything else, such as no document in the active tab or a host that is off',
+        ),
       message: z.string().describe('Why, in words for the person'),
     })
     .optional()
     .describe('Why it cannot run now, when it cannot. commands.run fails with the same code'),
   package: z
-    .object({ id: z.string(), name: z.string(), version: z.string(), state: packageState, reaches: z.array(z.string()).describe('What the package asks to reach, in plain words') })
+    .object({
+      id: z.string(),
+      name: z.string(),
+      version: z.string(),
+      state: packageState,
+      reaches: z.array(z.string()).describe('What the package asks to reach, in plain words'),
+    })
     .optional()
     .describe("The package it comes from. None for cadflow's own"),
   places: z.array(place).optional().describe("For a package's command: where it works"),
   args: valueType.optional().describe('The arguments it takes. Without it, it takes any object, unchecked'),
-  defaults: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe('The value of each argument a caller may leave out'),
+  defaults: z
+    .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+    .optional()
+    .describe('The value of each argument a caller may leave out'),
   result: valueType.optional().describe('What it answers. Without it, any JSON'),
   picks: z
     .record(z.string(), z.literal('edges'))
     .optional()
-    .describe('The arguments a key or the palette leaves out, for the command\'s code to read the selection. An outside program gives them, with an observation'),
-  takes: z.string().optional().describe('What it must be given: words for one of cadflow\'s own commands, which the palette and keys then do not offer; the required arguments without a default for a package\'s, which the palette asks for and a key needs a preset to give'),
+    .describe(
+      "The arguments a key or the palette leaves out, for the command's code to read the selection. An outside program gives them, with an observation",
+    ),
+  takes: z
+    .string()
+    .optional()
+    .describe(
+      "What it must be given: words for one of cadflow's own commands, which the palette and keys then do not offer; the required arguments without a default for a package's, which the palette asks for and a key needs a preset to give",
+    ),
   accepts: z.string().optional().describe("What it may also be given, such as a tab's id as id. Without it, it acts on what is on screen"),
   access: z.enum(['read', 'act', 'full']).describe('The access an outside program needs to run it'),
   person: z.boolean().describe('Only the person runs it, from a key or the palette'),
@@ -241,8 +311,15 @@ export const commandsRun = defineOperation({
   access: 'act',
   args: z.object({
     id: z.string(),
-    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. For one of cadflow's own commands, takes and accepts in commands.list say what to give"),
-    tab: tabId.optional().describe("The tab to run it in, instead of the tab on screen. Only a command that acts in a tab, such as a package's command in Onshape, takes one"),
+    args: z
+      .record(z.string(), z.json())
+      .optional()
+      .describe(
+        "Arguments for the command, which a package's command gets as an object. For one of cadflow's own commands, takes and accepts in commands.list say what to give",
+      ),
+    tab: tabId
+      .optional()
+      .describe("The tab to run it in, instead of the tab on screen. Only a command that acts in a tab, such as a package's command in Onshape, takes one"),
   }),
   result: z.object({
     result: z.json().optional().describe('What the command gave back, if anything'),
@@ -251,22 +328,30 @@ export const commandsRun = defineOperation({
   errors: {
     ...commandNotFound,
     ...tabNotFound,
-    'package-off': "The command's package is installed but turned off, cannot be used because its manifest has a mistake, or stopped before the command finished.",
+    'package-off':
+      "The command's package is installed but turned off, cannot be used because its manifest has a mistake, or stopped before the command finished.",
     'wrong-place': 'The active tab, or the tab named, is not one of the places the command works in.',
     'space-not-found': 'No space has that id.',
     'node-not-found': 'No pane or split has that id.',
-    'not-available': 'The command cannot run now, as when no document is in the active tab or the tab named, its package failed as it started there, or its package is on but waits for another. A tab has its page once it is first shown.',
+    'not-available':
+      'The command cannot run now, as when no document is in the active tab or the tab named, its package failed as it started there, or its package is on but waits for another. A tab has its page once it is first shown.',
     'not-in-tab': 'The command does not run in a tab, so it cannot be given one.',
-    'target-changed': "The tab loaded again or moved to another element after the command was asked for, so its code did not run.",
-    'missing-args': 'A required argument was not given and has no default, or edges a key or the palette would pick from the selection, or the observation beside given edges. The error names each field.',
-    'invalid-args': "The arguments do not fit the command, or its manifest, as given or as a package in its chain passed them on. For a manifest's arguments, the error names each field.",
+    'target-changed': 'The tab loaded again or moved to another element after the command was asked for, so its code did not run.',
+    'missing-args':
+      'A required argument was not given and has no default, or edges a key or the palette would pick from the selection, or the observation beside given edges. The error names each field.',
+    'invalid-args':
+      "The arguments do not fit the command, or its manifest, as given or as a package in its chain passed them on. For a manifest's arguments, the error names each field.",
     'invalid-result': "The command, or a package in its chain, answered something the command's manifest does not allow.",
     'command-changed': 'The command changed while it waited to run, as when its package reloaded, so it did not run. Run it again.',
-    canceled: "The command was stopped before it finished: a package's handler stopped its step of changes, or the person ran Stop what is running. The message names which.",
+    canceled:
+      "The command was stopped before it finished: a package's handler stopped its step of changes, or the person ran Stop what is running. The message names which.",
     stale: 'The model changed, or another configuration showed, since the observation the command was given, or while it read. Read the model again.',
-    'wrong-target': "The active tab does not show the Part Studio or Assembly the observation is of, or the command's tab moved to another one while the command read. cadflow reads nothing in its place.",
-    incomplete: 'cadflow could not measure every edge the command was to read, so it did not run. The message names the first few edges and why, and counts the rest.',
-    'not-allowed': "Only the person can run this command, from a key or the palette, or the program lost the access it needs before the command's code started.",
+    'wrong-target':
+      "The active tab does not show the Part Studio or Assembly the observation is of, or the command's tab moved to another one while the command read. cadflow reads nothing in its place.",
+    incomplete:
+      'cadflow could not measure every edge the command was to read, so it did not run. The message names the first few edges and why, and counts the rest.',
+    'not-allowed':
+      "Only the person can run this command, from a key or the palette, or the program lost the access it needs before the command's code started.",
     refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.',
     failed: 'The command ran and failed. The message says why.',
   },
@@ -288,7 +373,8 @@ const settingErrors = {
 
 export const settingsSet = defineOperation({
   name: 'settings.set',
-  description: "Change a setting. It applies at once and is saved to settings.json, or for a secret, encrypted with the system's key store. An empty secret clears it.",
+  description:
+    "Change a setting. It applies at once and is saved to settings.json, or for a secret, encrypted with the system's key store. An empty secret clears it.",
   access: 'act',
   args: z.object({ id: z.string(), value: settingValue }),
   result: z.object({ setting: settingInfo }),
@@ -306,7 +392,11 @@ export const settingsChooseFolder = defineOperation({
   access: 'full',
   args: z.object({ id: z.string() }),
   result: z.object({ setting: settingInfo.optional() }),
-  errors: { ...settingErrors, 'not-a-folder': 'The setting is not a folder setting.', 'invalid-value': 'cadflow cannot give that folder to a package. The message says why.' },
+  errors: {
+    ...settingErrors,
+    'not-a-folder': 'The setting is not a folder setting.',
+    'invalid-value': 'cadflow cannot give that folder to a package. The message says why.',
+  },
 });
 
 export const settingsReset = defineOperation({
@@ -378,7 +468,15 @@ export const keysChange = defineOperation({
     entry: entry.optional(),
   }),
   result: z.object({}),
-  errors: { ...keysErrors, ...personOnly, ...noPreset, ...commandNotFound, ...unfit, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },
+  errors: {
+    ...keysErrors,
+    ...personOnly,
+    ...noPreset,
+    ...commandNotFound,
+    ...unfit,
+    'invalid-keys': 'cadflow cannot read the new keys.',
+    'binding-not-found': 'No binding has those keys and that command.',
+  },
 });
 
 export const shellShow = defineOperation({
@@ -395,8 +493,7 @@ export const shellShow = defineOperation({
 
 export const shellNotify = defineOperation({
   name: 'shell.notify',
-  description:
-    "Tell the person something, as a package's notify does: a short notice in the shell. Use it, for example, when a program waits on the person.",
+  description: "Tell the person something, as a package's notify does: a short notice in the shell. Use it, for example, when a program waits on the person.",
   access: 'act',
   args: z.object({ text: z.string().min(1).max(300) }),
   result: z.object({}),

@@ -46,7 +46,9 @@ type Flat<T> = { -readonly [K in keyof T]: T[K] } & {};
 /** The arguments `run` gets for a command's input fields. */
 export type ArgsOf<F extends Fields> = Flat<
   // Only a field that is surely there is required: options chosen at run time make Field<T, boolean>.
-  { [K in keyof F as F[K] extends Field<unknown, false> ? K : never]: ValueOf<F[K]> } & { [K in keyof F as F[K] extends Field<unknown, false> ? never : K]?: ValueOf<F[K]> }
+  { [K in keyof F as F[K] extends Field<unknown, false> ? K : never]: ValueOf<F[K]> } & {
+    [K in keyof F as F[K] extends Field<unknown, false> ? never : K]?: ValueOf<F[K]>;
+  }
 >;
 
 interface Described {
@@ -67,7 +69,13 @@ interface Bounded extends Leavable<number> {
 }
 // Optional unless it has a default or `optional` is surely false, so options shared through a
 // variable, whose `optional` is only a boolean, never claim a value is always there.
-type IsOptional<O> = O extends { default: string | number | boolean } ? false : 'optional' extends keyof O ? ([O['optional' & keyof O]] extends [false | undefined] ? false : true) : false;
+type IsOptional<O> = O extends { default: string | number | boolean }
+  ? false
+  : 'optional' extends keyof O
+    ? [O['optional' & keyof O]] extends [false | undefined]
+      ? false
+      : true
+    : false;
 
 function field<T, O extends Leavable<unknown>>(type: ValueType, options: O | undefined): Field<T, IsOptional<O>> {
   const { description, default: value, optional } = options ?? {};
@@ -206,7 +214,10 @@ export class Length implements LengthData {
 export function positiveLength(defaultValue: string, options?: Described): Field<Length>;
 export function positiveLength<const O extends Described & { optional?: boolean } = {}>(defaultValue?: undefined, options?: O): Field<Length, IsOptional<O>>;
 export function positiveLength(defaultValue?: string, options?: Described & { optional?: boolean }): Field<Length, boolean> {
-  const made = field<Length, Leavable<string>>({ type: 'string', format: 'positive-length' }, { ...options, ...(defaultValue === undefined ? {} : { default: defaultValue }) });
+  const made = field<Length, Leavable<string>>(
+    { type: 'string', format: 'positive-length' },
+    { ...options, ...(defaultValue === undefined ? {} : { default: defaultValue }) },
+  );
   return { ...made, decode: (value: unknown) => new Length(value as string) };
 }
 
@@ -218,10 +229,21 @@ const idType: ValueType = { type: 'string' };
 const refType: ValueType = { type: 'object', properties: { id: idType, path: { type: 'array', items: idType } }, required: ['id'] };
 const observationType: ValueType = {
   type: 'object',
-  properties: { documentId: idType, workspaceId: idType, elementId: idType, place: { type: 'string', enum: ['partStudio', 'assembly'] }, configuration: idType, microversion: idType },
+  properties: {
+    documentId: idType,
+    workspaceId: idType,
+    elementId: idType,
+    place: { type: 'string', enum: ['partStudio', 'assembly'] },
+    configuration: idType,
+    microversion: idType,
+  },
   required: ['documentId', 'workspaceId', 'elementId', 'place', 'configuration', 'microversion'],
 };
-const lengthType: ValueType = { type: 'object', properties: { value: { type: 'number' }, unit: { type: 'string', enum: ['mm', 'cm', 'm', 'in', 'ft', 'yd'] } }, required: ['value', 'unit'] };
+const lengthType: ValueType = {
+  type: 'object',
+  properties: { value: { type: 'number' }, unit: { type: 'string', enum: ['mm', 'cm', 'm', 'in', 'ft', 'yd'] } },
+  required: ['value', 'unit'],
+};
 
 /** The edges an `edgeList` read, and the model it read them against. */
 export interface EdgesRead<E> {
@@ -259,11 +281,14 @@ async function stillShows(was: Observation): Promise<void> {
     now = await cadflow.model.observation();
   } catch (error) {
     // A tab that is no longer a Part Studio or an Assembly in a workspace is another tab.
-    if ((error as { code?: string }).code === 'wrong-place') refuse('wrong-target', 'The tab on screen is no longer the one these edges were read in, so cadflow takes nothing else in its place.');
+    if ((error as { code?: string }).code === 'wrong-place')
+      refuse('wrong-target', 'The tab on screen is no longer the one these edges were read in, so cadflow takes nothing else in its place.');
     throw error;
   }
-  if (now.documentId !== was.documentId || now.workspaceId !== was.workspaceId || now.elementId !== was.elementId) refuse('wrong-target', 'The tab on screen is not the one these edges were read in, so cadflow takes nothing else in its place.');
-  if (now.microversion !== was.microversion || now.configuration !== was.configuration) refuse('stale', 'The model changed, or another configuration shows, since these edges were read. Read them again.');
+  if (now.documentId !== was.documentId || now.workspaceId !== was.workspaceId || now.elementId !== was.elementId)
+    refuse('wrong-target', 'The tab on screen is not the one these edges were read in, so cadflow takes nothing else in its place.');
+  if (now.microversion !== was.microversion || now.configuration !== was.configuration)
+    refuse('stale', 'The model changed, or another configuration shows, since these edges were read. Read them again.');
 }
 
 async function located(edges: EdgeRef[] | undefined, named: Observation | undefined): Promise<EdgesRead<EdgeRef>> {
@@ -289,7 +314,8 @@ async function located(edges: EdgeRef[] | undefined, named: Observation | undefi
  * const measured = edgeList('length');
  */
 export function edgeList<const M extends 'length' | undefined = undefined>(measure?: M): EdgeList<Edge<M>> {
-  const item: ValueType = measure === 'length' ? { ...refType, properties: { ...refType.properties, length: lengthType }, required: ['id', 'length'] } : refType;
+  const item: ValueType =
+    measure === 'length' ? { ...refType, properties: { ...refType.properties, length: lengthType }, required: ['id', 'length'] } : refType;
   return {
     ...field<Edge<M>[], {}>({ type: 'array', items: item }, undefined),
     async read(edges, observation) {
@@ -314,7 +340,11 @@ export function edgeList<const M extends 'length' | undefined = undefined>(measu
  * input: { edges: pick(edgeList('length')) }
  */
 export function pick<E>(edges: EdgeList<E>, options?: Described): Field<E[]> {
-  return { type: { type: 'array', items: refType, description: options?.description ?? 'The edges, by id. Left out, the selected ones' }, optional: false, picks: edges as never };
+  return {
+    type: { type: 'array', items: refType, description: options?.description ?? 'The edges, by id. Left out, the selected ones' },
+    optional: false,
+    picks: edges as never,
+  };
 }
 
 /** The kinds of change a command can propose, as the manifest's `proposes` names them. */
@@ -379,17 +409,30 @@ export class Command {
     // The selection is one, and so is the model it was read in, which a proposal is pinned to.
     if (Object.keys(this.picks).length > 1) throw new Error('A command picks one list of edges.');
     const unpicked = Object.entries(input).find(([, f]) => !f.picks && edgesIn([f]).holdsEdges);
-    if (unpicked) throw new Error(`${unpicked[0]} holds an edgeList: take edges with pick(), so cadflow measures them rather than trusting lengths it is given.`);
+    if (unpicked)
+      throw new Error(`${unpicked[0]} holds an edgeList: take edges with pick(), so cadflow measures them rather than trusting lengths it is given.`);
     if ((declaration.places as readonly string[] | undefined)?.includes('app') && (declaration.proposes ?? []).length > 0) {
       throw new Error('A command in the app place cannot propose: a proposal is made in the tab whose model it reads.');
     }
     // Any Onshape document includes Part Studios.
-    if ((declaration.proposes ?? []).includes('fillet') && declaration.places && !(declaration.places as readonly string[]).some((place) => place === 'partStudio' || place === 'onshape')) {
+    if (
+      (declaration.proposes ?? []).includes('fillet') &&
+      declaration.places &&
+      !(declaration.places as readonly string[]).some((place) => place === 'partStudio' || place === 'onshape')
+    ) {
       throw new Error('A command that proposes a fillet works in a Part Studio: a fillet is proposed in one.');
     }
     const args = objectType(input);
     // The model picked edges were read against, which an outside program gives beside them.
-    this.args = picking ? { ...args, properties: { ...args.properties, observation: { ...observationType, description: 'The model the edges were read against, as model.observation or an earlier read answered it' } } } : args;
+    this.args = picking
+      ? {
+          ...args,
+          properties: {
+            ...args.properties,
+            observation: { ...observationType, description: 'The model the edges were read against, as model.observation or an earlier read answered it' },
+          },
+        }
+      : args;
     this.defaults = Object.fromEntries(Object.entries(input).flatMap(([name, f]) => (f.default === undefined ? [] : [[name, f.default]])));
     this.result = declaration.output?.type;
   }
@@ -420,7 +463,11 @@ export class Command {
     }
     const proposers: Proposers = {
       fillet: ({ edges, radius }) =>
-        cadflow.propose.fillet({ edges: edges.map((e) => (typeof e === 'string' ? e : e.id)), radius: cadflow.lengths.parse(radius, { positive: true }), ...(seen ? { observation: seen } : {}) }),
+        cadflow.propose.fillet({
+          edges: edges.map((e) => (typeof e === 'string' ? e : e.id)),
+          radius: cadflow.lengths.parse(radius, { positive: true }),
+          ...(seen ? { observation: seen } : {}),
+        }),
     };
     const kinds = this.declaration.proposes ?? [];
     const tools = kinds.length > 0 ? { propose: Object.fromEntries(kinds.map((kind) => [kind, proposers[kind]])) } : {};

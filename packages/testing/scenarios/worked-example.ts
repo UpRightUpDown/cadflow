@@ -59,7 +59,9 @@ try {
   // stands centered above its point, with the bottom of its dot 4 pixels below the point.
   await evaluate(`globalThis.spot = cadflow.screen.show({ place: 'point', at: ${JSON.stringify(top)} }, 'here'); return null;`);
   await shows(slot(1));
-  const at = (await evaluate(`const r = document.querySelector(${JSON.stringify(slot(1))}).getBoundingClientRect(); globalThis.spot.close(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - 4) };`)) as { x: number; y: number };
+  const at = (await evaluate(
+    `const r = document.querySelector(${JSON.stringify(slot(1))}).getBoundingClientRect(); globalThis.spot.close(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - 4) };`,
+  )) as { x: number; y: number };
 
   const before = await features();
   const tab = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
@@ -88,7 +90,10 @@ try {
 
     // The way back: one undo takes the whole round out.
     await evaluate('await cadflow.onshape.undo(); return null;');
-    assert.deepEqual((await features()).map((feature) => feature.id), before.map((feature) => feature.id));
+    assert.deepEqual(
+      (await features()).map((feature) => feature.id),
+      before.map((feature) => feature.id),
+    );
 
     // Esc during the pick ends the command and changes nothing.
     const canceling = client.call(commandsRun, { id: command });

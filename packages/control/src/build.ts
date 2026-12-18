@@ -84,14 +84,26 @@ export function readSourceProject(folder: string): SourceProject {
   try {
     json = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
   } catch (error) {
-    throw new BuildError([{ file: 'package.json', message: error instanceof SyntaxError ? error.message : 'There is no package.json. Make a project with `cadflow new`.' }]);
+    throw new BuildError([
+      { file: 'package.json', message: error instanceof SyntaxError ? error.message : 'There is no package.json. Make a project with `cadflow new`.' },
+    ]);
   }
   const parsed = sourceJson.safeParse(json);
-  if (!parsed.success) throw new BuildError(parsed.error.issues.map((issue) => ({ file: 'package.json', message: `${issue.path.join('.')}: ${issue.message}` })));
+  if (!parsed.success)
+    throw new BuildError(parsed.error.issues.map((issue) => ({ file: 'package.json', message: `${issue.path.join('.')}: ${issue.message}` })));
   const { name, displayName, version, description, cadflow } = parsed.data;
   const developer = typeof parsed.data.author === 'object' ? parsed.data.author.name : parsed.data.author;
   const shown = displayName ?? titleOf(name);
-  return { id: name, name: shown, version, developer: developer || shown, description: description ?? '', source: cadflow.source, ...(cadflow.asks === undefined ? {} : { asks: cadflow.asks }), ...(cadflow.copiedFrom ? { copiedFrom: cadflow.copiedFrom } : {}) };
+  return {
+    id: name,
+    name: shown,
+    version,
+    developer: developer || shown,
+    description: description ?? '',
+    source: cadflow.source,
+    ...(cadflow.asks === undefined ? {} : { asks: cadflow.asks }),
+    ...(cadflow.copiedFrom ? { copiedFrom: cadflow.copiedFrom } : {}),
+  };
 }
 
 /**
@@ -106,7 +118,8 @@ export function packProblem(folder: string): string | null {
   } catch {
     return `${folder} is written in TypeScript and has not been built.`;
   }
-  if (built.id !== project.id || built.version !== project.version) return `dist holds ${built.id} ${built.version}, but package.json says ${project.id} ${project.version}.`;
+  if (built.id !== project.id || built.version !== project.version)
+    return `dist holds ${built.id} ${built.version}, but package.json says ${project.id} ${project.version}.`;
   // What the build may have read: package.json, every TypeScript file and tsconfig of the project's
   // own, as a const enum or a type shapes the code without a map naming its file, and the sources
   // the maps name, so one that is gone counts as changed.
@@ -120,7 +133,8 @@ export function packProblem(folder: string): string | null {
       // A missing or broken map names nothing.
     }
     const map = builtMap.safeParse(json);
-    if (map.success) read.push(...map.data.sections.flatMap((s) => s.map.sources.map((source) => relative(folder, resolve(dist, source)).split(sep).join('/'))));
+    if (map.success)
+      read.push(...map.data.sections.flatMap((s) => s.map.sources.map((source) => relative(folder, resolve(dist, source)).split(sep).join('/'))));
   }
   const builtAt = statSync(join(dist, 'manifest.json')).mtimeMs;
   // A source that is gone counts as changed.
@@ -190,11 +204,16 @@ export function tscOf(folder: string): string {
   try {
     found = createRequire(join(folder, 'package.json')).resolve('typescript/package.json');
   } catch {
-    throw new BuildError([{ file: 'package.json', message: 'TypeScript is not installed in the project, and the build checks types with it. Run `npm install`.' }]);
+    throw new BuildError([
+      { file: 'package.json', message: 'TypeScript is not installed in the project, and the build checks types with it. Run `npm install`.' },
+    ]);
   }
   // The build's compiler options are TypeScript 7's.
   const { version } = JSON.parse(readFileSync(found, 'utf8')) as { version: string };
-  if (Number.parseInt(version, 10) < 7) throw new BuildError([{ file: 'package.json', message: `The build needs TypeScript 7 or later, and the project has ${version}. Run \`npm install --save-dev typescript@7\`.` }]);
+  if (Number.parseInt(version, 10) < 7)
+    throw new BuildError([
+      { file: 'package.json', message: `The build needs TypeScript 7 or later, and the project has ${version}. Run \`npm install --save-dev typescript@7\`.` },
+    ]);
   // TypeScript's own bin/tsc starts this program without hiding its window, and the installed cadflow
   // has no console to lend it, so Windows would open one on every build. Start it directly instead,
   // from the package TypeScript installs for this computer.
@@ -203,7 +222,9 @@ export function tscOf(folder: string): string {
   try {
     compiler = join(dirname(createRequire(found).resolve(`${platform}/package.json`)), 'lib', process.platform === 'win32' ? 'tsc.exe' : 'tsc');
   } catch {
-    throw new BuildError([{ file: 'package.json', message: `TypeScript ${version} is installed without ${platform}, its compiler for this computer. Run \`npm install\` again.` }]);
+    throw new BuildError([
+      { file: 'package.json', message: `TypeScript ${version} is installed without ${platform}, its compiler for this computer. Run \`npm install\` again.` },
+    ]);
   }
   // Windows starts a program by a path this long only in this form.
   return process.platform === 'win32' && compiler.length >= 248 ? `\\\\?\\${compiler}` : compiler;
@@ -215,9 +236,37 @@ function compile(folder: string, out: string, tsc: string): void {
     tsc,
     [
       // The project's tsconfig is for its editor. These turn it into a build of CommonJS files cadflow can link.
-      '-p', folder, '--pretty', 'false', '--noEmit', 'false', '--outDir', out, '--rootDir', folder, '--module', 'commonjs', '--sourceMap',
-      '--rewriteRelativeImportExtensions', '--noEmitOnError', '--verbatimModuleSyntax', 'false', '--declaration', 'false', '--composite', 'false', '--incremental', 'false',
-      '--inlineSourceMap', 'false', '--importHelpers', 'false', '--sourceRoot', '', '--mapRoot', '',
+      '-p',
+      folder,
+      '--pretty',
+      'false',
+      '--noEmit',
+      'false',
+      '--outDir',
+      out,
+      '--rootDir',
+      folder,
+      '--module',
+      'commonjs',
+      '--sourceMap',
+      '--rewriteRelativeImportExtensions',
+      '--noEmitOnError',
+      '--verbatimModuleSyntax',
+      'false',
+      '--declaration',
+      'false',
+      '--composite',
+      'false',
+      '--incremental',
+      'false',
+      '--inlineSourceMap',
+      'false',
+      '--importHelpers',
+      'false',
+      '--sourceRoot',
+      '',
+      '--mapRoot',
+      '',
       // A comment that names require() or import() would look like code to the linker and to cadflow.
       '--removeComments',
     ],
@@ -232,7 +281,9 @@ function compile(folder: string, out: string, tsc: string): void {
     else if (found) problems.push({ file: found[1]!.replaceAll('\\', '/'), line: Number(found[2]), column: Number(found[3]), message: found[4]! });
     else if (line.trim()) problems.push({ file: 'tsconfig.json', message: line.replace(/^error /, '') });
   }
-  throw new BuildError(problems.length > 0 ? problems : [{ file: 'tsconfig.json', message: run.error?.message ?? `TypeScript stopped with code ${run.status}.` }]);
+  throw new BuildError(
+    problems.length > 0 ? problems : [{ file: 'tsconfig.json', message: run.error?.message ?? `TypeScript stopped with code ${run.status}.` }],
+  );
 }
 
 interface Linked {
@@ -264,18 +315,28 @@ function link(folder: string, out: string, source: string): Linked {
     for (const [, name] of text.matchAll(/\brequire\("([^"]+)"\)/g)) {
       const base = name === 'cadflow' ? library : name!.startsWith('.') ? posix.normalize(posix.join(posix.dirname(key), name!)) : null;
       // Only what TypeScript compiled: a folder's index, never the folder, and no JSON.
-      const found = base === null || base.startsWith('../') ? undefined : [base, `${base}.js`, `${base}/index.js`].find((file) => file.endsWith('.js') && statSync(join(out, file), { throwIfNoEntry: false })?.isFile());
+      const found =
+        base === null || base.startsWith('../')
+          ? undefined
+          : [base, `${base}.js`, `${base}/index.js`].find((file) => file.endsWith('.js') && statSync(join(out, file), { throwIfNoEntry: false })?.isFile());
       if (found) {
         links[name!] = found;
         pending.push(found);
       } else {
-        problems.push({ file: key.replace(/\.js$/, '.ts'), message: `Cannot bundle "${name}": a package's code imports only "cadflow" and its own TypeScript files, inside the project.` });
+        problems.push({
+          file: key.replace(/\.js$/, '.ts'),
+          message: `Cannot bundle "${name}": a package's code imports only "cadflow" and its own TypeScript files, inside the project.`,
+        });
       }
     }
     const map = JSON.parse(readFileSync(join(out, `${key}.map`), 'utf8')) as { sources: string[] };
     // tsc names each source from where it wrote the file, or by its URL on another drive. The map
     // names it from dist/ instead.
-    map.sources = map.sources.map((s) => relative(join(folder, 'dist'), s.startsWith('file:') ? fileURLToPath(s) : resolve(out, dirname(key), s)).split(sep).join('/'));
+    map.sources = map.sources.map((s) =>
+      relative(join(folder, 'dist'), s.startsWith('file:') ? fileURLToPath(s) : resolve(out, dirname(key), s))
+        .split(sep)
+        .join('/'),
+    );
     modules.set(key, { code: text.replace(/\n\/\/# sourceMappingURL=.*$/, ''), map, links });
   }
   if (problems.length > 0) throw new BuildError(problems);
@@ -319,7 +380,11 @@ const handing = (id: string, entry: string, host: boolean) =>
     `const exported = new Set(Object.values(load(${JSON.stringify(entry)})));`,
     `for (const value of exported) if (value instanceof Command && (value.declaration.places ?? []).includes('app') === ${host}) cadflow.commands.handle(${JSON.stringify(`${id}.`)} + value.declaration.id, (args) => value.invoke(args));`,
     // A panel that cannot show leaves the commands and the other panels working.
-    ...(host ? [] : [`for (const value of exported) if (value instanceof Panel) try { value.show(${JSON.stringify(`${id}.`)} + value.declaration.id); } catch (error) { console.warn(\`\${value.declaration.title} cannot show:\`, error); }`]),
+    ...(host
+      ? []
+      : [
+          `for (const value of exported) if (value instanceof Panel) try { value.show(${JSON.stringify(`${id}.`)} + value.declaration.id); } catch (error) { console.warn(\`\${value.declaration.title} cannot show:\`, error); }`,
+        ]),
   ].join('\n');
 
 const bundleName = 'cadflow-build:///bundle.js';
@@ -339,7 +404,10 @@ function placeIn(map: SourceMap, stack: string): Pick<BuildProblem, 'file' | 'li
 // its entry exports, with where each was declared. Work its top level queues runs inside the same
 // time limit, and a promise it leaves rejected stops the build as a throw does.
 async function declarations(linked: Linked, source: string): Promise<{ declared: Command | Panel; at: Pick<BuildProblem, 'file' | 'line' | 'column'> }[]> {
-  const { code, map } = bundle(linked, `const { Command, Panel } = load(${JSON.stringify(library)});\nreturn [...new Set(Object.values(load(${JSON.stringify(linked.entry)})))].filter((v) => v instanceof Command || v instanceof Panel);`);
+  const { code, map } = bundle(
+    linked,
+    `const { Command, Panel } = load(${JSON.stringify(library)});\nreturn [...new Set(Object.values(load(${JSON.stringify(linked.entry)})))].filter((v) => v instanceof Command || v instanceof Panel);`,
+  );
   const sourceMap = new SourceMap(map as never);
   const rejected: unknown[] = [];
   const reject = (reason: unknown) => rejected.push(reason);
@@ -359,7 +427,9 @@ async function declarations(linked: Linked, source: string): Promise<{ declared:
     // Made in the context, so not an Error of this realm.
     const { message = String(rejected[0]), stack = '' } = (rejected[0] ?? {}) as { message?: string; stack?: string };
     const at = placeIn(sourceMap, stack) ?? { file: source };
-    const hint = message.endsWith(' is not defined') ? '. The build runs your code\'s top level as plain JavaScript to read its declarations, without cadflow, timers or the page: use them inside run.' : '';
+    const hint = message.endsWith(' is not defined')
+      ? ". The build runs your code's top level as plain JavaScript to read its declarations, without cadflow, timers or the page: use them inside run."
+      : '';
     throw new BuildError([{ ...at, message: `${message}${hint}` }]);
   }
   if (found.length === 0) throw new BuildError([{ file: source, message: noCommand }]);
@@ -396,7 +466,9 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
       const picking = Object.keys(command.picks).length > 0;
       // The selection is in a Part Studio or an Assembly, so a command that picks works there unless it says.
       // A fillet is proposed in a Part Studio, so a command that proposes one picks only there.
-      const places = command.declaration.places ?? (picking ? ((command.declaration.proposes ?? []).includes('fillet') ? (['partStudio'] as const) : (['partStudio', 'assembly'] as const)) : undefined);
+      const places =
+        command.declaration.places ??
+        (picking ? ((command.declaration.proposes ?? []).includes('fillet') ? (['partStudio'] as const) : (['partStudio', 'assembly'] as const)) : undefined);
       return {
         id: `${project.id}.${command.declaration.id}`,
         title: command.declaration.title,
@@ -409,10 +481,18 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
         ...(picking ? { picks: command.picks } : {}),
       };
     });
-    const panels = panelled.map(({ panel: { declaration: p } }) => ({ id: `${project.id}.${p.id}`, title: p.title, place: p.place, ...(p.keys && !project.copiedFrom ? { keys: p.keys } : {}) }));
+    const panels = panelled.map(({ panel: { declaration: p } }) => ({
+      id: `${project.id}.${p.id}`,
+      title: p.title,
+      place: p.place,
+      ...(p.keys && !project.copiedFrom ? { keys: p.keys } : {}),
+    }));
     const proposes = [...new Set(found.flatMap(({ command }) => command.declaration.proposes ?? []))];
     const keysLeftOut = project.copiedFrom
-      ? [...found.filter(({ command }) => command.declaration.keys?.length).map(({ command }) => `${project.id}.${command.declaration.id}`), ...panelled.filter(({ panel }) => panel.declaration.keys?.length).map(({ panel }) => `${project.id}.${panel.declaration.id}`)]
+      ? [
+          ...found.filter(({ command }) => command.declaration.keys?.length).map(({ command }) => `${project.id}.${command.declaration.id}`),
+          ...panelled.filter(({ panel }) => panel.declaration.keys?.length).map(({ panel }) => `${project.id}.${panel.declaration.id}`),
+        ]
       : [];
     const inHost = commands.some((c) => c.places?.[0] === 'app');
     const inPage = panels.length > 0 || commands.some((c) => c.places?.[0] !== 'app');
@@ -434,18 +514,30 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
       throw new BuildError(
         checked.error.issues.map((issue) => {
           const [field, index] = issue.path;
-          const at = typeof index === 'number' && field === 'commands' ? found[index]!.at : typeof index === 'number' && field === 'panels' ? panelled[index]!.at : { file: 'package.json' };
+          const at =
+            typeof index === 'number' && field === 'commands'
+              ? found[index]!.at
+              : typeof index === 'number' && field === 'panels'
+                ? panelled[index]!.at
+                : { file: 'package.json' };
           return { ...at, message: `${issue.path.join('.')}: ${issue.message}` };
         }),
       );
     }
     const files: Record<string, string> = { 'manifest.json': `${JSON.stringify(written, null, 2)}\n` };
-    for (const [name, host, wanted] of [['page', false, inPage], ['host', true, inHost]] as const) {
+    for (const [name, host, wanted] of [
+      ['page', false, inPage],
+      ['host', true, inHost],
+    ] as const) {
       if (!wanted) continue;
       const { code, map } = bundle(linked, handing(project.id, linked.entry, host));
-      files[`${name}.js`] = `// Built by cadflow build from ${project.source}. Change the source, not this file.\n${code}\n//# sourceMappingURL=${name}.js.map\n`;
+      files[`${name}.js`] =
+        `// Built by cadflow build from ${project.source}. Change the source, not this file.\n${code}\n//# sourceMappingURL=${name}.js.map\n`;
       // The comment line above moves every line down one.
-      files[`${name}.js.map`] = JSON.stringify({ ...map, sections: map.sections.map((s) => ({ ...(s as object), offset: { line: (s as { offset: { line: number } }).offset.line + 1, column: 0 } })) });
+      files[`${name}.js.map`] = JSON.stringify({
+        ...map,
+        sections: map.sections.map((s) => ({ ...(s as object), offset: { line: (s as { offset: { line: number } }).offset.line + 1, column: 0 } })),
+      });
     }
     const dist = join(folder, 'dist');
     mkdirSync(dist, { recursive: true });
@@ -499,8 +591,10 @@ const starterConfig = {
 /** Makes a source project in a folder that is missing or empty, with a command that needs no document. */
 export async function createProject(folder: string, id: string): Promise<void> {
   const checked = packageId.safeParse(id);
-  if (!checked.success) throw new BuildError([{ file: 'package.json', message: `"${id}" cannot be a package's id: ${checked.error.issues[0]!.message}. Pass another with --id.` }]);
-  if (existsSync(folder) && readdirSync(folder).length > 0) throw new BuildError([{ file: folder, message: 'The folder is not empty. Make the project in a new folder.' }]);
+  if (!checked.success)
+    throw new BuildError([{ file: 'package.json', message: `"${id}" cannot be a package's id: ${checked.error.issues[0]!.message}. Pass another with --id.` }]);
+  if (existsSync(folder) && readdirSync(folder).length > 0)
+    throw new BuildError([{ file: folder, message: 'The folder is not empty. Make the project in a new folder.' }]);
   mkdirSync(join(folder, 'src'), { recursive: true });
   const json = {
     name: id,

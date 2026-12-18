@@ -54,7 +54,10 @@ try {
   const notes = await info('acme.notes');
   assert.equal(notes?.version, '1.1.0');
   assert.equal(notes?.refused, refused.failed[0]?.message);
-  assert.match(notes?.refused ?? '', /Acme notes was not updated: the repository at acme\/notes is no longer the one it was installed from\. The installed version keeps working\./);
+  assert.match(
+    notes?.refused ?? '',
+    /Acme notes was not updated: the repository at acme\/notes is no longer the one it was installed from\. The installed version keeps working\./,
+  );
   assert.deepEqual(snapshot(packagesFolder), before);
   saw(`other id: ${notes?.refused}`);
   saw('the packages folder is byte for byte as it was');

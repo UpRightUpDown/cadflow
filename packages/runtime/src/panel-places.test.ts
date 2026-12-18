@@ -14,7 +14,10 @@ describe('PanelPlaces', () => {
     places.set(timer);
     places.set({ ...timer, place: { corner: 'bottom-right', x: 10, y: 10, width: 240, height: 160 } });
     places.set({ ...timer, panel: 'acme.notes' });
-    expect(new PanelPlaces(path).list()).toEqual([{ ...timer, place: { corner: 'bottom-right', x: 10, y: 10, width: 240, height: 160 } }, { ...timer, panel: 'acme.notes' }]);
+    expect(new PanelPlaces(path).list()).toEqual([
+      { ...timer, place: { corner: 'bottom-right', x: 10, y: 10, width: 240, height: 160 } },
+      { ...timer, panel: 'acme.notes' },
+    ]);
   });
 
   it('forgets every place at once', () => {

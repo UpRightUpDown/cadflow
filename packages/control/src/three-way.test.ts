@@ -39,7 +39,7 @@ describe('mergeText', () => {
     expect(mergeText('a\nb\nc\n// note', 'a\nb\nc\n// note\nrun()\n', 'x\nb\nc\n// note')).toBe('x\nb\nc\n// note\nrun()\n');
   });
 
-  it('merges across line endings a checkout changed, in your file\'s endings', () => {
+  it("merges across line endings a checkout changed, in your file's endings", () => {
     expect(mergeText('a\r\nb\r\nc\r\nd\r\n', 'A\r\nb\r\nc\r\nd\r\n', 'a\nb\nc\nD\n')).toBe('A\r\nb\r\nc\r\nD\r\n');
     expect(mergeText('a\nb\nc\nd\n', 'A\nb\nc\nd\n', 'a\r\nb\r\nc\r\nD\r\n')).toBe('A\nb\nc\nD\n');
   });

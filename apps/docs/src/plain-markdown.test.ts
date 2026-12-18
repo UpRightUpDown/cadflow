@@ -21,32 +21,67 @@ describe('plainMarkdown', () => {
   });
 
   it('keeps what steps, tabs and cards hold, with each tab and card named', () => {
-    const text = page('{% steps %}', '1. One.', '{% /steps %}', '', '{% tabs %}', '{% tabitem label="Windows" %}', 'Press Ctrl.', '{% /tabitem %}', '{% /tabs %}', '', '{% card title="Fast" icon="rocket" %}', 'Very.', '{% /card %}');
+    const text = page(
+      '{% steps %}',
+      '1. One.',
+      '{% /steps %}',
+      '',
+      '{% tabs %}',
+      '{% tabitem label="Windows" %}',
+      'Press Ctrl.',
+      '{% /tabitem %}',
+      '{% /tabs %}',
+      '',
+      '{% card title="Fast" icon="rocket" %}',
+      'Very.',
+      '{% /card %}',
+    );
     expect(plainMarkdown(text)).toBe('# Build it\n\n1. One.\n\n**Windows**\n\nPress Ctrl.\n\n**Fast**\n\nVery.\n');
   });
 
   it('starts each tab on a paragraph of its own, even with no blank line between tabs', () => {
-    const text = page('{% tabs %}', '{% tabitem label="One" %}', 'First.', '{% /tabitem %}', '{% tabitem label="Two" %}', 'Second.', '{% /tabitem %}', '{% /tabs %}');
+    const text = page(
+      '{% tabs %}',
+      '{% tabitem label="One" %}',
+      'First.',
+      '{% /tabitem %}',
+      '{% tabitem label="Two" %}',
+      'Second.',
+      '{% /tabitem %}',
+      '{% /tabs %}',
+    );
     expect(plainMarkdown(text)).toBe('# Build it\n\n**One**\n\nFirst.\n\n**Two**\n\nSecond.\n');
   });
 
   it('turns a section box into its name and a button into a link', () => {
-    const text = page('{% section title="Use it" subtitle="For you" icon="laptop" %}', 'Text.', '', '{% linkbutton href="/use/" icon="right-arrow" %}Start{% /linkbutton %}', '{% /section %}');
+    const text = page(
+      '{% section title="Use it" subtitle="For you" icon="laptop" %}',
+      'Text.',
+      '',
+      '{% linkbutton href="/use/" icon="right-arrow" %}Start{% /linkbutton %}',
+      '{% /section %}',
+    );
     expect(plainMarkdown(text)).toBe('# Build it\n\n**Use it**: For you\n\nText.\n\n[Start](site:/use/)\n');
   });
 
   it('turns a link card into a link', () => {
-    expect(plainMarkdown(page('{% linkcard title="Tabs" href="/packages/guides/tabs/" description="Open your own." /%}'))).toBe('# Build it\n\n- [Tabs](site:/packages/guides/tabs/): Open your own.\n');
+    expect(plainMarkdown(page('{% linkcard title="Tabs" href="/packages/guides/tabs/" description="Open your own." /%}'))).toBe(
+      '# Build it\n\n- [Tabs](site:/packages/guides/tabs/): Open your own.\n',
+    );
     expect(plainMarkdown(page('{% linkcard title="Onshape" href="https://onshape.com" /%}'))).toBe('# Build it\n\n- [Onshape](https://onshape.com)\n');
   });
 
   it('hands every path on the site to the link function, and leaves the rest alone', () => {
     const text = page('[a](/packages/guides/first-package/#install-it) [b](https://onshape.com) [c](#here)', '{% linkcard title="Use" href="/use/" /%}');
-    expect(plainMarkdown(text)).toBe('# Build it\n\n[a](site:/packages/guides/first-package/#install-it) [b](https://onshape.com) [c](#here)\n- [Use](site:/use/)\n');
+    expect(plainMarkdown(text)).toBe(
+      '# Build it\n\n[a](site:/packages/guides/first-package/#install-it) [b](https://onshape.com) [c](#here)\n- [Use](site:/use/)\n',
+    );
   });
 
   it('names a picture kept beside the page, whose built address the Markdown cannot know', () => {
-    expect(plainMarkdown(page('![The palette](../assets/palette.png) ![Logo](https://x.org/a.png)'))).toBe('# Build it\n\n*Picture: The palette* ![Logo](https://x.org/a.png)\n');
+    expect(plainMarkdown(page('![The palette](../assets/palette.png) ![Logo](https://x.org/a.png)'))).toBe(
+      '# Build it\n\n*Picture: The palette* ![Logo](https://x.org/a.png)\n',
+    );
   });
 
   it("drops a code block's site annotations and leaves its code alone", () => {

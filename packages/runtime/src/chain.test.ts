@@ -38,7 +38,12 @@ describe('Listeners', () => {
   it('runs a handler only for events that match its filter', async () => {
     const { listeners } = setUp();
     const seen: string[] = [];
-    listeners.add('acme', 'command.running', { command: 'acme.turn' }, (event: { command: string }, next: () => Promise<unknown>) => (seen.push(event.command), next()));
+    listeners.add(
+      'acme',
+      'command.running',
+      { command: 'acme.turn' },
+      (event: { command: string }, next: () => Promise<unknown>) => (seen.push(event.command), next()),
+    );
     await listeners.chain('command.running', { command: 'acme.count', args: {} }, run);
     await listeners.chain('command.running', { command: 'acme.turn', args: {} }, run);
     expect(seen).toEqual(['acme.turn']);
@@ -47,16 +52,23 @@ describe('Listeners', () => {
   it('lets a handler act on the result, pass on a changed event, or stop the event', async () => {
     const { listeners } = setUp();
     listeners.add('acme', 'command.running', null, async (_event: unknown, next: () => Promise<{ ran: string }>) => ({ ...(await next()), seenBy: 'acme' }));
-    listeners.add('globex', 'command.running', null, (event: { args: object }, next: (changed: object) => Promise<unknown>) => next({ ...event, args: { view: 'top' } }));
-    expect(await listeners.chain('command.running', { command: 'acme.turn', args: {} }, run)).toEqual({ value: { ran: 'acme.turn', args: { view: 'top' }, seenBy: 'acme' } });
+    listeners.add('globex', 'command.running', null, (event: { args: object }, next: (changed: object) => Promise<unknown>) =>
+      next({ ...event, args: { view: 'top' } }),
+    );
+    expect(await listeners.chain('command.running', { command: 'acme.turn', args: {} }, run)).toEqual({
+      value: { ran: 'acme.turn', args: { view: 'top' }, seenBy: 'acme' },
+    });
 
     const ran = vi.fn<typeof run>(run);
     listeners.add('globex', 'command.running', { command: 'acme.count' }, () => ({ held: true }));
-    expect(await listeners.chain('command.running', { command: 'acme.count', args: {} }, ran)).toEqual({ value: { held: true, seenBy: 'acme' }, stoppedBy: 'globex' });
+    expect(await listeners.chain('command.running', { command: 'acme.count', args: {} }, ran)).toEqual({
+      value: { held: true, seenBy: 'acme' },
+      stoppedBy: 'globex',
+    });
     expect(ran).not.toHaveBeenCalled();
   });
 
-  it("keeps what the rest of the chain answered when a handler that passed it on returns nothing", async () => {
+  it('keeps what the rest of the chain answered when a handler that passed it on returns nothing', async () => {
     const { listeners } = setUp();
     listeners.add('acme', 'command.running', null, async (_event: unknown, next: () => Promise<unknown>) => {
       await next();
@@ -137,7 +149,9 @@ describe('Listeners', () => {
 
   it('records a handler once: answered in time, or skipped and not answered when it answers later', async () => {
     const { listeners, failures, answered } = setUp();
-    listeners.add('acme', 'command.running', null, (_event: unknown, next: () => Promise<unknown>) => new Promise((resolve) => setTimeout(resolve, 200)).then(() => next()));
+    listeners.add('acme', 'command.running', null, (_event: unknown, next: () => Promise<unknown>) =>
+      new Promise((resolve) => setTimeout(resolve, 200)).then(() => next()),
+    );
     listeners.add('globex', 'command.running', null, () => new Promise((resolve) => setTimeout(() => resolve('late'), 1500)));
     const ran = listeners.chain('command.running', { command: 'acme.turn', args: {} }, run);
     await vi.advanceTimersByTimeAsync(3000);
@@ -185,7 +199,9 @@ describe('Listeners', () => {
       if (typeof args !== 'object' || args === null || Array.isArray(args)) throw new TypeError('args must be an object.');
       return { ...event, args: args as Record<string, unknown> };
     };
-    expect(await listeners.chain('command.running', { command: 'acme.turn', args: { view: 'top' } }, run, accept)).toEqual({ value: { ran: 'acme.turn', args: { view: 'top' } } });
+    expect(await listeners.chain('command.running', { command: 'acme.turn', args: { view: 'top' } }, run, accept)).toEqual({
+      value: { ran: 'acme.turn', args: { view: 'top' } },
+    });
     expect(failures).toEqual(['acme command.running: it failed: args must be an object.']);
   });
 
@@ -195,7 +211,9 @@ describe('Listeners', () => {
       event.args.view = 'changed in place';
       return next();
     });
-    expect(await listeners.chain('command.running', { command: 'acme.turn', args: { view: 'top' } }, run)).toEqual({ value: { ran: 'acme.turn', args: { view: 'top' } } });
+    expect(await listeners.chain('command.running', { command: 'acme.turn', args: { view: 'top' } }, run)).toEqual({
+      value: { ran: 'acme.turn', args: { view: 'top' } },
+    });
   });
 
   it('tells every listener of an after-event, in order, and names a handler that throws without stopping the rest', async () => {

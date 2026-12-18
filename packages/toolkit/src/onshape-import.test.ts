@@ -23,7 +23,18 @@ type Tab = { elementId: string; name: string; elementType: number };
 // A tab's id, 24 hex digits as Onshape's are.
 const tab = (n: number) => n.toString(16).padStart(24, '0');
 
-function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'never'; upload?: 'error'; noUpload?: boolean; makes?: Tab[]; takes?: number[]; tabLost?: boolean; tabsLate?: boolean } = {}) {
+function page(
+  options: {
+    canEdit?: boolean;
+    translation?: 'done' | 'failed' | 'never';
+    upload?: 'error';
+    noUpload?: boolean;
+    makes?: Tab[];
+    takes?: number[];
+    tabLost?: boolean;
+    tabsLate?: boolean;
+  } = {},
+) {
   const uploads: { files: File[]; options: Record<string, unknown> }[] = [];
   const broadcasts: string[] = [];
   const listeners = new Map<string, Set<Listener>>();
@@ -67,28 +78,53 @@ function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'n
         if (options.upload === 'error') return emit('FILE_UPLOAD_ERROR', { uploadId: id, message: 'File is empty', status: 400 });
         tabs.push({ elementId: blob, name: file.name, elementType: 4 });
         const translates = !file.name.endsWith('.png');
-        emit('FILE_UPLOAD_SUCCESS', { uploadId: id, documentId: doc, workspaceId: ws, elementId: blob, translationEventKey: translates ? key : '', response: { id: blob, name: file.name } });
+        emit('FILE_UPLOAD_SUCCESS', {
+          uploadId: id,
+          documentId: doc,
+          workspaceId: ws,
+          elementId: blob,
+          translationEventKey: translates ? key : '',
+          response: { id: blob, name: file.name },
+        });
         if (!translates || options.translation === 'never') return;
-        setTimeout(() => {
-          const failed = options.translation === 'failed';
-          // The notification links to the first tab the import made.
-          const linked = options.tabLost ? tab(0xfff) : (options.makes?.[0]?.elementId ?? made);
-          // The new tabs reach the page with the notification, or a second after it.
-          const add = () => {
-            const added = options.makes ?? [{ elementId: made, name: file.name.replace(/\.[^.]+$/, ''), elementType: 0 }];
-            tabs.push(...added);
-            emit('newElements', added);
-          };
-          if (!failed && !options.tabLost) {
-            if (options.tabsLate) setTimeout(add, 1000);
-            else add();
-          }
-          const others = { btNotification: { eventKey: 'someone-else', upload: { state: 'documentImportSuccess' } } };
-          const mine = failed
-            ? { btNotification: { eventKey: key, upload: { state: 'documentImportFailed' }, stageResultMap: { TRANSLATION: 'FAILURE' }, message: `${file.name} failed to translate.` } }
-            : { btNotification: { eventKey: key, upload: { state: 'documentImportSuccess' }, stageResultMap: { TRANSLATION: 'SUCCESS' }, message: `<a href='/documents/d1/w/w1/e/${linked}'>${file.name}</a> was translated successfully.`, importedDocumentLink: `/documents/d1/w/w1/e/${linked}` } };
-          emit('USER_NOTIFICATIONS_UPDATED', { notifications: [others, mine] });
-        }, options.takes?.[n - 1] ?? 10);
+        setTimeout(
+          () => {
+            const failed = options.translation === 'failed';
+            // The notification links to the first tab the import made.
+            const linked = options.tabLost ? tab(0xfff) : (options.makes?.[0]?.elementId ?? made);
+            // The new tabs reach the page with the notification, or a second after it.
+            const add = () => {
+              const added = options.makes ?? [{ elementId: made, name: file.name.replace(/\.[^.]+$/, ''), elementType: 0 }];
+              tabs.push(...added);
+              emit('newElements', added);
+            };
+            if (!failed && !options.tabLost) {
+              if (options.tabsLate) setTimeout(add, 1000);
+              else add();
+            }
+            const others = { btNotification: { eventKey: 'someone-else', upload: { state: 'documentImportSuccess' } } };
+            const mine = failed
+              ? {
+                  btNotification: {
+                    eventKey: key,
+                    upload: { state: 'documentImportFailed' },
+                    stageResultMap: { TRANSLATION: 'FAILURE' },
+                    message: `${file.name} failed to translate.`,
+                  },
+                }
+              : {
+                  btNotification: {
+                    eventKey: key,
+                    upload: { state: 'documentImportSuccess' },
+                    stageResultMap: { TRANSLATION: 'SUCCESS' },
+                    message: `<a href='/documents/d1/w/w1/e/${linked}'>${file.name}</a> was translated successfully.`,
+                    importedDocumentLink: `/documents/d1/w/w1/e/${linked}`,
+                  },
+                };
+            emit('USER_NOTIFICATIONS_UPDATED', { notifications: [others, mine] });
+          },
+          options.takes?.[n - 1] ?? 10,
+        );
       }, 5);
     },
   };
@@ -121,7 +157,8 @@ const answered = async <T>(answer: T) => {
   return answer;
 };
 // The page runtime adds the workspace open when the package asked.
-const run = (p: ReturnType<typeof page>, args: Record<string, unknown>) => answered(onshapeImport(p.root).call('document.import', { workspaceId: ws, ...args }));
+const run = (p: ReturnType<typeof page>, args: Record<string, unknown>) =>
+  answered(onshapeImport(p.root).call('document.import', { workspaceId: ws, ...args }));
 
 describe('onshapeImport', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -130,7 +167,9 @@ describe('onshapeImport', () => {
   it('imports a file into the open workspace as Onshape’s Import dialog does, and answers the tabs it made', async () => {
     const p = page();
     const answer = await run(p, { file: { name: 'bracket.step', data: base64('ISO-10303-21;') } });
-    expect(answer).toEqual({ value: { file: { elementId: 'blob1', name: 'bracket.step' }, tabs: [{ elementId: tab(2), name: 'bracket', type: 'partStudio' }] } });
+    expect(answer).toEqual({
+      value: { file: { elementId: 'blob1', name: 'bracket.step' }, tabs: [{ elementId: tab(2), name: 'bracket', type: 'partStudio' }] },
+    });
     expect(p.uploads).toHaveLength(1);
     const [{ files, options }] = p.uploads as [{ files: File[]; options: Record<string, unknown> }];
     expect(files[0]!.name).toBe('bracket.step');
@@ -159,22 +198,50 @@ describe('onshapeImport', () => {
   it('imports one file at a time, so each answers only the tabs its own file made', async () => {
     const p = page();
     const kit = onshapeImport(p.root);
-    const [first, second] = await answered(Promise.all([kit.call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } }), kit.call('document.import', { workspaceId: ws, file: { name: 'b.step', data: base64('x') } })]));
+    const [first, second] = await answered(
+      Promise.all([
+        kit.call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } }),
+        kit.call('document.import', { workspaceId: ws, file: { name: 'b.step', data: base64('x') } }),
+      ]),
+    );
     expect(first).toEqual({ value: { file: { elementId: 'blob1', name: 'a.step' }, tabs: [{ elementId: tab(2), name: 'a', type: 'partStudio' }] } });
     expect(second).toEqual({ value: { file: { elementId: 'blob2', name: 'b.step' }, tabs: [{ elementId: tab(3), name: 'b', type: 'partStudio' }] } });
   });
 
   it('answers every Part Studio and Assembly an assembly’s file made', async () => {
-    const p = page({ makes: [{ elementId: tab(2), name: 'Gearbox parts', elementType: 0 }, { elementId: tab(0xa2), name: 'Gearbox', elementType: 1 }] });
+    const p = page({
+      makes: [
+        { elementId: tab(2), name: 'Gearbox parts', elementType: 0 },
+        { elementId: tab(0xa2), name: 'Gearbox', elementType: 1 },
+      ],
+    });
     expect(await run(p, { file: { name: 'Gearbox.step', data: base64('x') } })).toMatchObject({
-      value: { tabs: [{ elementId: tab(2), name: 'Gearbox parts', type: 'partStudio' }, { elementId: tab(0xa2), name: 'Gearbox', type: 'assembly' }] },
+      value: {
+        tabs: [
+          { elementId: tab(2), name: 'Gearbox parts', type: 'partStudio' },
+          { elementId: tab(0xa2), name: 'Gearbox', type: 'assembly' },
+        ],
+      },
     });
   });
 
   it('sends the dialog’s other choices', async () => {
     const p = page();
-    await run(p, { file: { name: 'a.igs', data: base64('x') }, singlePartStudio: true, yAxisUp: true, appearances: false, materialDensity: true, igesPostprocessing: true });
-    expect(p.uploads[0]!.options.processingOptions).toMatchObject({ flattenAssemblies: true, yAxisIsUp: true, importAppearances: false, importMaterialDensity: true, useIGESImportPostProcessing: true });
+    await run(p, {
+      file: { name: 'a.igs', data: base64('x') },
+      singlePartStudio: true,
+      yAxisUp: true,
+      appearances: false,
+      materialDensity: true,
+      igesPostprocessing: true,
+    });
+    expect(p.uploads[0]!.options.processingOptions).toMatchObject({
+      flattenAssemblies: true,
+      yAxisIsUp: true,
+      importAppearances: false,
+      importMaterialDensity: true,
+      useIGESImportPostProcessing: true,
+    });
     const q = page();
     await run(q, { file: { name: 'a.step', data: base64('x') }, composite: true, joinSurfaces: true });
     expect(q.uploads[0]!.options.processingOptions).toMatchObject({ createComposite: true, joinAdjacentSurfaces: true });
@@ -202,9 +269,14 @@ describe('onshapeImport', () => {
   it('says why Onshape could not import the file', async () => {
     const p = page({ translation: 'failed' });
     expect(await run(p, { file: { name: 'broken.step', data: base64('nope') } })).toEqual({
-      error: { code: 'rejected', message: 'Onshape could not import the file: broken.step failed to translate. Its file tab stays in the document, as Onshape leaves it.' },
+      error: {
+        code: 'rejected',
+        message: 'Onshape could not import the file: broken.step failed to translate. Its file tab stays in the document, as Onshape leaves it.',
+      },
     });
-    expect(await run(page({ upload: 'error' }), { file: { name: 'a.step', data: base64('x') } })).toEqual({ error: { code: 'rejected', message: 'Onshape refused the file: File is empty' } });
+    expect(await run(page({ upload: 'error' }), { file: { name: 'a.step', data: base64('x') } })).toEqual({
+      error: { code: 'rejected', message: 'Onshape refused the file: File is empty' },
+    });
     expect(p.listening()).toBe(0);
   });
 
@@ -247,7 +319,9 @@ describe('onshapeImport', () => {
     expect(await run(p, { file: { name: 'a.step', data: base64('x') }, units: 'inch' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await run(p, { file: { name: 'a.stl', data: base64('x') }, units: 'furlong' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await run(p, { file: { name: 'a.step', data: base64('x') }, yAxisUp: 'yes' })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(await run(p, { file: { name: 'a.step', data: base64('x') }, singlePartStudio: true, composite: true })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await run(p, { file: { name: 'a.step', data: base64('x') }, singlePartStudio: true, composite: true })).toMatchObject({
+      error: { code: 'invalid-args' },
+    });
     expect(await run(p, { file: { name: 'a.step', data: btoa('x'.repeat(10)) }, color: 'red' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(p.uploads).toEqual([]);
   });
@@ -259,7 +333,9 @@ describe('onshapeImport', () => {
 
   it('is off when Onshape’s upload service is missing', async () => {
     expect(await run(page({ noUpload: true }), { file: { name: 'a.step', data: base64('x') } })).toMatchObject({ error: { code: 'not-available' } });
-    expect(await onshapeImport(page().root, ['uploadService']).call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } })).toMatchObject({ error: { code: 'not-available' } });
+    expect(
+      await onshapeImport(page().root, ['uploadService']).call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } }),
+    ).toMatchObject({ error: { code: 'not-available' } });
     expect(onshapeImport(page({ noUpload: true }).root).selfTest(false)).toContainEqual(expect.objectContaining({ piece: 'uploadService', ok: false }));
   });
 });

@@ -186,7 +186,8 @@ export class Tabs {
   /** Changes the layout. An id that names nothing is refused, never skipped. */
   arrange(action: LayoutAction): void {
     const parsed = layoutAction.safeParse(action);
-    if (!parsed.success) throw new OperationError('invalid-args', `The layout cannot take that: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`);
+    if (!parsed.success)
+      throw new OperationError('invalid-args', `The layout cannot take that: ${parsed.error.issues.map((issue) => issue.message).join('; ')}`);
     const tab = 'tab' in parsed.data ? parsed.data.tab : undefined;
     if (tab !== undefined && this.#entry(tab).window) throw new OperationError('not-available', 'That tab is in a window of its own: move it back first.');
     this.#update(arrange(this.#layout, parsed.data, this.#ids));
@@ -344,7 +345,8 @@ export class Tabs {
     const last = this.#lastWindowed === null ? undefined : this.#entries.get(this.#lastWindowed);
     const target = id ?? (last?.window ? last.id : [...this.#entries.values()].find((entry) => entry.window)?.id);
     const entry = target === undefined ? undefined : this.#entries.get(target);
-    if (!entry?.window) throw new OperationError('not-available', id === undefined ? 'No tab is in a window of its own.' : 'That tab is not in a window of its own.');
+    if (!entry?.window)
+      throw new OperationError('not-available', id === undefined ? 'No tab is in a window of its own.' : 'That tab is not in a window of its own.');
     this.#places.delete(this.#placeOf(entry));
     const window = this.#unwindow(entry)!;
     if (entry.view) window.contentView.removeChildView(entry.view);
@@ -393,10 +395,11 @@ export class Tabs {
       return this.#options.onChange();
     }
     this.#entries.delete(id);
-    if (entry.view) this.#quiet(() => {
-      this.#window.contentView.removeChildView(entry.view!);
-      live?.close();
-    });
+    if (entry.view)
+      this.#quiet(() => {
+        this.#window.contentView.removeChildView(entry.view!);
+        live?.close();
+      });
     this.#update(take(this.#layout, id), typing);
   }
 
@@ -501,7 +504,12 @@ export class Tabs {
    * names them by id. `active` is the focused tab's place among the others, for a cadflow from
    * before spaces, which reads only that.
    */
-  saved(): { tabs: { id: number; url: string; title: string; window?: true; shown?: string }[]; active: number; layout: Layout; places: { page: string; bounds?: Rectangle }[] } {
+  saved(): {
+    tabs: { id: number; url: string; title: string; window?: true; shown?: string }[];
+    active: number;
+    layout: Layout;
+    places: { page: string; bounds?: Rectangle }[];
+  } {
     const windowed = [...this.#entries.values()].filter((entry) => entry.window);
     for (const entry of windowed) this.#places.set(this.#placeOf(entry), entry.window!.getContentBounds());
     const laid = order(this.#layout);

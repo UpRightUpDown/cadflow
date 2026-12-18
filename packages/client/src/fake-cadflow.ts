@@ -39,7 +39,21 @@ export async function fakeCadflow(options: { answer?: Answer; pairs?: (ask: unkn
       const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: unknown };
       const answer = options.answer?.(method, params) ?? { result: {} };
       if (answer === 'never') return;
-      socket.send(JSON.stringify('error' in answer ? { jsonrpc: '2.0', id, error: { code: -32000, message: `It failed: ${answer.error}`, data: { error: answer.error, ...(answer.fields ? { fields: answer.fields } : {}) } } } : { jsonrpc: '2.0', id, result: answer.result }));
+      socket.send(
+        JSON.stringify(
+          'error' in answer
+            ? {
+                jsonrpc: '2.0',
+                id,
+                error: {
+                  code: -32000,
+                  message: `It failed: ${answer.error}`,
+                  data: { error: answer.error, ...(answer.fields ? { fields: answer.fields } : {}) },
+                },
+              }
+            : { jsonrpc: '2.0', id, result: answer.result },
+        ),
+      );
     }),
   );
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));

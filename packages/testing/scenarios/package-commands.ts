@@ -24,7 +24,11 @@ import { quietStart } from '../src/onshape-session.ts';
 const source = mkdtempSync(join(tmpdir(), 'cadflow-acme-parts-'));
 cpSync(join(examplePackages, 'acme.parts'), source, { recursive: true });
 
-const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? `${error.code}: ${error.message}` : String(error)));
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) => (error instanceof ControlError ? `${error.code}: ${error.message}` : String(error)),
+  );
 
 for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({ theme, files: { 'settings.json': quietStart } });
@@ -56,7 +60,8 @@ for (const theme of ['light', 'dark'] as const) {
     await client.call(shellShow, { screen: 'palette', search: 'package' });
     await poll('the palette', () => overlay.read<boolean>(`!!document.querySelector('[cmdk-item][data-value="packages.open"]')`));
     const offered = await overlay.read<string[]>(`[...document.querySelectorAll('[cmdk-item]')].map((item) => item.dataset.value)`);
-    for (const id of ['packages.turnOn', 'packages.turnOff', 'packages.reload', 'packages.move', 'packages.agree']) assert.ok(!offered.includes(id), `the palette offers ${id}`);
+    for (const id of ['packages.turnOn', 'packages.turnOff', 'packages.reload', 'packages.move', 'packages.agree'])
+      assert.ok(!offered.includes(id), `the palette offers ${id}`);
     await app.windowShot('palette-package');
     await client.call(commandsRun, { id: 'screen.close' });
     await finished(1);
@@ -76,7 +81,10 @@ for (const theme of ['light', 'dark'] as const) {
     await press(overlay, button('Pair'));
     assert.equal(await pairing, 0);
     program = await ControlClient.connectTo({ port: readControlFile(userFolder)!.port, token: token.join('').trim() });
-    assert.equal(await refusal(program.call(commandsRun, { id: 'packages.turnOn', args: { id: 'acme.parts' } })), 'not-allowed: packages.turnOn needs full access.');
+    assert.equal(
+      await refusal(program.call(commandsRun, { id: 'packages.turnOn', args: { id: 'acme.parts' } })),
+      'not-allowed: packages.turnOn needs full access.',
+    );
     assert.equal(await isOn(), false);
     await client.call(packagesTurnOn, { id: 'acme.parts' });
     assert.deepEqual(await finished(1), [{ command: 'packages.turnOn', source: 'outside' }]);

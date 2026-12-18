@@ -1,30 +1,19 @@
-import { CircleAlert, Download, ExternalLink, RotateCcw } from "lucide-react";
-import type { ReactNode } from "react";
-import type { ShellState } from "@cadflow/contracts/shell";
-import { Button } from "@cadflow/ui/components/button";
-import { Tooltip } from "@cadflow/ui/components/tooltip";
-import { run } from "../bridge.ts";
+import { CircleAlert, Download, ExternalLink, RotateCcw } from 'lucide-react';
+import type { ReactNode } from 'react';
+import type { ShellState } from '@cadflow/contracts/shell';
+import { Button } from '@cadflow/ui/components/button';
+import { Tooltip } from '@cadflow/ui/components/tooltip';
+import { run } from '../bridge.ts';
 
-const icon = { className: "size-4", strokeWidth: 1.75 };
+const icon = { className: 'size-4', strokeWidth: 1.75 };
 
 // The circle the download fills, drawn around the button's icon.
 function Progress({ percent }: { percent: number }) {
   const r = 12;
   const length = 2 * Math.PI * r;
   return (
-    <svg
-      aria-hidden
-      viewBox="0 0 28 28"
-      className="absolute inset-0 size-7 -rotate-90"
-    >
-      <circle
-        cx="14"
-        cy="14"
-        r={r}
-        fill="none"
-        strokeWidth="2"
-        className="stroke-border"
-      />
+    <svg aria-hidden viewBox="0 0 28 28" className="absolute inset-0 size-7 -rotate-90">
+      <circle cx="14" cy="14" r={r} fill="none" strokeWidth="2" className="stroke-border" />
       <circle
         cx="14"
         cy="14"
@@ -40,23 +29,12 @@ function Progress({ percent }: { percent: number }) {
 }
 
 // Marks an update waiting on the person.
-const Dot = () => (
-  <span
-    aria-hidden
-    className="absolute top-1 right-1 size-1.5 rounded-full bg-primary ring-2 ring-toolbar"
-  />
-);
+const Dot = () => <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary ring-2 ring-toolbar" />;
 
 /** One button for a cadflow update, from the moment one is found until it is installed. Hidden when there is none. */
-export function UpdateButton({
-  state,
-  keysOf,
-}: {
-  state: ShellState;
-  keysOf: (state: ShellState, id: string) => string | undefined;
-}) {
+export function UpdateButton({ state, keysOf }: { state: ShellState; keysOf: (state: ShellState, id: string) => string | undefined }) {
   const { update } = state;
-  const version = update.version ? `cadflow ${update.version}` : "The update";
+  const version = update.version ? `cadflow ${update.version}` : 'The update';
   const shown = ((): {
     label: string;
     command: string;
@@ -65,11 +43,11 @@ export function UpdateButton({
     busy?: boolean;
   } | null => {
     switch (update.state) {
-      case "available":
-        return update.install === "download"
+      case 'available':
+        return update.install === 'download'
           ? {
               label: `${version} is out. Get it from GitHub`,
-              command: "updates.download",
+              command: 'updates.download',
               content: (
                 <>
                   <ExternalLink {...icon} />
@@ -79,7 +57,7 @@ export function UpdateButton({
             }
           : {
               label: `${version} is out. Download it`,
-              command: "updates.download",
+              command: 'updates.download',
               content: (
                 <>
                   <Download {...icon} />
@@ -87,10 +65,10 @@ export function UpdateButton({
                 </>
               ),
             };
-      case "downloading":
+      case 'downloading':
         return {
           label: `Downloading ${version}: ${update.percent ?? 0}%`,
-          command: "",
+          command: '',
           busy: true,
           content: (
             <>
@@ -99,10 +77,10 @@ export function UpdateButton({
             </>
           ),
         };
-      case "ready":
+      case 'ready':
         return {
           label: `Restart to update to ${version}`,
-          command: "updates.restart",
+          command: 'updates.restart',
           content: (
             <>
               <RotateCcw {...icon} />
@@ -110,17 +88,16 @@ export function UpdateButton({
             </>
           ),
         };
-      case "failed":
+      case 'failed':
         return {
           label:
-            update.failed === "check"
-              ? "The update check failed. Try again"
-              : update.failed === "install"
+            update.failed === 'check'
+              ? 'The update check failed. Try again'
+              : update.failed === 'install'
                 ? `${version} did not install. Try again`
                 : `The download of ${version} failed. Try again`,
-          command:
-            update.failed === "check" ? "updates.check" : "updates.download",
-          tone: "text-warning",
+          command: update.failed === 'check' ? 'updates.check' : 'updates.download',
+          tone: 'text-warning',
           content: <CircleAlert {...icon} />,
         };
       default:
@@ -129,11 +106,7 @@ export function UpdateButton({
   })();
   if (!shown) return null;
   return (
-    <Tooltip
-      side="left"
-      label={shown.label}
-      keys={shown.command ? keysOf(state, shown.command) : undefined}
-    >
+    <Tooltip side="left" label={shown.label} keys={shown.command ? keysOf(state, shown.command) : undefined}>
       <Button
         variant="ghost"
         size="icon"
@@ -141,7 +114,7 @@ export function UpdateButton({
         aria-busy={shown.busy}
         // A button that is busy keeps its focus and its tooltip, so it is never disabled.
         onClick={() => shown.command && run(shown.command)}
-        className={`relative animate-grow-in ${shown.tone ?? "text-primary"}`}
+        className={`relative animate-grow-in ${shown.tone ?? 'text-primary'}`}
       >
         {shown.content}
       </Button>

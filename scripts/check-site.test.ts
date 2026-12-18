@@ -39,7 +39,10 @@ describe('brokenLinks', () => {
   });
 
   it("checks a meta tag's address on the site, such as a social card's", () => {
-    write('use/more.html', '<meta property="og:image" content="https://site.test/cadflow/_astro/logo.svg"><meta property="og:image" content="https://site.test/cadflow/og/.png"><meta name="twitter:card" content="summary">');
+    write(
+      'use/more.html',
+      '<meta property="og:image" content="https://site.test/cadflow/_astro/logo.svg"><meta property="og:image" content="https://site.test/cadflow/og/.png"><meta name="twitter:card" content="summary">',
+    );
     expect(brokenLinks(dist, '/cadflow', 'https://site.test')).toEqual(['use/more.html: https://site.test/cadflow/og/.png']);
   });
 

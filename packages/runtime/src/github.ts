@@ -79,7 +79,8 @@ export class GitHub {
 
   constructor(options: { testServer?: string } = {}) {
     const test = options.testServer ? URL.parse(options.testServer) : null;
-    if (options.testServer && (!test || !loopback.test(test.hostname))) throw new Error(`${options.testServer} is not on this computer; a test server must be.`);
+    if (options.testServer && (!test || !loopback.test(test.hostname)))
+      throw new Error(`${options.testServer} is not on this computer; a test server must be.`);
     this.#api = test ? test.origin : 'https://api.github.com';
     this.#test = test !== null;
   }
@@ -110,11 +111,20 @@ export class GitHub {
       // Reported below, as any other mistake in the file.
     }
     const manifest = releaseManifest.safeParse(value);
-    if (!manifest.success) throw new OperationError('no-archive', `${repo}'s ${releaseFile} in ${tag} must hold { "archive": "<asset name>", "sha512": "<128 hex characters>" }.`);
+    if (!manifest.success)
+      throw new OperationError('no-archive', `${repo}'s ${releaseFile} in ${tag} must hold { "archive": "<asset name>", "sha512": "<128 hex characters>" }.`);
     const archive = asset(manifest.data.archive);
-    if (!archive) throw new OperationError('no-archive', `${repo}'s ${releaseFile} in ${tag} names ${manifest.data.archive}, which is not attached to the release.`);
+    if (!archive)
+      throw new OperationError('no-archive', `${repo}'s ${releaseFile} in ${tag} names ${manifest.data.archive}, which is not attached to the release.`);
     const tagOf = response.headers.get('etag');
-    return { repo, tag, archive: archive.name, url: `${base}/assets/${archive.id}`, sha512: manifest.data.sha512.toLowerCase(), ...(tagOf ? { etag: tagOf } : {}) };
+    return {
+      repo,
+      tag,
+      archive: archive.name,
+      url: `${base}/assets/${archive.id}`,
+      sha512: manifest.data.sha512.toLowerCase(),
+      ...(tagOf ? { etag: tagOf } : {}),
+    };
   }
 
   /**
@@ -124,7 +134,11 @@ export class GitHub {
    */
   async repositoryId(repo: string): Promise<number> {
     const response = await this.#get(`${this.#api}/repos/${repo}`, { api: true });
-    if (response.status === 404) throw new OperationError('no-release', `GitHub has no repository ${repo}. It may have been deleted, or be private. To get a private package, unzip the zip attached to its release and add that folder.`);
+    if (response.status === 404)
+      throw new OperationError(
+        'no-release',
+        `GitHub has no repository ${repo}. It may have been deleted, or be private. To get a private package, unzip the zip attached to its release and add that folder.`,
+      );
     await this.#ok(response);
     const parsed = repositoryAnswer.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new OperationError('github-failed', `GitHub's answer about ${repo} could not be read.`);
@@ -135,7 +149,10 @@ export class GitHub {
   async download(release: Release): Promise<Buffer> {
     const data = await this.#body(await this.#get(release.url, { long: true, file: true }), largestArchive);
     if (createHash('sha512').update(data).digest('hex') !== release.sha512) {
-      throw new OperationError('hash-mismatch', `${release.archive} from ${release.repo} ${release.tag} does not match the SHA-512 in its ${releaseFile}, so cadflow refused it.`);
+      throw new OperationError(
+        'hash-mismatch',
+        `${release.archive} from ${release.repo} ${release.tag} does not match the SHA-512 in its ${releaseFile}, so cadflow refused it.`,
+      );
     }
     return data;
   }
@@ -147,7 +164,9 @@ export class GitHub {
     await this.#ok(response);
     const parsed = searchAnswer.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new OperationError('github-failed', "GitHub's search answer could not be read.");
-    return parsed.data.items.flatMap((item) => (repoOf(item.full_name) ? [{ repo: item.full_name, description: item.description ?? '', stars: item.stargazers_count }] : []));
+    return parsed.data.items.flatMap((item) =>
+      repoOf(item.full_name) ? [{ repo: item.full_name, description: item.description ?? '', stars: item.stargazers_count }] : [],
+    );
   }
 
   #allowed(url: URL): boolean {
@@ -159,7 +178,8 @@ export class GitHub {
   async #get(address: string, options: { api?: boolean; file?: boolean; etag?: string | undefined; long?: boolean }): Promise<Response> {
     let url = URL.parse(address);
     for (let hop = 0; hop < 6; hop++) {
-      if (!url || !this.#allowed(url)) throw new OperationError('github-failed', `cadflow downloads packages only from GitHub over HTTPS, and was sent to ${url?.origin ?? address}.`);
+      if (!url || !this.#allowed(url))
+        throw new OperationError('github-failed', `cadflow downloads packages only from GitHub over HTTPS, and was sent to ${url?.origin ?? address}.`);
       const headers: Record<string, string> = { 'user-agent': 'cadflow' };
       if (options.api) Object.assign(headers, { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' });
       // A release's file, asked of GitHub's API by its id, comes as a redirect to its bytes.

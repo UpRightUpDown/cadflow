@@ -43,12 +43,21 @@ const peek = {
 const peekHost = `cadflow.commands.handle('initech.peek.look', async () => { try { return await cadflow.secrets.get('acme.keys.token'); } catch (e) { return e.code; } });`;
 
 const typed = 'acme-tok-5f2c9e';
-const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) => (error instanceof ControlError ? error.code : String(error)),
+  );
 
 for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({
     theme,
-    files: { 'packages/acme.keys/manifest.json': JSON.stringify(keys), 'packages/acme.keys/host.js': keysHost, 'packages/initech.peek/manifest.json': JSON.stringify(peek), 'packages/initech.peek/host.js': peekHost },
+    files: {
+      'packages/acme.keys/manifest.json': JSON.stringify(keys),
+      'packages/acme.keys/host.js': keysHost,
+      'packages/initech.peek/manifest.json': JSON.stringify(peek),
+      'packages/initech.peek/host.js': peekHost,
+    },
   });
   const { client, userFolder } = app;
   const profile = join(app.run, 'profile');

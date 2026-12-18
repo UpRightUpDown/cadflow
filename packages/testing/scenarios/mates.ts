@@ -25,7 +25,19 @@ const refused = (id: string, args: Record<string, unknown>) =>
     (error: { code: string; message: string }) => error,
   );
 type Point = [number, number, number];
-type Item = { kind: string; id: string; surface?: string; curve?: string; radius?: number; axis?: Point; normal?: Point; origin?: Point; center?: Point; from?: Point; to?: Point };
+type Item = {
+  kind: string;
+  id: string;
+  surface?: string;
+  curve?: string;
+  radius?: number;
+  axis?: Point;
+  normal?: Point;
+  origin?: Point;
+  center?: Point;
+  from?: Point;
+  to?: Point;
+};
 type Tree = {
   instances: { id: string; name: string; position: Point }[];
   mates: { id: string; name: string; type: string; state: string; message?: string; folder: string | null; hidden: boolean }[];
@@ -79,19 +91,27 @@ try {
   // for until it is there.
   const page = await findPage(join(app.run, 'profile'), 'the document', (url) => workspaceIdOf(url) === workspaceIdOf(app.document));
   const find = (what: string, test: (item: Item) => boolean, feature?: string) =>
-    poll(`the 3D view to show ${what}`, async () => {
-      const ids = await page.read<string[]>(
-        // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists the faces and edges a feature made, so the check reads the view
-        `Object.entries(btTs.graphics.viewer.getActiveViewer()?.getModelViewManagers()?.getManager()?.displayedPartStudio?.bodyComponent?.idToMetaData ?? {}).filter(([, m]) => ${feature === undefined ? 'true' : `m.featureIds?.includes(${JSON.stringify(feature)})`}).map(([id]) => id)`,
-      );
-      const items = ids.length > 0 ? ((await call('cadflow.partStudio.geometry', { ids })) as (Item | null)[]) : [];
-      return items.find((item): item is Item => item !== null && test(item));
-    }, 10_000);
+    poll(
+      `the 3D view to show ${what}`,
+      async () => {
+        const ids = await page.read<string[]>(
+          // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists the faces and edges a feature made, so the check reads the view
+          `Object.entries(btTs.graphics.viewer.getActiveViewer()?.getModelViewManagers()?.getManager()?.displayedPartStudio?.bodyComponent?.idToMetaData ?? {}).filter(([, m]) => ${feature === undefined ? 'true' : `m.featureIds?.includes(${JSON.stringify(feature)})`}).map(([id]) => id)`,
+        );
+        const items = ids.length > 0 ? ((await call('cadflow.partStudio.geometry', { ids })) as (Item | null)[]) : [];
+        return items.find((item): item is Item => item !== null && test(item));
+      },
+      10_000,
+    );
   const rimAt = (z: number) => (i: Item) => i.curve === 'circle' && near([i.center![2]], [z]);
   // A 1 mm chamfer on the bore's back rim makes a conical face with a tip, and a 3 mm round on one
   // corner of the tab leaves the corner it cut off as Onshape's virtual sharp.
   const backRim = await find("the bore's back rim", (i) => i.curve === 'circle' && near([i.center![1]], [20]), refs.bore);
-  const corner = await find("the tab's upright edge at 80, 40", (i) => i.curve === 'line' && near([...i.from!.slice(0, 2), ...i.to!.slice(0, 2)], [80, 40, 80, 40]), refs.tab);
+  const corner = await find(
+    "the tab's upright edge at 80, 40",
+    (i) => i.curve === 'line' && near([...i.from!.slice(0, 2), ...i.to!.slice(0, 2)], [80, 40, 80, 40]),
+    refs.tab,
+  );
   const rounded = (await call('cadflow.partStudio.change', {
     changes: [
       { add: { type: 'chamfer', ref: 'chamfer', parameters: { entities: [{ id: backRim.id }], width: '1 mm' } } },
@@ -116,7 +136,9 @@ try {
   saw(`geometry: rim ${topRim.id}, bore ${boreFace.id}, boss ${bossFace.id}, front ${front.id}, back ${back.id}`);
 
   // A mate connector of the boss's own, at the center of its top.
-  const own = (await call('cadflow.partStudio.change', { changes: [{ add: { type: 'mateConnector', ref: 'own', parameters: { originQuery: [{ id: bossTop.id }], entityInferenceType: 'CENTER' } } }] })) as { refs: Record<string, string> };
+  const own = (await call('cadflow.partStudio.change', {
+    changes: [{ add: { type: 'mateConnector', ref: 'own', parameters: { originQuery: [{ id: bossTop.id }], entityInferenceType: 'CENTER' } } }],
+  })) as { refs: Record<string, string> };
   const partConnector = own.refs.own!;
 
   await client.call(tabsOpen, { url: app.assembly });
@@ -127,7 +149,17 @@ try {
     { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'plate' } },
     { fix: 'plate' },
     { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'bolt', at: [0, 60, 0] } },
-    { mate: { type: 'fastened', between: [{ instance: 'bolt', id: bossFoot.id, at: 'center' }, { instance: 'plate', id: topRim.id, at: 'center' }], ref: 'onRim', name: 'Bolt on rim' } },
+    {
+      mate: {
+        type: 'fastened',
+        between: [
+          { instance: 'bolt', id: bossFoot.id, at: 'center' },
+          { instance: 'plate', id: topRim.id, at: 'center' },
+        ],
+        ref: 'onRim',
+        name: 'Bolt on rim',
+      },
+    },
   ]);
   const { plate, bolt } = made.refs as Record<string, string>;
   assert.equal((await mate(made.refs.onRim!)).state, 'ok');
@@ -141,17 +173,31 @@ try {
   await client.call(tabsOpen, { url: app.document });
   await call('cadflow.partStudio.change', { changes: [{ edit: block.id, parameters: { depth: '35 mm' } }] });
   await client.call(tabsOpen, { url: app.assembly });
-  const followed = await poll('the bolt to follow the rim', async () => {
-    const at = await boltAt().catch(() => null);
-    return at && near(at, [-80, 10, 35]) ? at : undefined;
-  }, 30_000);
+  const followed = await poll(
+    'the bolt to follow the rim',
+    async () => {
+      const at = await boltAt().catch(() => null);
+      return at && near(at, [-80, 10, 35]) ? at : undefined;
+    },
+    30_000,
+  );
   saw(`the block grew; the bolt followed to ${JSON.stringify(followed)}`);
   await picture('bolt-followed');
 
   // A bearing seated in the side bore, by the middle of each axis, free to turn.
   const seated = await change([
     { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'bearing', at: [0, -60, 0] } },
-    { mate: { type: 'revolute', between: [{ instance: 'bearing', id: bossFace.id, at: 'axisMiddle' }, { instance: plate, id: boreFace.id, at: 'axisMiddle' }], ref: 'inBore', name: 'Bearing in bore' } },
+    {
+      mate: {
+        type: 'revolute',
+        between: [
+          { instance: 'bearing', id: bossFace.id, at: 'axisMiddle' },
+          { instance: plate, id: boreFace.id, at: 'axisMiddle' },
+        ],
+        ref: 'inBore',
+        name: 'Bearing in bore',
+      },
+    },
   ]);
   assert.equal((await mate(seated.refs.inBore!)).state, 'ok');
   // An offset along the axis it turns on, which leaves Onshape's own turn type, about z, with no turn.
@@ -163,7 +209,15 @@ try {
   // A motor on a connector at the hole's rim, turned 45 degrees to line up with a bolt circle,
   // onto the boss's own connector.
   const motor = await change([
-    { connector: { on: { instance: plate, id: topRim.id, at: 'center' }, rotation: { axis: 'z', angle: 45 }, offset: [0, 0, 10], ref: 'circle', name: 'Bolt circle' } },
+    {
+      connector: {
+        on: { instance: plate, id: topRim.id, at: 'center' },
+        rotation: { axis: 'z', angle: 45 },
+        offset: [0, 0, 10],
+        ref: 'circle',
+        name: 'Bolt circle',
+      },
+    },
     { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'motor', at: [0, 120, 0] } },
     { mate: { type: 'fastened', between: [{ instance: 'motor', partConnector }, { connector: 'circle' }], ref: 'mount', name: 'Motor mount' } },
   ]);
@@ -189,15 +243,54 @@ try {
     { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'second', at: [0, 0, 100] } },
     { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'rider', at: [250, 0, 0] } },
     { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'roller', at: [0, -150, 0] } },
-    { mate: { type: 'pinSlot', between: [{ origin: 'pin' }, { instance: plate, id: top.id, at: 'centroid' }], limits: { x: { min: -5, max: 5 } }, ref: 'slot' } },
+    {
+      mate: { type: 'pinSlot', between: [{ origin: 'pin' }, { instance: plate, id: top.id, at: 'centroid' }], limits: { x: { min: -5, max: 5 } }, ref: 'slot' },
+    },
     { mate: { type: 'ball', between: [{ origin: 'ball' }, { assemblyOrigin: 'z' }], limits: { cone: 30 }, ref: 'joint' } },
-    { mate: { type: 'slider', between: [{ origin: 'rider' }, { instance: plate, id: top.id, at: 'centroid' }], limits: { z: { min: 0, max: 50 } }, ref: 'rail' } },
-    { mate: { type: 'tangent', between: [{ instance: 'roller', id: bossFace.id }, { instance: plate, id: front.id }], ref: 'touch' } },
-    { mate: { type: 'width', tab: [{ instance: 'second', id: front.id, at: 'centroid' }, { instance: 'second', id: back.id, at: 'centroid' }], width: [{ instance: plate, id: front.id, at: 'centroid' }, { instance: plate, id: back.id, at: 'centroid' }], ref: 'centered' } },
+    {
+      mate: {
+        type: 'slider',
+        between: [{ origin: 'rider' }, { instance: plate, id: top.id, at: 'centroid' }],
+        limits: { z: { min: 0, max: 50 } },
+        ref: 'rail',
+      },
+    },
+    {
+      mate: {
+        type: 'tangent',
+        between: [
+          { instance: 'roller', id: bossFace.id },
+          { instance: plate, id: front.id },
+        ],
+        ref: 'touch',
+      },
+    },
+    {
+      mate: {
+        type: 'width',
+        tab: [
+          { instance: 'second', id: front.id, at: 'centroid' },
+          { instance: 'second', id: back.id, at: 'centroid' },
+        ],
+        width: [
+          { instance: plate, id: front.id, at: 'centroid' },
+          { instance: plate, id: back.id, at: 'centroid' },
+        ],
+        ref: 'centered',
+      },
+    },
   ]);
-  const states = await Promise.all(['slot', 'joint', 'rail', 'touch', 'centered'].map(async (ref) => [ref, (await mate(kinds.refs[ref]!)).type, (await mate(kinds.refs[ref]!)).state]));
+  const states = await Promise.all(
+    ['slot', 'joint', 'rail', 'touch', 'centered'].map(async (ref) => [ref, (await mate(kinds.refs[ref]!)).type, (await mate(kinds.refs[ref]!)).state]),
+  );
   saw(`other kinds: ${JSON.stringify(states)}`);
-  assert.deepEqual(states, [['slot', 'pinSlot', 'ok'], ['joint', 'ball', 'ok'], ['rail', 'slider', 'ok'], ['touch', 'tangent', 'ok'], ['centered', 'width', 'ok']]);
+  assert.deepEqual(states, [
+    ['slot', 'pinSlot', 'ok'],
+    ['joint', 'ball', 'ok'],
+    ['rail', 'slider', 'ok'],
+    ['touch', 'tangent', 'ok'],
+    ['centered', 'width', 'ok'],
+  ]);
   // Onshape makes a mate hidden. The eye on a tangent and a width mate's rows shows and hides each.
   const tangentAndWidth = [kinds.refs.touch!, kinds.refs.centered!];
   const hiddenNow = async () => Promise.all(tangentAndWidth.map(async (id) => (await mate(id)).hidden));
@@ -230,7 +323,10 @@ try {
   assert.equal(await railLimits(), null);
   await change([{ edit: kinds.refs.rail, settings: { limits: { z: { min: 2 } } } }]);
   assert.deepEqual(await railLimits(), { z: { min: 2, max: null } });
-  assert.equal((await refused('cadflow.assembly.change', { changes: [{ edit: kinds.refs.rail, settings: { limits: { z: { max: 1 } } } }] })).code, 'invalid-args');
+  assert.equal(
+    (await refused('cadflow.assembly.change', { changes: [{ edit: kinds.refs.rail, settings: { limits: { z: { max: 1 } } } }] })).code,
+    'invalid-args',
+  );
   saw(`slider limits taken away, then a min alone: ${JSON.stringify(await railLimits())}`);
 
   // A turn about the axis a revolute turns freely about is refused before anything is sent.
@@ -243,20 +339,35 @@ try {
   assert.deepEqual([hinge.rotation, hinge.limits], [{ axis: 'x', angle: 30 }, { angle: { min: -90, max: 90 } }]);
 
   // Mates in a folder of the mate list, one moved in after, the folder renamed and unpacked.
-  const filed = await change([{ folder: { name: 'Joints', holds: [kinds.refs.slot, kinds.refs.joint], ref: 'joints' } }, { move: kinds.refs.rail, into: 'joints' }, { rename: 'joints', name: 'Moving joints' }]);
+  const filed = await change([
+    { folder: { name: 'Joints', holds: [kinds.refs.slot, kinds.refs.joint], ref: 'joints' } },
+    { move: kinds.refs.rail, into: 'joints' },
+    { rename: 'joints', name: 'Moving joints' },
+  ]);
   const folder = filed.refs.joints!;
   const filedTree = await tree();
   // In the mate list's order: the two it was made with as they were, then the one moved into it, last.
-  assert.deepEqual(filedTree.mateFolders.map((f) => [f.name, f.holds]), [['Moving joints', [kinds.refs.slot, kinds.refs.joint, kinds.refs.rail]]]);
-  assert.deepEqual(filedTree.mates.filter((m) => m.folder === folder).map((m) => m.state), ['ok', 'ok', 'ok']);
+  assert.deepEqual(
+    filedTree.mateFolders.map((f) => [f.name, f.holds]),
+    [['Moving joints', [kinds.refs.slot, kinds.refs.joint, kinds.refs.rail]]],
+  );
+  assert.deepEqual(
+    filedTree.mates.filter((m) => m.folder === folder).map((m) => m.state),
+    ['ok', 'ok', 'ok'],
+  );
   saw(`mate folder: ${JSON.stringify(filedTree.mateFolders)}`);
   await picture('mate-folder');
   // A mate Onshape takes but leaves failing, a second fastening of the bolt to the plate, made and
   // moved into the folder in one step: the step is refused and taken back whole.
-  const clash = await refused('cadflow.assembly.change', { changes: [{ mate: { type: 'fastened', between: [{ origin: bolt }, { origin: plate }], ref: 'clash' } }, { move: 'clash', into: folder }] });
+  const clash = await refused('cadflow.assembly.change', {
+    changes: [{ mate: { type: 'fastened', between: [{ origin: bolt }, { origin: plate }], ref: 'clash' } }, { move: 'clash', into: folder }],
+  });
   assert.equal(clash.code, 'rejected', clash.message);
   const afterClash = await tree();
-  assert.deepEqual([afterClash.mates.map((m) => [m.id, m.state, m.folder]), afterClash.mateFolders], [filedTree.mates.map((m) => [m.id, m.state, m.folder]), filedTree.mateFolders]);
+  assert.deepEqual(
+    [afterClash.mates.map((m) => [m.id, m.state, m.folder]), afterClash.mateFolders],
+    [filedTree.mates.map((m) => [m.id, m.state, m.folder]), filedTree.mateFolders],
+  );
   saw(`a failing mate moved into the folder: ${clash.message}`);
   await change([{ move: kinds.refs.rail, after: seated.refs.inBore }, { unpack: folder }]);
   const unpacked = await tree();
@@ -274,11 +385,23 @@ try {
     { insert: { from: 'Part Studio 1', part: 'Part 3', ref: 'tab' } },
     { mate: { type: 'fastened', between: [{ origin: 'tab' }, { origin: plate }], ref: 'tabbed' } },
     { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'pointer', at: [0, -250, 0] } },
-    { mate: { type: 'fastened', between: [{ origin: 'pointer' }, { instance: 'tab', id: tabTop.id, at: 'virtualSharp', second: roundedEdge.id }], ref: 'onCorner' } },
+    {
+      mate: {
+        type: 'fastened',
+        between: [{ origin: 'pointer' }, { instance: 'tab', id: tabTop.id, at: 'virtualSharp', second: roundedEdge.id }],
+        ref: 'onCorner',
+      },
+    },
     { insert: { from: 'Part Studio 1', part: 'Part 2', ref: 'ringed', at: [0, -300, 0] } },
     { mate: { type: 'fastened', between: [{ origin: 'ringed' }, { instance: 'tab', id: tabTop.id, at: 'loopCenter', second: squareEdge.id }], ref: 'onLoop' } },
   ]);
-  assert.deepEqual(await Promise.all(['capped', 'onTip', 'tabbed', 'onCorner', 'onLoop'].map(async (ref) => (await mate(placed.refs[ref]!)).state)), ['ok', 'ok', 'ok', 'ok', 'ok']);
+  assert.deepEqual(await Promise.all(['capped', 'onTip', 'tabbed', 'onCorner', 'onLoop'].map(async (ref) => (await mate(placed.refs[ref]!)).state)), [
+    'ok',
+    'ok',
+    'ok',
+    'ok',
+    'ok',
+  ]);
   assert.deepEqual(((await call('cadflow.assembly.connector', { connector: placed.refs.above })) as { on: unknown }).on, { connector: motor.refs.circle });
   // The cone runs from the bore's 4 mm radius at 19 mm to 5 mm at the back face, so its sides meet
   // 4 mm in front of where it starts, on the bore's axis.
@@ -293,7 +416,9 @@ try {
   assert.ok(near(ringedAt, [70, 35, 5]), `The part on the square hole's center is at ${JSON.stringify(ringedAt)}.`);
   const onCorner = (await call('cadflow.assembly.mate', { mate: placed.refs.onCorner })) as { between: unknown };
   assert.deepEqual(onCorner.between, [{ origin: placed.refs.pointer }, { instance: placed.refs.tab, at: 'virtualSharp' }]);
-  saw(`a connector on a connector, and parts on the cone's tip at ${JSON.stringify(sharpAt)}, the virtual sharp at ${JSON.stringify(pointerAt)} and the square hole's center at ${JSON.stringify(ringedAt)}`);
+  saw(
+    `a connector on a connector, and parts on the cone's tip at ${JSON.stringify(sharpAt)}, the virtual sharp at ${JSON.stringify(pointerAt)} and the square hole's center at ${JSON.stringify(ringedAt)}`,
+  );
   await picture('connector-on-connector-and-inferred-points');
 } finally {
   await app.quit();

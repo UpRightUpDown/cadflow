@@ -17,10 +17,7 @@ export function allows(held: Access, needed: Access): boolean {
  * name is the same in JSON-RPC, MCP and the command line. Arguments and answers are objects, so
  * MCP can describe them as a tool's input and output.
  */
-export interface OperationDefinition<
-  Args extends z.ZodObject = z.ZodObject,
-  Result extends z.ZodObject = z.ZodObject,
-> {
+export interface OperationDefinition<Args extends z.ZodObject = z.ZodObject, Result extends z.ZodObject = z.ZodObject> {
   name: string;
   description: string;
   access: Access;

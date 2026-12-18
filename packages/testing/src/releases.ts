@@ -41,11 +41,14 @@ export async function serveReleases(): Promise<TestSite & { set(repo: string, re
     const json = (status: number, value: unknown, headers: Record<string, string> = {}) =>
       response.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(value));
     const old = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(path);
-    if (old && !repos.has(old[1]!) && moved.has(old[1]!)) return void response.writeHead(301, { location: `${origin}/repositories/${moved.get(old[1]!)}${old[2] ?? ''}` }).end();
+    if (old && !repos.has(old[1]!) && moved.has(old[1]!))
+      return void response.writeHead(301, { location: `${origin}/repositories/${moved.get(old[1]!)}${old[2] ?? ''}` }).end();
     const byId = /^\/repositories\/(\d+)(\/.*)?$/.exec(path);
     if (byId) path = `/repos/${[...repos].find(([, served]) => String(served.repositoryId) === byId[1])?.[0] ?? 'none/none'}${byId[2] ?? ''}`;
     if (path === '/search/repositories') {
-      return json(200, { items: [...repos.keys()].map((repo) => ({ full_name: repo, description: 'A package for trying out cadflow.', stargazers_count: 3 })) });
+      return json(200, {
+        items: [...repos.keys()].map((repo) => ({ full_name: repo, description: 'A package for trying out cadflow.', stargazers_count: 3 })),
+      });
     }
     const repository = /^\/repos\/([^/]+\/[^/]+)$/.exec(path);
     if (repository) {
@@ -70,7 +73,9 @@ export async function serveReleases(): Promise<TestSite & { set(repo: string, re
     if (!release || release.tag !== tag) return json(404, { message: 'Not Found' });
     if (request.headers.accept !== 'application/octet-stream') return json(200, { name });
     if (name === 'cadflow-package.json') return json(200, { archive: 'package.zip', sha512: release.fault === 'hash' ? '0'.repeat(128) : release.sha512 });
-    response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(release.fault === 'truncated' ? release.archive.subarray(0, release.archive.length - 40) : release.archive);
+    response
+      .writeHead(200, { 'content-type': 'application/octet-stream' })
+      .end(release.fault === 'truncated' ? release.archive.subarray(0, release.archive.length - 40) : release.archive);
   });
   origin = site.origin;
   return {

@@ -3,11 +3,27 @@ import type { Point } from '@cadflow/runtime/screen-types';
 
 export type Kind = 'face' | 'edge' | 'vertex';
 export type Item =
-  | { kind: 'face'; id: string; path?: string[]; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number }
+  | {
+      kind: 'face';
+      id: string;
+      path?: string[];
+      surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other';
+      origin?: Point;
+      normal?: Point;
+      axis?: Point;
+      radius?: number;
+    }
   | { kind: 'edge'; id: string; path?: string[]; curve: 'line' | 'circle' | 'other'; center?: Point; axis?: Point; radius?: number }
   | { kind: 'vertex'; id: string; path?: string[]; point: Point };
 
-const surfaces: Record<string, string> = { plane: 'Flat face', cylinder: 'Cylindrical face', cone: 'Conical face', sphere: 'Spherical face', torus: 'Toroidal face', other: 'Face' };
+const surfaces: Record<string, string> = {
+  plane: 'Flat face',
+  cylinder: 'Cylindrical face',
+  cone: 'Conical face',
+  sphere: 'Spherical face',
+  torus: 'Toroidal face',
+  other: 'Face',
+};
 const curves: Record<string, string> = { line: 'Straight edge', circle: 'Circular edge', other: 'Edge' };
 
 /** Whether two items are the same: one id can be on several instances of a part in an Assembly. */
@@ -21,7 +37,12 @@ const whole = (n: unknown): n is number => Number.isInteger(n) && (n as number) 
  * What a package's options to `pick` allow: the kinds, and how many items at least and at most.
  * Without a count it picks one item and answers it alone; with one, it answers a list.
  */
-export function pickRules(options: { kind?: unknown; prompt?: unknown; filter?: unknown; count?: unknown }): { kinds: Kind[]; min: number; max: number; many: boolean } {
+export function pickRules(options: { kind?: unknown; prompt?: unknown; filter?: unknown; count?: unknown }): {
+  kinds: Kind[];
+  min: number;
+  max: number;
+  many: boolean;
+} {
   if (typeof options !== 'object' || options === null) throw invalid('Give pick its options, such as { kind: "face", prompt: "Pick a face" }.');
   const given = Array.isArray(options.kind) ? options.kind : [options.kind];
   if (given.length === 0 || !given.every((kind) => kinds.includes(kind as Kind))) throw invalid(`kind must be one of ${kinds.join(', ')}, or a list of them.`);

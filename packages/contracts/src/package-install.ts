@@ -6,7 +6,8 @@ import { packageInfo, packageNotFound } from './package.ts';
 
 const fetchErrors = {
   'bad-address': 'The address names no GitHub repository and no folder on this computer.',
-  'no-release': 'GitHub has no release of the repository, or the repository is private. To get a private package, unzip the zip attached to its release and add that folder.',
+  'no-release':
+    'GitHub has no release of the repository, or the repository is private. To get a private package, unzip the zip attached to its release and add that folder.',
   'no-archive': 'The latest release has no cadflow-package.json, or it does not name an archive attached to the release.',
   'hash-mismatch': "The archive does not match the SHA-512 in the release's cadflow-package.json, so cadflow refused it.",
   'too-large': 'The archive is larger than cadflow takes.',
@@ -22,10 +23,7 @@ export const packagesInstall = defineOperation({
     "Get a package ready to install, from a GitHub repository's latest release or from a folder on this computer, and show it on the Packages screen for the person to review. A release's archive is downloaded and checked against the SHA-512 in its cadflow-package.json. Nothing is installed until packages.agree: until then the packages folder and packages.json are unchanged.",
   access: 'full',
   args: z.object({
-    from: z
-      .string()
-      .min(1)
-      .describe("A GitHub repository, as owner/repo or its address such as https://github.com/acme/notes, or a folder's full path"),
+    from: z.string().min(1).describe("A GitHub repository, as owner/repo or its address such as https://github.com/acme/notes, or a folder's full path"),
   }),
   result: z.object({ package: packageInfo.describe('The package as it will be installed: what it adds and what it asks for') }),
   errors: fetchErrors,
@@ -38,7 +36,10 @@ export const packagesAgree = defineOperation({
   access: 'full',
   args: z.object({
     id: z.string().describe("The waiting package's id"),
-    review: z.string().optional().describe("The review value of what the person saw: the package's review, or its update's. If something else waits now, nothing is installed"),
+    review: z
+      .string()
+      .optional()
+      .describe("The review value of what the person saw: the package's review, or its update's. If something else waits now, nothing is installed"),
   }),
   result: z.object({ package: packageInfo }),
   errors: {
@@ -48,7 +49,8 @@ export const packagesAgree = defineOperation({
     invalid: 'It cannot be turned on: its manifest has a mistake. Nothing was installed.',
     installed: 'A package with that id was installed meanwhile. Remove it first.',
     'not-saved': 'The packages folder or packages.json could not be written. Nothing changed.',
-    'other-repository': "An update's address now holds another repository than the one the package was installed from. The update is dropped, and the package's refused says so.",
+    'other-repository':
+      "An update's address now holds another repository than the one the package was installed from. The update is dropped, and the package's refused says so.",
     'no-release': "GitHub has no repository at an update's address. Nothing changed, and the update still waits.",
     'github-failed': fetchErrors['github-failed'],
   },
@@ -70,13 +72,16 @@ export const packagesRemove = defineOperation({
   access: 'full',
   args: z.object({ id: z.string() }),
   result: z.object({}),
-  errors: { ...packageNotFound, 'not-saved': 'packages.json, its folder, its settings or its secrets could not be changed. The package stays installed with its secrets, its settings may be cleared, and removing it again tries again.' },
+  errors: {
+    ...packageNotFound,
+    'not-saved':
+      'packages.json, its folder, its settings or its secrets could not be changed. The package stays installed with its secrets, its settings may be cleared, and removing it again tries again.',
+  },
 });
 
 export const packagesSearch = defineOperation({
   name: 'packages.search',
-  description:
-    'Search GitHub for public repositories marked with the cadflow-package topic. Install one with packages.install.',
+  description: 'Search GitHub for public repositories marked with the cadflow-package topic. Install one with packages.install.',
   access: 'read',
   args: z.object({ words: z.string().max(200).default('').describe('Words to search for. Empty lists every package repository') }),
   result: z.object({
@@ -109,12 +114,16 @@ export const packagesCheckUpdates = defineOperation({
 export const packagesDev = defineOperation({
   name: 'packages.dev',
   description:
-    "Load a package from a folder on this computer, in place, and run it. Call it after each build; `cadflow dev` makes this call. A package loaded from that folder is read again and restarted in every tab, or turned on if it is off. Otherwise it is installed from the folder and turned on at once, with no review, since the program asking holds full access. It runs the packages.reload, packages.turnOn or packages.agree command.",
+    'Load a package from a folder on this computer, in place, and run it. Call it after each build; `cadflow dev` makes this call. A package loaded from that folder is read again and restarted in every tab, or turned on if it is off. Otherwise it is installed from the folder and turned on at once, with no review, since the program asking holds full access. It runs the packages.reload, packages.turnOn or packages.agree command.',
   access: 'full',
   args: z.object({ folder: z.string().min(1).describe("The package folder's full path") }),
   result: z.object({
     package: packageInfo,
-    logAfter: z.number().int().min(-1).describe("Where the package's log stood before it started: pass it to packages.log as after to read what its start logged"),
+    logAfter: z
+      .number()
+      .int()
+      .min(-1)
+      .describe("Where the package's log stood before it started: pass it to packages.log as after to read what its start logged"),
   }),
   errors: {
     ...fetchErrors,

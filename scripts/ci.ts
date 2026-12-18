@@ -10,8 +10,8 @@ interface Job {
 export function jobs(files: string[]): Job[] {
   // The desktop app embeds the package guides and API changes. Unknown and mixed inputs
   // get the same checks as main, including when a diff is empty or unavailable.
-  const docsOnly = files.length > 0 && files.every(file => file === 'README.md' || /^apps\/docs\/src\/content\/docs\/(?!packages\/).+\.mdoc$/.test(file));
-  const appOnly = files.length > 0 && files.every(file => /^(apps\/(desktop|station)|packages\/(client|control|toolkit))\/src\//.test(file));
+  const docsOnly = files.length > 0 && files.every((file) => file === 'README.md' || /^apps\/docs\/src\/content\/docs\/(?!packages\/).+\.mdoc$/.test(file));
+  const appOnly = files.length > 0 && files.every((file) => /^(apps\/(desktop|station)|packages\/(client|control|toolkit))\/src\//.test(file));
   const plan: Job[] = [];
   if (!appOnly) plan.push({ task: 'docs', os: 'ubuntu-24.04-arm', docsOnly });
   if (!docsOnly) {

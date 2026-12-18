@@ -117,7 +117,8 @@ try {
 } finally {
   // Leaves the Part Studio as it was.
   for (const id of inserted) await run('acme.blocks.delete', { id }).catch((error: unknown) => console.log(`  could not delete ${id}: ${String(error)}`));
-  for (const ids of added.toReversed()) await run('acme.blocks.remove', ids).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(ids)}: ${String(error)}`));
+  for (const ids of added.toReversed())
+    await run('acme.blocks.remove', ids).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(ids)}: ${String(error)}`));
   console.log(`  left: ${JSON.stringify(await features().catch(() => 'unknown'))}`);
   await app.quit();
 }

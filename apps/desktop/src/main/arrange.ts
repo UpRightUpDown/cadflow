@@ -19,7 +19,8 @@ const ratio = (value: number) => Math.min(0.9, Math.max(0.1, value));
  * session saved before spaces comes back.
  */
 export function startLayout(tabs: readonly number[] = [], active?: number): Layout {
-  const root: Pane | null = tabs.length > 0 ? { kind: 'pane', id: 2, tabs: [...tabs], active: active !== undefined && tabs.includes(active) ? active : tabs[0]! } : null;
+  const root: Pane | null =
+    tabs.length > 0 ? { kind: 'pane', id: 2, tabs: [...tabs], active: active !== undefined && tabs.includes(active) ? active : tabs[0]! } : null;
   return { spaces: [{ id: 1, name: 'Space 1', root, focus: root?.id ?? null, zoom: null }], current: 1, sidebar: true };
 }
 
@@ -136,7 +137,14 @@ export function take(layout: Layout, tab: number): Layout {
 export function insert(layout: Layout, tab: number, where: { after?: number; before?: number; pane?: number; index?: number }, ids: Ids): Layout {
   const beside = where.after ?? where.before;
   const near = beside === undefined ? undefined : locate(layout, beside);
-  const named = where.pane === undefined ? undefined : layout.spaces.flatMap((space) => panes(space.root).filter((pane) => pane.id === where.pane).map((pane) => ({ space, pane })))[0];
+  const named =
+    where.pane === undefined
+      ? undefined
+      : layout.spaces.flatMap((space) =>
+          panes(space.root)
+            .filter((pane) => pane.id === where.pane)
+            .map((pane) => ({ space, pane })),
+        )[0];
   const space = currentSpace(layout);
   const focused = focusedIn(space);
   const at = near ?? named ?? (focused && { space, pane: focused });
@@ -185,7 +193,8 @@ export function move(layout: Layout, tab: number, index: number, ids: Ids): Layo
   const after = right === undefined || (left !== undefined && (own(left) || (!own(right) && to > was)));
   let moved = insert(take(layout, tab), tab, after ? { after: left! } : { before: right }, ids);
   const at = locate(moved, tab)!;
-  if (at.pane.id === from.pane.id && from.pane.active === tab) moved = withSpace(moved, { ...at.space, root: replace(at.space.root!, at.pane.id, { ...at.pane, active: tab }) });
+  if (at.pane.id === from.pane.id && from.pane.active === tab)
+    moved = withSpace(moved, { ...at.space, root: replace(at.space.root!, at.pane.id, { ...at.pane, active: tab }) });
   return focusedTab(layout) === tab ? show(moved, tab) : moved;
 }
 
@@ -312,10 +321,12 @@ function remove(layout: Layout, gone: Space): Layout {
   const target = focusedIn(into);
   const goneFocus = focusedIn(gone);
   const kept: Space =
-    tabs.length === 0 ? into
-    : target ? { ...into, root: replace(into.root!, target.id, { ...target, tabs: [...target.tabs, ...tabs] }) }
-    // The empty space takes the pane's place whole, under the pane id it had, which nothing else uses.
-    : { ...into, root: { kind: 'pane', id: goneFocus!.id, tabs, active: goneFocus!.active }, focus: goneFocus!.id, zoom: null };
+    tabs.length === 0
+      ? into
+      : target
+        ? { ...into, root: replace(into.root!, target.id, { ...target, tabs: [...target.tabs, ...tabs] }) }
+        : // The empty space takes the pane's place whole, under the pane id it had, which nothing else uses.
+          { ...into, root: { kind: 'pane', id: goneFocus!.id, tabs, active: goneFocus!.active }, focus: goneFocus!.id, zoom: null };
   const spaces = layout.spaces.filter((space) => space.id !== gone.id).map((space) => (space.id === kept.id ? kept : space));
   return { ...layout, spaces, current: layout.current === gone.id ? into.id : layout.current };
 }
@@ -343,7 +354,8 @@ function dock(layout: Layout, tab: number, target: number, edge: Edge, ids: Ids)
   if (!from) throw noTab();
   const holder = layout.spaces.find((space) => findNode(space.root, target));
   if (!holder) throw noNode('pane or split');
-  if (edge === 'center' && findNode(holder.root, target)!.kind !== 'pane') throw new OperationError('not-available', 'A tab joins the tabs of a pane, not of a split: dock it at an edge of the split.');
+  if (edge === 'center' && findNode(holder.root, target)!.kind !== 'pane')
+    throw new OperationError('not-available', 'A tab joins the tabs of a pane, not of a split: dock it at an edge of the split.');
   // Into its own pane, or by the pane it is alone in: it stays where it is.
   if (target === from.pane.id && (edge === 'center' || from.pane.tabs.length === 1)) return show(layout, tab);
   const { space: left, took } = without(from.space, from.pane, tab);
@@ -359,7 +371,14 @@ function dock(layout: Layout, tab: number, target: number, edge: Edge, ids: Ids)
   } else {
     const pane: Pane = { kind: 'pane', id: ids(), tabs: [tab], active: tab };
     const before = edge === 'left' || edge === 'top';
-    const split: Split = { kind: 'split', id: ids(), axis: edge === 'left' || edge === 'right' ? 'x' : 'y', ratio: 0.5, first: before ? pane : there, second: before ? there : pane };
+    const split: Split = {
+      kind: 'split',
+      id: ids(),
+      axis: edge === 'left' || edge === 'right' ? 'x' : 'y',
+      ratio: 0.5,
+      first: before ? pane : there,
+      second: before ? there : pane,
+    };
     // A zoom on the target takes in the new pane beside it.
     space = { ...space, root: replace(space.root!, there.id, split), focus: pane.id, zoom: space.zoom === there.id ? split.id : space.zoom };
   }
@@ -374,13 +393,23 @@ function merge(layout: Layout, space: Space, pane: Pane): Layout {
   const into = nearest(parent, pane.id);
   const other = parent.first.id === pane.id ? parent.second : parent.first;
   const root = replace(replace(space.root!, parent.id, other), into.id, { ...into, tabs: [...into.tabs, ...pane.tabs], active: pane.active });
-  return withSpace(layout, settle({ ...space, root, focus: into.id }, new Map([[parent.id, other.id], [pane.id, into.id]])));
+  return withSpace(
+    layout,
+    settle(
+      { ...space, root, focus: into.id },
+      new Map([
+        [parent.id, other.id],
+        [pane.id, into.id],
+      ]),
+    ),
+  );
 }
 
 // Each split gives its sides room by how many panes sit side by side along its axis in each.
 function even(node: LayoutNode): LayoutNode {
   if (node.kind === 'pane') return node;
-  const across = (each: LayoutNode): number => (each.kind === 'pane' ? 1 : each.axis === node.axis ? across(each.first) + across(each.second) : Math.max(across(each.first), across(each.second)));
+  const across = (each: LayoutNode): number =>
+    each.kind === 'pane' ? 1 : each.axis === node.axis ? across(each.first) + across(each.second) : Math.max(across(each.first), across(each.second));
   const first = across(node.first);
   return { ...node, ratio: ratio(first / (first + across(node.second))), first: even(node.first), second: even(node.second) };
 }

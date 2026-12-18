@@ -8,7 +8,9 @@ let note = '';
 // The tab's details and the note, for a bug report: from the panel's button, or the command.
 async function copyDetails() {
   const info = await cadflow.document.info();
-  await cadflow.clipboard.writeText([`${info.elementName}, ${info.place}`, `document ${info.documentId}`, `workspace ${info.workspaceId}`, `tab ${info.elementId}`, '', note].join('\n'));
+  await cadflow.clipboard.writeText(
+    [`${info.elementName}, ${info.place}`, `document ${info.documentId}`, `workspace ${info.workspaceId}`, `tab ${info.elementId}`, '', note].join('\n'),
+  );
   return { copied: true };
 }
 cadflow.commands.handle('acme.notes.copy', copyDetails);
@@ -47,6 +49,9 @@ cadflow.screen.panel('acme.notes.panel', () => h(Notes));
 
 // Both kinds of mark in one call, since each call replaces the package's whole highlight.
 cadflow.commands.handle('acme.notes.mark', async ({ question = [], change = [] } = {}) => {
-  await cadflow.view.highlight([{ items: question, color: '#e6a23c' }, { items: change, color: '#9b6fe6' }]);
+  await cadflow.view.highlight([
+    { items: question, color: '#e6a23c' },
+    { items: change, color: '#9b6fe6' },
+  ]);
   return { question: question.length, change: change.length };
 });

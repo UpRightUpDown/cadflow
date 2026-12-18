@@ -8,7 +8,11 @@ import { call, fail, Failure, has, Missing, piecesIn, shapeless, wait, type Any,
 export function commandsKit(world: PageWorld): void {
   type Tool = { namespace?: string; command: string; commandDetails?: string | null; name: string; ignoreNamespace?: boolean };
   type Parameter = { gbtParameter?: { value?: unknown }; getParameterId(): string };
-  type FeatureDialog = { featureModel?: { parameters?: Parameter[]; get(key: string): unknown }; isSketchFeatureController?(): boolean; getIsNewFeature?(): boolean };
+  type FeatureDialog = {
+    featureModel?: { parameters?: Parameter[]; get(key: string): unknown };
+    isSketchFeatureController?(): boolean;
+    getIsNewFeature?(): boolean;
+  };
   const { use, btTs } = world;
   // Onshape's result for a dialog closed without its changes: its enum's CANCEL.
   const cancel = 0;
@@ -35,12 +39,14 @@ export function commandsKit(world: PageWorld): void {
     toolbar: () => {
       const toolbar = (btTs()?.injector as Any | undefined)?.ElementToolbarService;
       if (toolbar == null) throw new Missing('Not found.');
-      if (!has(toolbar, 'getSearchableTools', 'shouldShowTool', 'executeCommand', 'getDisabledCommands') || !has((toolbar as Any).$i18next, 't')) throw shapeless();
+      if (!has(toolbar, 'getSearchableTools', 'shouldShowTool', 'executeCommand', 'getDisabledCommands') || !has((toolbar as Any).$i18next, 't'))
+        throw shapeless();
       return toolbar;
     },
     // What says which dialog is open: a feature's, a sketch's or an operation's.
     dialogs: () => {
-      const found = ((((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as Any | undefined)?.getOpenDocumentController;
+      const found = ((((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as Any | undefined)
+        ?.getOpenDocumentController;
       const controller = typeof found === 'function' ? (found as () => unknown)() : undefined;
       if (controller == null) throw new Missing('Not found.');
       if (!has(controller, 'getActiveFeatureController', 'getActiveOperationDialogController')) throw shapeless();
@@ -123,7 +129,8 @@ export function commandsKit(world: PageWorld): void {
     // Nothing was open when the close was asked for: a dialog opened since is someone's work.
     if (expected === null) return false;
     // A dialog closed while its own calls still wait can come back with their late answers.
-    if (!(await until(() => (idle() ? true : null), removesWithin))) throw fail('busy', 'Onshape is still answering an earlier call, so cadflow closed nothing. Try again in a moment.');
+    if (!(await until(() => (idle() ? true : null), removesWithin)))
+      throw fail('busy', 'Onshape is still answering an earlier call, so cadflow closed nothing. Try again in a moment.');
     if (tabNow() !== tab) throw fail('wrong-place', 'The tab on screen changed, so cadflow closed nothing.');
     const operation = operationDialog();
     const feature = featureDialog();
@@ -145,7 +152,8 @@ export function commandsKit(world: PageWorld): void {
     // A close counts only once Onshape answered it: an edit's cancel, or a new feature taken out.
     if (typeof added !== 'string') {
       if (isNew) throw fail('failed', unconfirmed);
-      if (!(await until(() => (quiet() ? true : null), removesWithin))) throw fail('failed', 'Onshape was sent the cancel but has not answered it yet. Check the dialog has closed.');
+      if (!(await until(() => (quiet() ? true : null), removesWithin)))
+        throw fail('failed', 'Onshape was sent the cancel but has not answered it yet. Check the dialog has closed.');
       return true;
     }
     if (typeof element?.getNodeModelFromFeatureId !== 'function') throw fail('failed', unconfirmed);
@@ -160,13 +168,20 @@ export function commandsKit(world: PageWorld): void {
     closeDialog(tab, tokenOf(dialog)).then(
       (closed) => (closed ? 'cadflow closed it.' : 'cadflow could not close it, so close it in Onshape.'),
       // Onshape closed it, but has not yet taken its feature out: that message says so.
-      (error: unknown) => (error instanceof Failure && (error as Failure & { code: string }).code === 'failed' ? error.message : 'cadflow could not close it, so close it in Onshape.'),
+      (error: unknown) =>
+        error instanceof Failure && (error as Failure & { code: string }).code === 'failed'
+          ? error.message
+          : 'cadflow could not close it, so close it in Onshape.',
     );
 
   function checkRun(args: Any): string {
     const { id, values } = args;
-    if (typeof id !== 'string' || id.length === 0 || id.length > 500) throw new RangeError('Give run the id of one of Onshape\'s commands, as onshape.commands() lists it.');
-    if (values !== undefined) throw new RangeError('run opens a command\'s dialog for the person and puts no values in it. To make a feature with values, use cadflow.partStudio.change.');
+    if (typeof id !== 'string' || id.length === 0 || id.length > 500)
+      throw new RangeError("Give run the id of one of Onshape's commands, as onshape.commands() lists it.");
+    if (values !== undefined)
+      throw new RangeError(
+        "run opens a command's dialog for the person and puts no values in it. To make a feature with values, use cadflow.partStudio.change.",
+      );
     return id;
   }
 
@@ -222,7 +237,8 @@ export function commandsKit(world: PageWorld): void {
     // work for them. Inside a sketch, only the sketch's own tools and modes leave it open.
     const before = featureDialog();
     // The dialog open when the run was asked for, such as the sketch a sketch tool is for.
-    if (pin && tokenOf(openDialog()) !== pin.dialog) throw fail('busy', 'The dialog open in Onshape changed after the run was asked for, so cadflow ran nothing.');
+    if (pin && tokenOf(openDialog()) !== pin.dialog)
+      throw fail('busy', 'The dialog open in Onshape changed after the run was asked for, so cadflow ran nothing.');
     if ((before && before.isSketchFeatureController?.() !== true) || operationDialog()) {
       throw fail('busy', 'A dialog is open in Onshape. Close it, then try again.');
     }
@@ -244,7 +260,10 @@ export function commandsKit(world: PageWorld): void {
       feature.featureModel.get('featureType') === kind &&
       (tool.namespace === 'CREATE_FEATURE'
         ? String(feature.featureModel.get('namespace') ?? '') === (tool.commandDetails ?? '')
-        : !shared || (variantOf[kind] !== undefined && (feature.featureModel.parameters ?? []).find((parameter) => parameter.getParameterId() === variantOf[kind])?.gbtParameter?.value === tool.commandDetails));
+        : !shared ||
+          (variantOf[kind] !== undefined &&
+            (feature.featureModel.parameters ?? []).find((parameter) => parameter.getParameterId() === variantOf[kind])?.gbtParameter?.value ===
+              tool.commandDetails));
     const opened = await until((): { dialog: Dialog } | { moved: true } | null => {
       if (tabNow() !== tab) return { moved: true };
       const feature = featureDialog();
@@ -275,10 +294,20 @@ export function commandsKit(world: PageWorld): void {
       needs: ['toolbar', 'featureSpecsLoaded'],
       run: async () => {
         await loaded();
-        return tools().map(({ tool, id, label }) => ({ id, label, ...(tool.namespace === 'CREATE_FEATURE' && !tool.commandDetails ? { feature: tool.command } : {}) }));
+        return tools().map(({ tool, id, label }) => ({
+          id,
+          label,
+          ...(tool.namespace === 'CREATE_FEATURE' && !tool.commandDetails ? { feature: tool.command } : {}),
+        }));
       },
     },
-    'onshape.run': { bound: 'pin', inTurn: true, places, needs: ['toolbar', 'featureSpecsLoaded', 'dialogs', 'dialogConnection', 'commandBus', 'workspace'], run },
+    'onshape.run': {
+      bound: 'pin',
+      inTurn: true,
+      places,
+      needs: ['toolbar', 'featureSpecsLoaded', 'dialogs', 'dialogConnection', 'commandBus', 'workspace'],
+      run,
+    },
     'onshape.closeDialog': {
       bound: 'pin',
       inTurn: true,

@@ -21,8 +21,7 @@ export const layerImports: Rule = {
       ExportAllDeclaration: bySource,
       ImportExpression: bySource,
       // import('...').Name in a type position
-      TSImportType: (node: { source?: Source; argument?: { literal?: Source } }) =>
-        check(node, node.source ?? node.argument?.literal),
+      TSImportType: (node: { source?: Source; argument?: { literal?: Source } }) => check(node, node.source ?? node.argument?.literal),
     };
   },
 };

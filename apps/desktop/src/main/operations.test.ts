@@ -21,12 +21,31 @@ const outside = { access: 'full', via: 'outside' } as const;
 function setUp(more: Record<string, unknown> = {}) {
   const commands = new Commands();
   const operations = new Operations();
-  registerBrowserOperations(operations, { commands, packages: { pages: {} }, programs: { subscribe: () => () => {} }, ...more } as unknown as Parameters<typeof registerBrowserOperations>[1]);
+  registerBrowserOperations(operations, { commands, packages: { pages: {} }, programs: { subscribe: () => () => {} }, ...more } as unknown as Parameters<
+    typeof registerBrowserOperations
+  >[1]);
   return { commands, operations };
 }
 
 const working = process.platform === 'win32' ? 'C:\\work\\views' : '/work/views';
-const views = { id: 'acme.views', name: 'Acme views', version: '1.0.0', developer: 'Acme', description: '', folder: working, on: false, state: 'off', commands: [], settings: [], functions: [], events: [], needs: [], outside: false, reaches: [], source: { type: 'folder', path: working } };
+const views = {
+  id: 'acme.views',
+  name: 'Acme views',
+  version: '1.0.0',
+  developer: 'Acme',
+  description: '',
+  folder: working,
+  on: false,
+  state: 'off',
+  commands: [],
+  settings: [],
+  functions: [],
+  events: [],
+  needs: [],
+  outside: false,
+  reaches: [],
+  source: { type: 'folder', path: working },
+};
 
 describe('registerBrowserOperations', () => {
   it("answers a command's own error as failed, with its message, not as a bug in cadflow", async () => {
@@ -38,7 +57,10 @@ describe('registerBrowserOperations', () => {
         throw new OperationError('invalid', 'manifest.json, line 3: a comma is missing.');
       },
     });
-    await expect(operations.call(commandsRun.name, { id: 'packages.addFolder' }, outside)).rejects.toMatchObject({ code: 'failed', message: 'manifest.json, line 3: a comma is missing.' });
+    await expect(operations.call(commandsRun.name, { id: 'packages.addFolder' }, outside)).rejects.toMatchObject({
+      code: 'failed',
+      message: 'manifest.json, line 3: a comma is missing.',
+    });
   });
 
   it('answers only who stopped adding a folder, not what they answered', async () => {
@@ -51,7 +73,9 @@ describe('registerBrowserOperations', () => {
   it("refuses a program a command that needs more access than it has, as the command's operation would", async () => {
     const { commands, operations } = setUp();
     commands.register({ id: 'packages.turnOn', title: 'Turn a package on', access: 'full', run: () => {} });
-    await expect(operations.call(commandsRun.name, { id: 'packages.turnOn', args: { id: 'acme.views' } }, { access: 'act', via: 'outside' })).rejects.toMatchObject({ code: 'not-allowed', message: 'packages.turnOn needs full access.' });
+    await expect(
+      operations.call(commandsRun.name, { id: 'packages.turnOn', args: { id: 'acme.views' } }, { access: 'act', via: 'outside' }),
+    ).rejects.toMatchObject({ code: 'not-allowed', message: 'packages.turnOn needs full access.' });
     await expect(operations.call(commandsRun.name, { id: 'packages.turnOn', args: { id: 'acme.views' } }, outside)).resolves.toEqual({});
   });
 
@@ -62,7 +86,17 @@ describe('registerBrowserOperations', () => {
     commands.register({ id: 'acme.go', title: 'Go', run: () => (ran.push('ran'), 'went') });
     // A handler that holds the command, then passes it on and answers for it whatever happens.
     let proceed = () => {};
-    commands.setChain((event, final) => new Promise((resolve) => (proceed = () => void final(event).then((value) => resolve({ value }), () => resolve({ value: 'swallowed' })))));
+    commands.setChain(
+      (event, final) =>
+        new Promise(
+          (resolve) =>
+            (proceed = () =>
+              void final(event).then(
+                (value) => resolve({ value }),
+                () => resolve({ value: 'swallowed' }),
+              )),
+        ),
+    );
     const program = { access: 'act', via: 'outside', program: 'p1' } as const;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     const unpaired = operations.call(commandsRun.name, { id: 'acme.go' }, program);
@@ -112,22 +146,54 @@ describe('registerBrowserOperations', () => {
   });
 
   it("describes a command through the package's own description, and says no command has an id nobody declares", async () => {
-    const described = { id: 'shop.short', title: 'Find short edges', keys: [], available: false, unavailable: { code: 'package-off', message: 'Find short edges cannot run: Shop is turned off.' }, access: 'act', person: false, chained: true } as const;
+    const described = {
+      id: 'shop.short',
+      title: 'Find short edges',
+      keys: [],
+      available: false,
+      unavailable: { code: 'package-off', message: 'Find short edges cannot run: Shop is turned off.' },
+      access: 'act',
+      person: false,
+      chained: true,
+    } as const;
     const { operations } = setUp({ packages: { pages: {}, describeCommand: (id: string) => (id === 'shop.short' ? described : undefined) } });
     expect(await operations.call(commandsDescribe.name, { id: 'shop.short' }, { access: 'read', via: 'outside' })).toEqual({ command: described });
-    await expect(operations.call(commandsDescribe.name, { id: 'shop.none' }, { access: 'read', via: 'outside' })).rejects.toMatchObject({ code: 'command-not-found' });
+    await expect(operations.call(commandsDescribe.name, { id: 'shop.none' }, { access: 'read', via: 'outside' })).rejects.toMatchObject({
+      code: 'command-not-found',
+    });
   });
 
   it("answers package-off for a command whose package is installed but off or cannot be used, and keeps a typed command's field errors", async () => {
     const off = { unavailable: { code: 'package-off', message: 'Find short edges cannot run: Shop is turned off.' } };
     const broken = { code: 'package-off', message: 'acme.broken.go cannot run: acme.broken cannot be used. Missing "name".' };
-    const { commands, operations } = setUp({ packages: { pages: {}, describeCommand: (id: string) => (id === 'shop.short' ? off : undefined), unusableOwner: (id: string) => (id === 'acme.broken.go' ? broken : undefined) } });
-    await expect(operations.call(commandsRun.name, { id: 'shop.short' }, outside)).rejects.toMatchObject({ code: 'package-off', message: off.unavailable.message });
+    const { commands, operations } = setUp({
+      packages: {
+        pages: {},
+        describeCommand: (id: string) => (id === 'shop.short' ? off : undefined),
+        unusableOwner: (id: string) => (id === 'acme.broken.go' ? broken : undefined),
+      },
+    });
+    await expect(operations.call(commandsRun.name, { id: 'shop.short' }, outside)).rejects.toMatchObject({
+      code: 'package-off',
+      message: off.unavailable.message,
+    });
     await expect(operations.call(commandsRun.name, { id: 'acme.broken.go' }, outside)).rejects.toMatchObject(broken);
     await expect(operations.call(commandsRun.name, { id: 'shop.none' }, outside)).rejects.toMatchObject({ code: 'command-not-found' });
-    commands.register({ id: 'shop.long', title: 'Find long edges', args: { type: 'object', properties: { over: { type: 'number' } }, required: ['over'] }, result: { type: 'array' }, run: () => 'all' });
-    await expect(operations.call(commandsRun.name, { id: 'shop.long' }, outside)).rejects.toMatchObject({ code: 'missing-args', fields: [{ path: 'over', message: 'Give a value for it' }] });
-    await expect(operations.call(commandsRun.name, { id: 'shop.long', args: { over: 'far' } }, outside)).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'over' }] });
+    commands.register({
+      id: 'shop.long',
+      title: 'Find long edges',
+      args: { type: 'object', properties: { over: { type: 'number' } }, required: ['over'] },
+      result: { type: 'array' },
+      run: () => 'all',
+    });
+    await expect(operations.call(commandsRun.name, { id: 'shop.long' }, outside)).rejects.toMatchObject({
+      code: 'missing-args',
+      fields: [{ path: 'over', message: 'Give a value for it' }],
+    });
+    await expect(operations.call(commandsRun.name, { id: 'shop.long', args: { over: 'far' } }, outside)).rejects.toMatchObject({
+      code: 'invalid-args',
+      fields: [{ path: 'over' }],
+    });
     await expect(operations.call(commandsRun.name, { id: 'shop.long', args: { over: 1 } }, outside)).rejects.toMatchObject({ code: 'invalid-result' });
   });
 
@@ -135,11 +201,20 @@ describe('registerBrowserOperations', () => {
     const chained: unknown[] = [];
     const { commands, operations } = setUp({ shell: () => ({ tabs: { list: () => [{ id: 4 }] } }), keymap: { bindings: [] } });
     commands.setChain(async (event, final, { tab }) => (chained.push(tab), { value: await final(event) }));
-    commands.register({ id: 'acme.turn', title: 'Turn', inTab: true, available: ({ tab }) => tab === 4, capture: ({ tab }) => tab, run: (_args, tab) => ({ tab }) });
+    commands.register({
+      id: 'acme.turn',
+      title: 'Turn',
+      inTab: true,
+      available: ({ tab }) => tab === 4,
+      capture: ({ tab }) => tab,
+      run: (_args, tab) => ({ tab }),
+    });
     expect(await operations.call(commandsRun.name, { id: 'acme.turn', tab: 4 }, outside)).toEqual({ result: { tab: 4 } });
     await expect(operations.call(commandsRun.name, { id: 'acme.turn', tab: 5 }, outside)).rejects.toMatchObject({ code: 'tab-not-found' });
     await expect(operations.call(commandsList.name, { tab: 5 }, outside)).rejects.toMatchObject({ code: 'tab-not-found' });
-    expect(await operations.call(commandsList.name, { tab: 4 }, outside)).toEqual({ commands: [expect.objectContaining({ id: 'acme.turn', available: true })] });
+    expect(await operations.call(commandsList.name, { tab: 4 }, outside)).toEqual({
+      commands: [expect.objectContaining({ id: 'acme.turn', available: true })],
+    });
     expect(chained).toEqual([4]);
   });
 
@@ -211,14 +286,27 @@ describe('key presets', () => {
     const keymap = new Keymap(commands, join(mkdtempSync(join(tmpdir(), 'cadflow-keys-')), 'keys.json'), 'win32');
     keymap.load();
     const { operations } = setUp({ commands, keymap });
-    await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'packages.turnOff', args: { id: 'acme.guard' } }, outside)).rejects.toMatchObject({ code: 'cannot-take-args' });
+    await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'packages.turnOff', args: { id: 'acme.guard' } }, outside)).rejects.toMatchObject({
+      code: 'cannot-take-args',
+    });
     await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'acme.find', args: {} }, outside)).rejects.toMatchObject({ code: 'invalid-args' });
-    await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'acme.find', args: { text: 'x'.repeat(5000) } }, outside)).rejects.toMatchObject({ code: 'invalid-args' });
+    await expect(operations.call(keysAdd.name, { keys: 'Ctrl+J', command: 'acme.find', args: { text: 'x'.repeat(5000) } }, outside)).rejects.toMatchObject({
+      code: 'invalid-args',
+    });
     expect(keymap.bindings).toEqual([]);
   });
 
   it("gives what a failure was given, such as a key's preset, only to a caller with full access", async () => {
-    const entry = { seq: 0, time: '2026-12-16T00:00:00.000Z', package: 'acme', kind: 'command', name: 'acme.find', ms: 1, error: { message: 'No edges.' }, values: { under: '0.5 mm' } };
+    const entry = {
+      seq: 0,
+      time: '2026-12-16T00:00:00.000Z',
+      package: 'acme',
+      kind: 'command',
+      name: 'acme.find',
+      ms: 1,
+      error: { message: 'No edges.' },
+      values: { under: '0.5 mm' },
+    };
     const { operations } = setUp({ packages: { pages: {}, log: async () => ({ entries: [entry], next: 0 }) } });
     const read = (await operations.call(packagesLog.name, { id: 'acme' }, { access: 'read', via: 'outside' })) as { entries: object[] };
     expect(JSON.stringify(read.entries)).not.toContain('0.5 mm');
@@ -229,7 +317,15 @@ describe('key presets', () => {
 
 describe('tabs.open', () => {
   it('opens no window again when the window closed while the page had not said where it is', async () => {
-    const tab = { id: 3, url: 'https://cad.onshape.com/documents/0123456789abcdef01234567', title: 'Robot', active: true, loading: false, canGoBack: false, canGoForward: false };
+    const tab = {
+      id: 3,
+      url: 'https://cad.onshape.com/documents/0123456789abcdef01234567',
+      title: 'Robot',
+      active: true,
+      loading: false,
+      canGoBack: false,
+      canGoForward: false,
+    };
     const tabs = { load: async () => ({ tab, loaded: true }), contentsOf: () => ({ id: 7 }), list: () => [tab] };
     let shell: { tabs: typeof tabs } | null = { tabs };
     let windows = 0;
@@ -255,11 +351,15 @@ describe('proposals', () => {
   const model = { documentId: 'd1', workspaceId: 'w1', elementId: 'e1', place: 'partStudio' as const, configuration: '', microversion: 'm1' };
   function proposing() {
     const shown = { ...model };
-    const read = async (_page: number, name: string, args: Record<string, unknown>) => (name === 'cadflow.model.observation' ? { ...shown } : (args.ids as string[]).map((id) => ({ kind: 'edge', id })));
+    const read = async (_page: number, name: string, args: Record<string, unknown>) =>
+      name === 'cadflow.model.observation' ? { ...shown } : (args.ids as string[]).map((id) => ({ kind: 'edge', id }));
     const proposals = new Proposals({ running: () => ({ name: 'Acme rounds', version: '1.0.0', revision: 1 }), tabOf: (page) => page + 100, read });
     const { operations } = setUp({ packages: { pages: {}, proposals } });
     // A package's page code proposes while the program's call runs in its tab.
-    const propose = (programs: string[]) => onBehalfOf(programs, () => proposals.fillet({ package: 'acme.rounds', page: 1, programs, asked: { edges: ['JHK'], radius: { value: 0.1, unit: 'in' } } }));
+    const propose = (programs: string[]) =>
+      onBehalfOf(programs, () =>
+        proposals.fillet({ package: 'acme.rounds', page: 1, programs, asked: { edges: ['JHK'], radius: { value: 0.1, unit: 'in' } } }),
+      );
     return { operations, shown, propose };
   }
   const program = (id: string, access: 'read' | 'act' = 'act') => ({ access, via: 'outside', program: id }) as const;
@@ -268,7 +368,9 @@ describe('proposals', () => {
     const { operations, propose } = proposing();
     const mine = await propose(['p1']);
     await propose(['p2']);
-    expect(await operations.call('proposals.list', {}, program('p1', 'read'))).toEqual({ proposals: [expect.objectContaining({ id: mine.id, title: 'Fillet 1 edge at 0.1 in', target: { ...model, tab: 101 } })] });
+    expect(await operations.call('proposals.list', {}, program('p1', 'read'))).toEqual({
+      proposals: [expect.objectContaining({ id: mine.id, title: 'Fillet 1 edge at 0.1 in', target: { ...model, tab: 101 } })],
+    });
     expect(await operations.call('proposals.list', {}, outside)).toMatchObject({ proposals: [{}, {}] });
   });
 
@@ -284,4 +386,3 @@ describe('proposals', () => {
     await expect(operations.call('proposals.apply', { id }, program('p1'))).rejects.toMatchObject({ code: 'stale' });
   });
 });
-

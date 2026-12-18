@@ -104,7 +104,8 @@ const isText = (value: unknown, max: number): value is string => typeof value ==
 const iconName = /^[a-z0-9-]{1,60}$/;
 const maxRows = 8;
 const parameterId = /^[A-Za-z0-9_]{1,100}$/;
-const notPanel = (pkg: PagePackage, id: unknown) => fail('invalid-args', `${String(id)} is not one of ${pkg.id}'s panels. Declare it in the manifest's panels.`);
+const notPanel = (pkg: PagePackage, id: unknown) =>
+  fail('invalid-args', `${String(id)} is not one of ${pkg.id}'s panels. Declare it in the manifest's panels.`);
 
 /**
  * The packages' interfaces in one tab: where each host element goes, who holds
@@ -169,14 +170,21 @@ export class PageScreen {
     // A new run of the package, as after a rebuild or turning it off and on, gets its interface back.
     this.#off.delete(pkg.id);
     const gone = (): ToolkitAnswer | null =>
-      !alive() ? fail('off', `${pkg.name} is turned off.`) : this.#off.has(pkg.id) ? fail('screen-off', `${pkg.name}'s interface was turned off in this tab after it failed.`) : !this.#dom ? fail('not-available', 'This page has no screen.') : null;
+      !alive()
+        ? fail('off', `${pkg.name} is turned off.`)
+        : this.#off.has(pkg.id)
+          ? fail('screen-off', `${pkg.name}'s interface was turned off in this tab after it failed.`)
+          : !this.#dom
+            ? fail('not-available', 'This page has no screen.')
+            : null;
     const own = (command: unknown) => typeof command === 'string' && pkg.commands.some((c) => c.id === command);
     return {
       place: (spec, close) => {
         const stopped = gone();
         if (stopped) return stopped;
         if (spec?.place === 'panel' && !pkg.panels.some((p) => p.id === spec.id)) return notPanel(pkg, spec.id);
-        if (spec?.place === 'panel' && [...this.#hosts.values()].some((host) => host.panel === spec.id)) return fail('invalid-args', `${spec.id} is already open.`);
+        if (spec?.place === 'panel' && [...this.#hosts.values()].some((host) => host.panel === spec.id))
+          return fail('invalid-args', `${spec.id} is already open.`);
         if (spec?.place === 'dialog') return this.#placeRow(pkg, spec, close);
         return { value: this.#place(pkg, spec, typeof close === 'function' ? close : undefined) };
       },
@@ -216,8 +224,8 @@ export class PageScreen {
       release: () => {
         if (this.#holder?.pkg === pkg.id) this.#release(false);
       },
-      geometry: async (id) => gone() ?? (this.#kit()?.geometry(String(id)) ?? fail('not-available', 'The 3D view is not ready.')),
-      pointAt: async (x, y) => gone() ?? (this.#kit()?.pointAt(Number(x), Number(y)) ?? fail('not-available', 'The 3D view is not ready.')),
+      geometry: async (id) => gone() ?? this.#kit()?.geometry(String(id)) ?? fail('not-available', 'The 3D view is not ready.'),
+      pointAt: async (x, y) => gone() ?? this.#kit()?.pointAt(Number(x), Number(y)) ?? fail('not-available', 'The 3D view is not ready.'),
       typing: (on) => {
         if (alive()) this.#dom?.typing(on === true);
       },
@@ -228,10 +236,20 @@ export class PageScreen {
         if (item !== null) {
           const i = item as Record<string, unknown>;
           if (typeof item !== 'object' || !isText(i.text, 40)) return fail('invalid-args', 'A top-row item needs text of at most 40 characters.');
-          if (i.icon !== undefined && !(typeof i.icon === 'string' && this.#icons(i.icon))) return fail('invalid-args', `${String(i.icon)} is not one of Lucide's icons.`);
+          if (i.icon !== undefined && !(typeof i.icon === 'string' && this.#icons(i.icon)))
+            return fail('invalid-args', `${String(i.icon)} is not one of Lucide's icons.`);
           if (i.command !== undefined && !own(i.command)) return fail('invalid-args', `${String(i.command)} is not one of ${pkg.id}'s commands.`);
           if (i.title !== undefined && !isText(i.title, 100)) return fail('invalid-args', 'title is text of at most 100 characters.');
-          this.#send({ type: 'topRow', package: pkg.id, item: { text: i.text as string, ...(i.icon ? { icon: i.icon as string } : {}), ...(i.command ? { command: i.command as string } : {}), ...(i.title ? { title: i.title as string } : {}) } });
+          this.#send({
+            type: 'topRow',
+            package: pkg.id,
+            item: {
+              text: i.text as string,
+              ...(i.icon ? { icon: i.icon as string } : {}),
+              ...(i.command ? { command: i.command as string } : {}),
+              ...(i.title ? { title: i.title as string } : {}),
+            },
+          });
         } else this.#send({ type: 'topRow', package: pkg.id, item: null });
         if (item !== null) this.#topRows.add(pkg.id);
         else this.#topRows.delete(pkg.id);
@@ -247,9 +265,11 @@ export class PageScreen {
         if (features !== null && (features.length === 0 || features.length > 50 || !features.every((f) => typeof f === 'string' && parameterId.test(f)))) {
           return fail('invalid-args', "feature is a feature's type, such as extrude, or a list of up to 50 of them.");
         }
-        if (given.after !== undefined && !(typeof given.after === 'string' && parameterId.test(given.after))) return fail('invalid-args', "after is a row's parameter id, such as depth.");
+        if (given.after !== undefined && !(typeof given.after === 'string' && parameterId.test(given.after)))
+          return fail('invalid-args', "after is a row's parameter id, such as depth.");
         if (typeof open !== 'function') return fail('invalid-args', 'Give dialogRow a function that answers what to draw.');
-        if ([...this.#rows.values()].filter((row) => row.pkg === pkg.id).length >= maxRows) return fail('invalid-args', `A package asks for at most ${maxRows} dialog rows; remove one first.`);
+        if ([...this.#rows.values()].filter((row) => row.pkg === pkg.id).length >= maxRows)
+          return fail('invalid-args', `A package asks for at most ${maxRows} dialog rows; remove one first.`);
         const key = `row-${this.#nextRow++}`;
         const row: DialogRow = { pkg: pkg.id, features: features && new Set(features as string[]), after: (given.after as string | undefined) ?? null, open };
         this.#rows.set(key, row);
@@ -271,7 +291,13 @@ export class PageScreen {
         if (this.#holder?.pkg === pkg.id) this.#release(true);
         this.stop(pkg.id);
         const frames = this.#framesOf(pkg, String(stack));
-        this.#send({ type: 'screenFailed', package: pkg.id, revision: pkg.revision, message: String(message).slice(0, 2000), ...(frames.length > 0 ? { frames } : {}) });
+        this.#send({
+          type: 'screenFailed',
+          package: pkg.id,
+          revision: pkg.revision,
+          message: String(message).slice(0, 2000),
+          ...(frames.length > 0 ? { frames } : {}),
+        });
       },
     };
   }
@@ -290,7 +316,12 @@ export class PageScreen {
     } catch (error) {
       // The package's onClose threw, or its world is gone; the panel still goes.
       const title = pkg.panels.find((p) => p.id === host.panel)?.title ?? host.panel;
-      this.#send({ type: 'log', package: pkg.id, level: 'error', message: `${title} closed, but what ${pkg.name} runs as it closes failed: ${String((error as Error)?.message ?? error)}`.slice(0, 10_000) });
+      this.#send({
+        type: 'log',
+        package: pkg.id,
+        level: 'error',
+        message: `${title} closed, but what ${pkg.name} runs as it closes failed: ${String((error as Error)?.message ?? error)}`.slice(0, 10_000),
+      });
     }
     this.#remove(id);
   }
@@ -373,7 +404,12 @@ export class PageScreen {
       row.open({ dialog: event.dialog, ...event.open, parameters: [...event.open.parameters] });
     } catch (error) {
       // The package's world is gone, or its interface failed as it drew: the dialog carries on without the row.
-      this.#send({ type: 'log', package: row.pkg, level: 'error', message: `A row in the ${event.open.feature} dialog could not be drawn: ${String((error as Error)?.message ?? error)}`.slice(0, 10_000) });
+      this.#send({
+        type: 'log',
+        package: row.pkg,
+        level: 'error',
+        message: `A row in the ${event.open.feature} dialog could not be drawn: ${String((error as Error)?.message ?? error)}`.slice(0, 10_000),
+      });
     }
   }
 
@@ -413,7 +449,12 @@ export class PageScreen {
     const panel = spec.place === 'panel' ? pkg.panels.find((p) => p.id === spec.id)! : null;
     const slot: Slot = panel ? (panel.place === 'float' ? (panel.corner ?? 'bottom-right') : 'side') : (spec.place as Exclude<Slot, Corner | 'side'>);
     const id = this.#dom!.host(slot);
-    this.#hosts.set(id, { pkg: pkg.id, slot, ...(spec.place === 'point' ? { at: spec.at, element: this.#element() } : {}), ...(panel ? { panel: panel.id, ...(close ? { close } : {}) } : {}) });
+    this.#hosts.set(id, {
+      pkg: pkg.id,
+      slot,
+      ...(spec.place === 'point' ? { at: spec.at, element: this.#element() } : {}),
+      ...(panel ? { panel: panel.id, ...(close ? { close } : {}) } : {}),
+    });
     const placed = panel?.place === 'float' ? this.#placed.get(panel.id) : undefined;
     if (placed) this.#dom!.float(id, placed);
     this.#dom!.theme(this.#theme);
@@ -552,7 +593,8 @@ export class PageScreen {
     }
     if (event.onHost) return false;
     if (event.kind === 'keydown' || event.kind === 'keyup') {
-      if (event.kind === 'keydown') tell({ type: 'key', key: event.key, code: event.code, shift: event.shift, ctrl: event.ctrl, alt: event.alt, meta: event.meta, repeat: event.repeat });
+      if (event.kind === 'keydown')
+        tell({ type: 'key', key: event.key, code: event.code, shift: event.shift, ctrl: event.ctrl, alt: event.alt, meta: event.meta, repeat: event.repeat });
       return true;
     }
     // The view may have moved since the last frame, as when a panel opened.
@@ -578,7 +620,8 @@ export class PageScreen {
         tell({ type: 'pointer', phase: 'up', ...point });
         holder.clicking = left;
         // What is under the pointer is read now: Onshape's own news of it comes a task later.
-        if (Math.hypot(point.x - start.x, point.y - start.y) <= clickSlop) tell({ type: 'pointer', phase: 'click', ...point, over: this.#kit()?.hovered() ?? null });
+        if (Math.hypot(point.x - start.x, point.y - start.y) <= clickSlop)
+          tell({ type: 'pointer', phase: 'click', ...point, over: this.#kit()?.hovered() ?? null });
         return true;
       }
       case 'mousedown':
@@ -611,7 +654,8 @@ export class PageScreen {
     if (!Array.isArray(items) || items.length > 8) return fail('invalid-args', `Give ${where} a list of at most eight items, each { command, icon }.`);
     const made: { command: string; title: string; svg: string }[] = [];
     for (const item of items as Record<string, unknown>[]) {
-      if (typeof item !== 'object' || item === null || !own(item.command)) return fail('invalid-args', `${String(item?.command)} is not one of ${pkg.id}'s commands.`);
+      if (typeof item !== 'object' || item === null || !own(item.command))
+        return fail('invalid-args', `${String(item?.command)} is not one of ${pkg.id}'s commands.`);
       const node = typeof item.icon === 'string' && iconName.test(item.icon) ? this.#icons(item.icon) : null;
       if (item.icon !== undefined && !node) return fail('invalid-args', `${String(item.icon)} is not one of Lucide's icons.`);
       if (where === 'toolbar' && !node) return fail('invalid-args', 'A toolbar item needs an icon.');
@@ -664,6 +708,11 @@ function placeIn(view: Rect, box: { left: number; top: number; width: number; he
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 /** A Lucide icon as SVG markup, at Onshape's toolbar size and cadflow's stroke weight. */
 function svgOf(node: IconNode): string {
-  const parts = node.map(([tag, attributes]) => `<${tag} ${Object.entries(attributes).map(([name, value]) => `${name}="${escape(value)}"`).join(' ')}/>`);
+  const parts = node.map(
+    ([tag, attributes]) =>
+      `<${tag} ${Object.entries(attributes)
+        .map(([name, value]) => `${name}="${escape(value)}"`)
+        .join(' ')}/>`,
+  );
   return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${parts.join('')}</svg>`;
 }

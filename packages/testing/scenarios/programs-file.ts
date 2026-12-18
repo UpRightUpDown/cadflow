@@ -23,17 +23,23 @@ async function cli(...argv: string[]) {
   return { code, out: out.join(''), err: err.join('') };
 }
 
-const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) => (error instanceof ControlError ? error.code : String(error)),
+  );
 
 for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({ theme });
   const { client, userFolder } = app;
   const profile = join(app.run, 'profile');
   // A run that cannot reach the shell's pages still closes its app, which ends any it reached.
-  const [overlay, shell] = await Promise.all([findPage(profile, 'the overlay page', isOverlayPage), findPage(profile, 'the shell page', isShellPage)]).catch(async (error: unknown) => {
-    await app.quit().catch(() => undefined);
-    throw error;
-  });
+  const [overlay, shell] = await Promise.all([findPage(profile, 'the overlay page', isOverlayPage), findPage(profile, 'the shell page', isShellPage)]).catch(
+    async (error: unknown) => {
+      await app.quit().catch(() => undefined);
+      throw error;
+    },
+  );
   const file = join(userFolder, 'programs.json');
   try {
     await client.call(tabsOpen, { url: 'https://example.com/' });

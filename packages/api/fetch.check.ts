@@ -16,7 +16,15 @@ export async function answers(): Promise<boolean[]> {
   const chosen = await net.fetch('https://example.com/', { as: either });
   const passed = await net.fetch('https://example.com/', loose);
   const perhaps = await net.fetch('https://example.com/', maybe);
-  const checks: [Is<typeof plain, FetchAnswer>, Is<typeof posted, FetchAnswer>, Is<typeof text, FetchAnswer>, Is<typeof bytes, FetchBytes>, Is<typeof chosen, FetchAnswer | FetchBytes>, Is<typeof passed, FetchAnswer | FetchBytes>, Is<typeof perhaps, FetchAnswer | FetchBytes>] = [true, true, true, true, true, true, true];
+  const checks: [
+    Is<typeof plain, FetchAnswer>,
+    Is<typeof posted, FetchAnswer>,
+    Is<typeof text, FetchAnswer>,
+    Is<typeof bytes, FetchBytes>,
+    Is<typeof chosen, FetchAnswer | FetchBytes>,
+    Is<typeof passed, FetchAnswer | FetchBytes>,
+    Is<typeof perhaps, FetchAnswer | FetchBytes>,
+  ] = [true, true, true, true, true, true, true];
   // @ts-expect-error a misspelled option is refused, not dropped
   await net.fetch('https://example.com/', { method: 'POST', bdy: 'x' });
   // @ts-expect-error as is text or base64
