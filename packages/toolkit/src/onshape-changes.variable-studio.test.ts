@@ -56,8 +56,10 @@ const classes = new Map(
 );
 
 // `listsRefused` puts a refused edit in the undo list all the same, with the table as it was, as
-// Onshape does with an edit it cannot apply.
-function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 'variableType' | 'delete'; listsRefused?: boolean; canEdit?: boolean; beforeSend?: (name: string) => void; also?: Variable[] } = {}) {
+// Onshape does with an edit it cannot apply. `renames` makes a new row under another name, as Onshape
+// does when the name is taken by the time the row arrives. `pushLag` is how long the table takes to
+// come after a change.
+function studio(options: { lag?: number; buildLag?: number; pushLag?: number; refuses?: 'value' | 'variableType' | 'delete'; listsRefused?: boolean; renames?: boolean; canEdit?: boolean; beforeSend?: (name: string) => void; also?: Variable[] } = {}) {
   const sent: string[] = [];
   const base: Variable[] = [{ name: 'width', type: 'LENGTH', expression: '40 mm', id: 'Fwidth' }, ...(options.also ?? [])];
   // Onshape's undo list: each entry with the table after it.
@@ -70,10 +72,16 @@ function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 
   const tableListeners: ((m: unknown) => void)[] = [];
   // The server pushes the table after a subscription and after each change, a moment after.
   const cell = (field: string, text: string) => ({ parameter: { [field]: text }, clone: () => ({ parameter: { [field]: text } }) });
+  // The pushes on their way to the tab.
+  let pushing = 0;
   const push = () => {
+    pushing += 1;
     const rows = now().map((v) => ({ Id: v.name, rowMetadata: { lastWritingFeatureNodeId: v.id }, columnIdToCell: { value: cell('expression', v.expression), variableType: cell('value', v.type) } }));
     const table = Object.assign(new (classes.get('ui.GBTUiVariableTableData')!)(), { elementId: 'v1', tables: [{ tableId: 'localVariableTable', nodeId: 'NT', tableRows: rows }] });
-    setTimeout(() => tableListeners.forEach((fn) => fn(table)), 5);
+    setTimeout(() => {
+      pushing -= 1;
+      tableListeners.forEach((fn) => fn(table));
+    }, options.pushLag ?? 5);
   };
   const show = () => {
     const to = now();
@@ -102,7 +110,7 @@ function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 
       // A new row is a length with no expression; a name taken is renamed, as Onshape does.
       case 'partstudio.GBTUiVariableTableAddVariables': {
         const [asked] = message.names as string[];
-        const added = list.some((v) => v.name === asked) ? `${asked!}_0` : asked!;
+        const added = options.renames || list.some((v) => v.name === asked) ? `${asked!}_0` : asked!;
         record(String(message.editDescription), [...list, { name: added, type: 'LENGTH', expression: '', id: `F${added}` }]);
         return added === asked ? ok : { message: 'Renamed some new variables to avoid name conflicts.', allEditsFailed: false };
       }
@@ -210,7 +218,7 @@ function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 
     tell({ editDescription: description });
     record(description, now());
   };
-  return { root, sent, lists, variables, undo, redo, personEdits, switchTab: (to: string) => (tab = to) };
+  return { root, sent, lists, variables, pushing: () => pushing, undo, redo, personEdits, switchTab: (to: string) => (tab = to) };
 }
 
 const plan = (changes: unknown): PlannedStudioChange[] => {
@@ -314,6 +322,15 @@ describe('variableStudio.change', () => {
     const started = Date.now();
     expect(await step(kit(page.root), [{ add: { name: 'tilt', expression: '15 mm' } }])).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Onshape refused it: Cannot change it.') } });
     expect(Date.now() - started).toBeLessThan(3000);
+    expect(page.variables()).toEqual(['#width = 40 mm']);
+    expect(page.lists.undoStrings).toEqual([]);
+  });
+
+  it('answers a new variable Onshape renamed once the table shows it taken back', async () => {
+    const page = studio({ renames: true, pushLag: 200 });
+    expect(await step(kit(page.root), [{ add: { name: 'tilt', expression: '15 mm' } }])).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Renamed some new variables') } });
+    // The tab has the table as the undo left it: no push is still on its way.
+    expect(page.pushing()).toBe(0);
     expect(page.variables()).toEqual(['#width = 40 mm']);
     expect(page.lists.undoStrings).toEqual([]);
   });
