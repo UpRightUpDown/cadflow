@@ -891,7 +891,8 @@ export function documentKit(world: PageWorld): void {
     'document.branch': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'documentServices', 'branching', 'navigation'], run: makeBranch },
     'document.deletable': {
       own: true,
-      needs: ['documentModel', 'workspaceList'],
+      // What the delete needs, so a delete that would be off is refused before anyone is asked.
+      needs: ['documentModel', 'workspaceList', 'branching'],
       run: async (args) => {
         const { id, name } = await deletable(args);
         return { id, name };

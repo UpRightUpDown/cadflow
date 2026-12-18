@@ -138,8 +138,10 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(await barShows(), false);
     saw(`${theme}: read only refused at once; always allow here let the next changes through`);
   } finally {
-    // The spare branch goes, as the person's own delete, from the run's branch.
+    // The spare branch goes, as the person's own delete, from the run's branch, which a failed step
+    // may have left the tab out of.
     if (spare) {
+      await client.call(functionsCall, { id: 'cadflow.document.switchWorkspace', args: { workspace: workspaceIdOf(document)! } }).catch(() => undefined);
       const gone = await client.call(functionsCall, { id: 'cadflow.document.deleteWorkspace', args: { workspace: spare } }).catch((error: Error) => ({ error }));
       if (gone.error) console.error(`  could not delete the branch ${spare}: ${gone.error.message}`);
     }

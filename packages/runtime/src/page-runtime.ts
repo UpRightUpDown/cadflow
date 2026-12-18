@@ -1245,7 +1245,9 @@ export function startPage(host: PageHost): void {
         // deleted. A delete the toolkit would refuse, as of Main or a workspace a tab has open, is
         // refused with its reason before anyone is asked, so nobody can always allow it.
         return Promise.resolve(toolkit.call('document.deletable', { ...given, keep })).then((found): ToolkitAnswer | Promise<ToolkitAnswer> => {
-          if ('error' in found) return found;
+          // A caller that stopped meanwhile asks nobody. The error names what the caller called.
+          if (!alive(pkg)) return off(pkg.name);
+          if ('error' in found) return { error: { ...found.error, message: found.error.message.replaceAll('document.deletable', name) } };
           const { id, name: called } = found.value as { id: string; name: string };
           given = { ...given, workspace: id };
           // The warning comes first, as the bar cuts a long line at its end.
