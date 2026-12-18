@@ -6,11 +6,16 @@ import { problem } from './operations.ts';
 // apps/docs/src/content/docs/contribute/internals/control.mdoc explains pairing.
 
 const access = z.enum(['read', 'act', 'full']);
+const lasts = z
+  .literal('connection')
+  .optional()
+  .describe('connection pairs it for one JSON-RPC connection only: cadflow unpairs it when that connection closes, and on its next start if it never connected. Left out, it stays paired until the person unpairs it');
 
 /** What a program sends first on `/pair`: who it is and the access it asks for. */
 export const pairAsk = z.object({
   name: z.string().trim().min(1).max(60).regex(/^[^\n\r\u2028\u2029]*$/, 'Keep it on one line').describe('The name the person sees, such as "Bill of materials script"'),
   access: access.describe('read only looks, act also runs commands and changes tabs and models, full also installs packages'),
+  lasts,
 });
 export type PairAsk = z.infer<typeof pairAsk>;
 
@@ -39,11 +44,12 @@ export const programInfo = z.object({
   documents: z.array(documentRef.extend({ changes })).describe('Documents where the person chose differently'),
   paired: z.string().describe('When the person approved it, as an ISO time'),
   lastActed: z.string().nullable().describe('When it last called an operation, as an ISO time, or null if it never has'),
+  lasts,
 });
 export type ProgramInfo = z.infer<typeof programInfo>;
 
 /** The program waiting for the person to approve it, if one is. */
-export const pairingInfo = z.object({ name: z.string(), access });
+export const pairingInfo = z.object({ name: z.string(), access, lasts });
 export type PairingInfo = z.infer<typeof pairingInfo>;
 
 const nothingWaiting = { 'nothing-waiting': 'No program is waiting to pair.' };

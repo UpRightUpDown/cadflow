@@ -13,6 +13,14 @@ export type ControlFile = z.infer<typeof controlFile>;
 
 export const controlFileName = 'control.json';
 
+/**
+ * Written to `<user folder>/port.json` beside the control file, for as long as it is: the port
+ * alone, so a paired program finds cadflow without reading a token that grants everything.
+ */
+export const portFile = controlFile.pick({ port: true });
+
+export const portFileName = 'port.json';
+
 const id = z.union([z.string(), z.number()]);
 
 export const rpcRequest = z.object({

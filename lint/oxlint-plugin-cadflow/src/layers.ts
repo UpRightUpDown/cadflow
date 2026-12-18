@@ -6,9 +6,13 @@ import { dirname, relative, resolve } from 'node:path';
 // never the toolkit. apps/docs/src/content/docs/contribute/internals/architecture/index.mdoc explains why. api is the types developers
 // use, which `cadflow build` writes beside a package's source, and which the build scripts and the
 // scenarios read for its examples. docs is the site, which only the build scripts read.
+// client is what a paired program uses, and station is one: they reach cadflow only through the
+// wire contracts, never its insides.
 const allowed: Record<string, readonly string[]> = {
   desktop: ['control', 'runtime', 'contracts', 'ui'],
   docs: ['ui'],
+  station: ['client', 'contracts', 'ui'],
+  client: ['contracts'],
   control: ['runtime', 'contracts', 'ui', 'api'],
   runtime: ['toolkit', 'contracts', 'ui'],
   toolkit: ['contracts', 'ui'],

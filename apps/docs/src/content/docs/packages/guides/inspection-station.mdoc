@@ -1,0 +1,58 @@
+---
+title: "Try a package's commands in the inspection station"
+description: "Run a package's commands in a tab you choose, with their arguments as a form, from a separate app paired with cadflow for one connection."
+sidebar:
+  order: 17
+---
+
+The inspection station is a separate app that pairs with cadflow the way any outside program does. It lists the packages' commands for a target you choose and shows each command's arguments as a form. It runs a command and shows what it gave back, or what cadflow refused and why. It holds no more than a paired program: no `control.json`, no way into cadflow's code.
+
+## Before you begin
+
+- Have a checkout of cadflow with `npm install` run in it.
+- Start cadflow. To keep your own user folder out of it, start cadflow on a test folder with `npx cadflow launch --user-folder <folder>`.
+
+## Start the station
+
+In the checkout, run:
+
+```sh
+npm run station -- --user-folder <folder>
+```
+
+`--user-folder` is the user folder of the cadflow to inspect. Left out, it is your own. The station keeps its own browser files apart from cadflow's. Optional: give `--station-folder <folder>` to choose where.
+
+The station shows **cadflow is not running** until cadflow starts, and **Pair the station with cadflow** once it does.
+
+## Pair the station
+
+To pair the station, do the following:
+
+1. In the station, click **Ask to pair**.
+2. In cadflow, the **Programs** screen opens and shows that the station asks for one connection. Click **Pair**.
+
+The station shows **Paired with cadflow, act access**. If you click **Turn away**, the station says so and asks nothing more until you click **Ask to pair** again.
+
+The pairing lasts for one connection. When the station closes, or cadflow closes, or you unpair it on the **Programs** screen, cadflow unpairs it. The station shows **Lost contact with cadflow** or **cadflow closed**, and you pair it again to go on.
+
+## Choose what to inspect
+
+In **Inspect**, select a tab, or select **cadflow itself, no tab** for the commands that run without one. The station never picks for you, so it runs nothing until you choose, and it never runs a command in the tab that happens to be on screen. When the tab you chose closes, the station says so and you choose again.
+
+The list under **Tools** shows the packages' commands for that target. **Not here now** marks one that cannot run there now, such as a Part Studio command in a tab that is not a Part Studio.
+
+## Run a command
+
+Select a tool, fill in its arguments and click its **Run** button. The station shows each argument the command declares as a box that fits its type. A box you leave empty is left out, so cadflow fills in its default. The help under the box gives that default. A switch starts at its default and is sent only when you change it, and a yes or no with no default is a choice you can leave out. A command that declares no arguments takes them as JSON.
+
+The station checks nothing itself. cadflow checks the arguments before the command runs. When they do not fit, the run fails and the station shows what cadflow says of each field under that field. When cadflow refuses a command for another reason, such as the wrong kind of tab, the station shows cadflow's message and its error code. [The manifest reference](/packages/reference/manifest/) says how a command declares its arguments.
+
+The station runs one command at a time. While a command runs, click **Cancel run** to ask cadflow to cancel it. cadflow cancels a command only before its code starts.
+
+## When contact ends during a run
+
+If contact with cadflow ends while a command runs, the station shows the command with **Outcome unknown**, beside the button to pair again. The new pairing is a different program, so it cannot ask cadflow how that run ended. Check the model in cadflow before you run the command again.
+
+## Build a program like it
+
+The station is built on `@cadflow/client`, which pairs, finds cadflow's port in `port.json`, and calls operations with their answers checked against cadflow's contracts. The station's main process, in `apps/station/src/main/station.ts`, shows the whole flow: pair for one connection, then follow a run with `runs.start` and `runs.get`. `@cadflow/client` is part of the checkout and is not published on npm.

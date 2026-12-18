@@ -21,6 +21,10 @@ Onshape's page and its WebSocket (not in the repo)
 
 packages/contracts and packages/ui are shared by every layer.
 packages/api holds the types developers write packages against.
+
+packages/client     what a paired program uses: contracts only
+   |
+apps/station        the inspection station, a paired program
 ```
 
 [How packages run](/contribute/internals/architecture/packages/) and [getting packages and running hosts](/contribute/internals/architecture/hosts/) go on from this page.
@@ -34,6 +38,8 @@ packages/api holds the types developers write packages against.
 - **`contracts`** holds every message that crosses a process boundary, as a Zod schema. A message defined anywhere else cannot be checked at the edge.
 - **`ui`** holds the design tokens and the shared components, so a fix to a component reaches the shell and every package at once.
 - **`api`** holds the types of `cadflow` in page code, with the doc comments the reference is made from, and acme, the made-up package every example uses. It also holds the `cadflow` module that a package written in TypeScript imports, which `cadflow build` bundles into the package, so control depends on it. It imports nothing. Besides control, only the build scripts and the scenarios, which run its examples, read it. The desktop app builds it in as docs, so outside control serves the docs of the version that runs.
+
+- **`client` and `station` stand outside.** They reach cadflow only through the wire contracts, as any other program on the computer does, so they prove those contracts are enough. They cannot import the runtime, control or the desktop app.
 
 The `layer-imports` lint rule fails any import that reaches up a layer or past its neighbor, and any relative import into another package. The scenarios in `packages/testing` may import one toolkit module, `onshape-address`, so cadflow has one reading of an Onshape document's address. No layer imports the docs site in `apps/docs`; only the build scripts read it.
 
