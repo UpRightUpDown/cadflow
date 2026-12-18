@@ -4,6 +4,7 @@ import { chordFromInput, formatKeys, type Chord, type KeyboardLayout } from '@ca
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { Notice } from '@cadflow/ui/components/notice';
 import { failureMessage } from '../bridge.ts';
+import { recorderHold } from './recorder-hold.ts';
 
 /** Says which other commands the keys already run, before they are kept. */
 export function KeysTaken({ state, keys, other }: { state: ShellState; keys: string; other: (binding: Binding) => boolean }) {
@@ -43,6 +44,7 @@ export function KeyRecorder({
   const [chords, setChords] = useState<Chord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const text = formatKeys(chords, platform);
+  const [hold] = useState(recorderHold);
 
   useEffect(() => {
     window.cadflow.setRecording(true);
@@ -50,20 +52,25 @@ export function KeyRecorder({
   }, []);
 
   useEffect(() => {
+    // Done, it gives the keyboard back to the page and to cadflow's keys at once, not when it unmounts.
+    const finish = () => {
+      if (!hold.finish()) return;
+      window.cadflow.setRecording(false);
+      onDone();
+    };
     const save = async () => {
-      if (chords.length === 0) return onDone();
+      if (chords.length === 0) return finish();
       try {
         await keep(text);
-        onDone();
+        finish();
       } catch (failure) {
         setError(failureMessage(failure));
       }
     };
     const press = (event: KeyboardEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
+      if (!hold.take(event)) return;
       if (event.key === 'Enter' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) return void save();
-      if (event.key === 'Escape' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) return onDone();
+      if (event.key === 'Escape' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) return finish();
       if (event.key === 'Backspace' && chords.length > 0 && !event.ctrlKey && !event.altKey && !event.metaKey) {
         return setChords(chords.slice(0, -1));
       }
@@ -72,7 +79,7 @@ export function KeyRecorder({
     };
     window.addEventListener('keydown', press, true);
     return () => window.removeEventListener('keydown', press, true);
-  }, [chords, keep, layout, onDone, text]);
+  }, [chords, hold, keep, layout, onDone, text]);
 
   return (
     <div className="flex flex-col gap-1 has-[p]:pb-1" role="status" aria-live="polite">
