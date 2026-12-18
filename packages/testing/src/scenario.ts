@@ -41,9 +41,12 @@ for (const name of chosen) {
   const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), limit)));
   try {
     if ((await Promise.race([ran, late])) === 'late') {
-      // Its own cleanup runs once what it waited on has failed, before the next scenario starts.
+      // Its own cleanup runs once what it waited on fails, as cadflow's connections close. One still
+      // waiting on something else, such as a request a page never sent, is left behind after a minute.
       await quitOpenApps();
-      await ran.catch(() => {});
+      let settle: NodeJS.Timeout | undefined;
+      await Promise.race([ran.catch(() => {}), new Promise((done) => (settle = setTimeout(done, 60_000)))]);
+      clearTimeout(settle);
       throw new Error(`It ran past ${limit / 60_000} minutes, so its cadflow was quit.`);
     }
     endScenario();
