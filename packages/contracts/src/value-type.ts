@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { positiveLengthProblem } from './geometry.ts';
 
 // The shape of a value one package hands another: a function's arguments and answer, or what an
 // event carries. It is a small part of JSON Schema, so an editor understands it,
@@ -16,6 +17,7 @@ export interface ValueType {
   items?: ValueType | undefined;
   properties?: Record<string, ValueType> | undefined;
   required?: string[] | undefined;
+  format?: 'positive-length' | undefined;
 }
 
 export const fieldName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Name a field with letters, digits and _, such as view or maxLength').max(60);
@@ -39,12 +41,17 @@ export const valueType: z.ZodType<ValueType> = z
       return z.record(fieldName, valueType).optional().describe("For an object: its fields, by name, and each field's type. It takes no other fields");
     },
     required: z.array(fieldName).max(100).optional().describe('For an object: the fields it must have. The rest may be left out'),
+    format: z
+      .enum(['positive-length'])
+      .optional()
+      .describe('For a string: positive-length is a length more than zero as text, a number and its unit, such as 2 mm or 0.08 in'),
   })
   .strict()
   .refine(
     (type) => !type.enum || (type.type === 'string' ? type.enum.every((v) => typeof v === 'string') : (type.type === 'number' || type.type === 'integer') && type.enum.every((v) => typeof v === 'number' && (type.type === 'number' || Number.isInteger(v)))),
     { message: 'Give enum only to a string, with strings, or to a number, with numbers', path: ['enum'] },
   )
+  .refine((type) => !type.format || type.type === 'string', { message: 'Give format only to a string', path: ['format'] })
   .refine((type) => (type.required ?? []).every((name) => Object.hasOwn(type.properties ?? {}, name)), {
     message: 'Each name in required must be one of the fields in properties',
     path: ['required'],
@@ -55,9 +62,14 @@ export const valueType: z.ZodType<ValueType> = z
 function validatorOf(type: ValueType): z.ZodType {
   let schema: z.ZodType;
   switch (type.type) {
-    case 'string':
+    case 'string': {
       schema = type.enum ? z.enum(type.enum.map(String) as [string, ...string[]]) : z.string();
+      if (type.format) schema = schema.superRefine((text, context) => {
+        const problem = positiveLengthProblem(text as string);
+        if (problem) context.addIssue({ code: 'custom', message: problem });
+      });
       break;
+    }
     case 'number':
     case 'integer': {
       let number = type.type === 'integer' ? z.number().int() : z.number();
@@ -100,6 +112,26 @@ export function problemsWith(type: ValueType, value: unknown): FieldProblem[] {
   return checked.error.issues.flatMap((issue) =>
     issue.code === 'unrecognized_keys' ? issue.keys.map((key) => ({ path: [...issue.path, key].join('.'), message: 'It takes no field of this name' })) : [{ path: issue.path.join('.'), message: issue.message }],
   );
+}
+
+/** Whether two value types take the same values, whatever their descriptions say and in whatever order they list fields, required names or allowed values. */
+export function sameShape(a: ValueType, b: ValueType): boolean {
+  const sorted = (entries: [string, unknown][]) => entries.toSorted(([x], [y]) => x.localeCompare(y));
+  const bare = (type: ValueType): unknown =>
+    Object.fromEntries(
+      sorted(
+        Object.entries(type)
+          .filter(([key, value]) => key !== 'description' && value !== undefined)
+          .map(([key, value]): [string, unknown] => {
+            if (key === 'items') return [key, bare(value as ValueType)];
+            if (key === 'properties') return [key, Object.fromEntries(sorted(Object.entries(value as Record<string, ValueType>).map(([name, field]) => [name, bare(field)])))];
+            // A set of names or values, whatever order a manifest lists them in.
+            if (key === 'required' || key === 'enum') return [key, (value as (string | number)[]).map((v) => JSON.stringify(v)).toSorted()];
+            return [key, value];
+          }),
+      ),
+    );
+  return JSON.stringify(bare(a)) === JSON.stringify(bare(b));
 }
 
 /** Words for the problems problemsWith found. */

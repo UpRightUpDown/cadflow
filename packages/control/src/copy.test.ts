@@ -591,7 +591,8 @@ describe('building a copy', { timeout: 30_000 }, () => {
     const fitted = starter.replace("{ description: 'The numbers to look through' }", "{ optional: true, description: 'The numbers to look through' }").replace('values.filter', '(values ?? []).filter');
     write(from, {
       // Code from another folder, and a tsconfig the project's extends: the build reads both.
-      'src/index.ts': `import { below } from '../lib/below.ts';\nexport { below };\n${fitted}`,
+      // A panel suggests keys too, and a copy leaves them out as it does a command's.
+      'src/index.ts': `import { panel } from 'cadflow';\nimport { below } from '../lib/below.ts';\nexport { below };\n${fitted}\nexport const readout = panel({ id: 'readout', title: 'Readout', place: 'side', keys: ['Alt+Shift+R'], read: () => 1, draw: () => 'one' });\n`,
       'lib/below.ts': 'export const below = (value: number, under: number) => value < under;\n',
       'configs/base.json': '{ "compilerOptions": { "noFallthroughCasesInSwitch": true } }\n',
       'configs/notes.md': 'not read by the build\n',
@@ -611,7 +612,8 @@ describe('building a copy', { timeout: 30_000 }, () => {
     expect(built.manifest.commands.map((c) => [c.id, c.keys])).toEqual([['shop.under', ['Alt+Shift+U']]]);
     expect(copy.manifest).toMatchObject({ id: 'mine', name: 'Shop (copy)' });
     expect(copy.manifest.commands.map((c) => [c.id, c.keys])).toEqual([['mine.under', undefined]]);
-    expect([built.keysLeftOut, copy.keysLeftOut]).toEqual([[], ['mine.under']]);
+    expect([built.manifest.panels?.map((p) => p.keys), copy.manifest.panels?.map((p) => p.keys)]).toEqual([[['Alt+Shift+R']], [undefined]]);
+    expect([built.keysLeftOut, copy.keysLeftOut]).toEqual([[], ['mine.under', 'mine.readout']]);
     expect(tree(from)).toEqual(before);
     // What a merge keeps in .cadflow-copy is not the copy's source, so it never makes a build stale.
     write(to, { '.cadflow-copy/incoming/src/index.ts': 'export {}\n' });

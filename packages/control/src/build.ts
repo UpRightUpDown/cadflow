@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createContext, Script } from 'node:vm';
 import { z } from 'zod';
 import { manifest, packageId, type Manifest } from '@cadflow/contracts/package';
-import type { Command, ValueType } from '@cadflow/api/package.ts';
+import type { Command, Panel, ValueType } from '@cadflow/api/package.ts';
 
 // `cadflow build`: turns a package written in TypeScript into an ordinary package folder, dist/,
 // with a manifest made from its declarations. The project's own TypeScript checks and compiles it;
@@ -242,7 +242,7 @@ interface Linked {
 }
 
 const library = '.cadflow/package.js';
-const noCommand = 'It exports no command. Export one made with command(), such as `export default command({ ... })`.';
+const noCommand = 'It exports no command or panel. Export one made with command() or panel(), such as `export default command({ ... })`.';
 
 // Follows the requires the compiled entry makes, relative ones and "cadflow". shortcut: a
 // `require("...")` written in a string is read as one too; a parser would tell them apart.
@@ -312,13 +312,14 @@ function bundle({ modules }: Linked, ending: string): { code: string; map: { ver
   return { code: lines.join('\n'), map: { version: 3, sections } };
 }
 
-// The code that hands cadflow each command, in page code or in host code.
+// The code that hands cadflow each command, in page code or in host code, and in page code draws each panel.
 const handing = (id: string, entry: string, host: boolean) =>
   [
-    `const { Command } = load(${JSON.stringify(library)});`,
-    `for (const value of new Set(Object.values(load(${JSON.stringify(entry)})))) {`,
-    `  if (value instanceof Command && (value.declaration.places ?? []).includes('app') === ${host}) cadflow.commands.handle(${JSON.stringify(`${id}.`)} + value.declaration.id, (args) => value.declaration.run(args));`,
-    '}',
+    `const { Command, Panel } = load(${JSON.stringify(library)});`,
+    `const exported = new Set(Object.values(load(${JSON.stringify(entry)})));`,
+    `for (const value of exported) if (value instanceof Command && (value.declaration.places ?? []).includes('app') === ${host}) cadflow.commands.handle(${JSON.stringify(`${id}.`)} + value.declaration.id, (args) => value.invoke(args));`,
+    // A panel that cannot show leaves the commands and the other panels working.
+    ...(host ? [] : [`for (const value of exported) if (value instanceof Panel) try { value.show(${JSON.stringify(`${id}.`)} + value.declaration.id); } catch (error) { console.warn(\`\${value.declaration.title} cannot show:\`, error); }`]),
   ].join('\n');
 
 const bundleName = 'cadflow-build:///bundle.js';
@@ -337,16 +338,16 @@ function placeIn(map: SourceMap, stack: string): Pick<BuildProblem, 'file' | 'li
 // Runs the bundle once, in a context with JavaScript and nothing else, and answers the commands
 // its entry exports, with where each was declared. Work its top level queues runs inside the same
 // time limit, and a promise it leaves rejected stops the build as a throw does.
-async function declarations(linked: Linked, source: string): Promise<{ command: Command; at: Pick<BuildProblem, 'file' | 'line' | 'column'> }[]> {
-  const { code, map } = bundle(linked, `return [...new Set(Object.values(load(${JSON.stringify(linked.entry)})))].filter((v) => v instanceof load(${JSON.stringify(library)}).Command);`);
+async function declarations(linked: Linked, source: string): Promise<{ declared: Command | Panel; at: Pick<BuildProblem, 'file' | 'line' | 'column'> }[]> {
+  const { code, map } = bundle(linked, `const { Command, Panel } = load(${JSON.stringify(library)});\nreturn [...new Set(Object.values(load(${JSON.stringify(linked.entry)})))].filter((v) => v instanceof Command || v instanceof Panel);`);
   const sourceMap = new SourceMap(map as never);
   const rejected: unknown[] = [];
   const reject = (reason: unknown) => rejected.push(reason);
   process.on('unhandledRejection', reject);
-  let found: Command[] = [];
+  let found: (Command | Panel)[] = [];
   try {
     const context = createContext({}, { codeGeneration: { strings: false, wasm: false }, microtaskMode: 'afterEvaluate' });
-    found = new Script(code, { filename: bundleName }).runInContext(context, { timeout: 10_000 }) as Command[];
+    found = new Script(code, { filename: bundleName }).runInContext(context, { timeout: 10_000 }) as (Command | Panel)[];
   } catch (error) {
     rejected.unshift(error);
   } finally {
@@ -362,7 +363,7 @@ async function declarations(linked: Linked, source: string): Promise<{ command: 
     throw new BuildError([{ ...at, message: `${message}${hint}` }]);
   }
   if (found.length === 0) throw new BuildError([{ file: source, message: noCommand }]);
-  return found.map((command) => ({ command, at: placeIn(sourceMap, command.at) ?? { file: source } }));
+  return found.map((declared) => ({ declared, at: placeIn(sourceMap, declared.at) ?? { file: source } }));
 }
 
 /** What a build wrote to dist/. */
@@ -387,20 +388,34 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
   try {
     compile(folder, out, options.tsc ?? tscOf(folder));
     const linked = link(folder, out, project.source);
-    const found = await declarations(linked, project.source);
-    const commands = found.map(({ command }) => ({
-      id: `${project.id}.${command.declaration.id}`,
-      title: command.declaration.title,
-      ...(command.declaration.places ? { places: command.declaration.places } : {}),
-      // A copy suggests no keys: a later suggestion of the same keys wins, so it would take its original's.
-      ...(command.declaration.keys && !project.copiedFrom ? { keys: command.declaration.keys } : {}),
-      args: command.args satisfies ValueType,
-      ...(command.result ? { result: command.result } : {}),
-      ...(Object.keys(command.defaults).length > 0 ? { defaults: command.defaults } : {}),
-    }));
-    const keysLeftOut = project.copiedFrom ? found.filter(({ command }) => command.declaration.keys?.length).map(({ command }) => `${project.id}.${command.declaration.id}`) : [];
+    const declared = await declarations(linked, project.source);
+    // Made in the bundle's context, so told apart by shape rather than by class.
+    const found = declared.flatMap(({ declared: d, at }) => ('invoke' in d ? [{ command: d, at }] : []));
+    const panelled = declared.flatMap(({ declared: d, at }) => ('show' in d ? [{ panel: d, at }] : []));
+    const commands = found.map(({ command }) => {
+      const picking = Object.keys(command.picks).length > 0;
+      // The selection is in a Part Studio or an Assembly, so a command that picks works there unless it says.
+      // A fillet is proposed in a Part Studio, so a command that proposes one picks only there.
+      const places = command.declaration.places ?? (picking ? ((command.declaration.proposes ?? []).includes('fillet') ? (['partStudio'] as const) : (['partStudio', 'assembly'] as const)) : undefined);
+      return {
+        id: `${project.id}.${command.declaration.id}`,
+        title: command.declaration.title,
+        ...(places ? { places } : {}),
+        // A copy suggests no keys: a later suggestion of the same keys wins, so it would take its original's.
+        ...(command.declaration.keys && !project.copiedFrom ? { keys: command.declaration.keys } : {}),
+        args: command.args satisfies ValueType,
+        ...(command.result ? { result: command.result } : {}),
+        ...(Object.keys(command.defaults).length > 0 ? { defaults: command.defaults } : {}),
+        ...(picking ? { picks: command.picks } : {}),
+      };
+    });
+    const panels = panelled.map(({ panel: { declaration: p } }) => ({ id: `${project.id}.${p.id}`, title: p.title, place: p.place, ...(p.keys && !project.copiedFrom ? { keys: p.keys } : {}) }));
+    const proposes = [...new Set(found.flatMap(({ command }) => command.declaration.proposes ?? []))];
+    const keysLeftOut = project.copiedFrom
+      ? [...found.filter(({ command }) => command.declaration.keys?.length).map(({ command }) => `${project.id}.${command.declaration.id}`), ...panelled.filter(({ panel }) => panel.declaration.keys?.length).map(({ panel }) => `${project.id}.${panel.declaration.id}`)]
+      : [];
     const inHost = commands.some((c) => c.places?.[0] === 'app');
-    const inPage = commands.some((c) => c.places?.[0] !== 'app');
+    const inPage = panels.length > 0 || commands.some((c) => c.places?.[0] !== 'app');
     const written = {
       id: project.id,
       name: project.name,
@@ -411,13 +426,15 @@ export async function buildPackage(folder: string, options: { tsc?: string } = {
       ...(inHost ? { host: 'host.js' } : {}),
       ...(project.asks === undefined ? {} : { asks: project.asks }),
       commands,
+      ...(panels.length > 0 ? { panels } : {}),
+      ...(proposes.length > 0 ? { proposes } : {}),
     };
     const checked = manifest.safeParse(written);
     if (!checked.success) {
       throw new BuildError(
         checked.error.issues.map((issue) => {
           const [field, index] = issue.path;
-          const at = field === 'commands' && typeof index === 'number' ? found[index]!.at : { file: 'package.json' };
+          const at = typeof index === 'number' && field === 'commands' ? found[index]!.at : typeof index === 'number' && field === 'panels' ? panelled[index]!.at : { file: 'package.json' };
           return { ...at, message: `${issue.path.join('.')}: ${issue.message}` };
         }),
       );

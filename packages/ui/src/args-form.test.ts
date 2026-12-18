@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { edgeRefsType, observationType } from '@cadflow/contracts/geometry';
 import type { CommandDescription } from '@cadflow/contracts/shell';
 import { argsOf, exampleCall, fieldsOf, givenProblems, problemsByField, startingEntries } from './args-form.ts';
 
@@ -109,5 +110,13 @@ describe('the arguments form', () => {
     expect(exampleCall({ ...short, person: true }, 'linux')).toBeNull();
     // PowerShell keeps the double quotes it hands cadflow.cmd only when they are escaped.
     expect(exampleCall(short, 'win32')).toBe(`cadflow call commands.run '{\\"id\\":\\"acme.typed.short\\",\\"args\\":{\\"lengths\\":[0]}}'`);
+  });
+
+  it("leaves a pick and its observation to the selection for the person, and gives them in a program's example", () => {
+    const picking = { ...command({ type: 'object', properties: { edges: edgeRefsType, observation: observationType, under: { type: 'string', format: 'positive-length' } } }, { under: '2 mm' }), picks: { edges: 'edges' as const } };
+    expect(fieldsOf(picking, true)?.map((f) => f.name)).toEqual(['under']);
+    expect(fieldsOf(picking)?.map((f) => f.name)).toEqual(['edges', 'observation', 'under']);
+    const example = exampleCall(picking, 'linux')!;
+    expect(Object.keys((JSON.parse(example.slice(example.indexOf("'") + 1, -1)) as { args: object }).args)).toEqual(['edges', 'observation']);
   });
 });

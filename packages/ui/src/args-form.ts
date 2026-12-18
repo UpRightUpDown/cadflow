@@ -36,13 +36,23 @@ function kindOf(type: ValueType): FieldKind {
   return 'json';
 }
 
-/** The fields of a command that describes its arguments, or null for one that takes any object. */
-export function fieldsOf(command: Pick<CommandDescription, 'args' | 'defaults'>): Field[] | null {
+/** The arguments a key or the palette leaves to the selection: each pick, and the observation beside it. */
+const picked = (command: Pick<CommandDescription, 'picks'>) => {
+  const picks = Object.keys(command.picks ?? {});
+  return new Set(picks.length > 0 ? [...picks, 'observation'] : []);
+};
+
+/**
+ * The fields of a command that describes its arguments, or null for one that takes any object. For the
+ * person, `fromSelection` leaves out the edges the command reads from the selection, and their observation.
+ */
+export function fieldsOf(command: Pick<CommandDescription, 'args' | 'defaults' | 'picks'>, fromSelection = false): Field[] | null {
   const args = command.args;
   if (!args || args.type !== 'object') return null;
   const required = new Set(args.required ?? []);
+  const left = fromSelection ? picked(command) : new Set<string>();
   // A field with a default may be left empty even when the command requires it: cadflow fills it in.
-  return Object.entries(args.properties ?? {}).map(([name, type]) => {
+  return Object.entries(args.properties ?? {}).filter(([name]) => !left.has(name)).map(([name, type]) => {
     const fallback = own(command.defaults, name);
     // A switch has no way to say "not given", so a yes or no with no default is a choice of three.
     const kind = type.type === 'boolean' && typeof fallback !== 'boolean' ? 'choice' : kindOf(type);
@@ -145,9 +155,11 @@ function sampleOf(type: ValueType): Json {
  * are cadflow's or plain words from the manifest, so it holds nothing a shell would run. None for a
  * command only the person runs.
  */
-export function exampleCall(command: Pick<CommandDescription, 'id' | 'args' | 'defaults' | 'person'>, platform: string): string | null {
+export function exampleCall(command: Pick<CommandDescription, 'id' | 'args' | 'defaults' | 'person' | 'picks'>, platform: string): string | null {
   if (command.person) return null;
-  const args = Object.fromEntries((fieldsOf(command) ?? []).filter((f) => f.required).map((f) => [f.name, sampleOf(f.type)]));
+  // A program names the edges a key or the palette would pick, with the observation it read them in.
+  const needed = picked(command);
+  const args = Object.fromEntries((fieldsOf(command) ?? []).filter((f) => f.required || needed.has(f.name)).map((f) => [f.name, sampleOf(f.type)]));
   const call = JSON.stringify({ id: command.id, ...(Object.keys(args).length > 0 ? { args } : {}) });
   // On Windows, cadflow is a .cmd file, and PowerShell drops the double quotes it hands one unless escaped.
   return `cadflow call commands.run '${platform === 'win32' ? call.replaceAll('"', '\\"') : call}'`;

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CommandEvent } from '@cadflow/contracts/page';
+import { edgeRefsType, observationType } from '@cadflow/contracts/geometry';
 import { Commands } from './commands.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
 import { OperationError } from './operations.ts';
@@ -381,3 +382,57 @@ describe('a typed command', () => {
     expect(ran).not.toHaveBeenCalled();
   });
 });
+
+describe('a command that picks edges', () => {
+  const observation = { documentId: 'd', workspaceId: 'w', elementId: 'e', place: 'partStudio', configuration: '', microversion: 'm1' };
+  const spec = {
+    id: 'shop.short',
+    title: 'Find short edges',
+    package: 'shop',
+    args: { type: 'object' as const, properties: { edges: edgeRefsType, observation: observationType, under: { type: 'string' as const, format: 'positive-length' as const } } },
+    defaults: { under: '2 mm' },
+    picks: ['edges'],
+    run: (args: Record<string, unknown>) => args,
+  };
+
+  it('picks the selection for a key or the palette, so its code gets no edges, and takes edges given with their observation from anyone', async () => {
+    const commands = new Commands();
+    commands.register(spec);
+    expect(await commands.run('shop.short', { source: 'key' })).toEqual({ value: { under: '2 mm' } });
+    expect(await commands.run('shop.short', { source: 'shell' })).toEqual({ value: { under: '2 mm' } });
+    const given = { edges: [{ id: 'JHK' }], observation };
+    expect(await commands.run('shop.short', { args: given, source: 'outside' })).toEqual({ value: { ...given, under: '2 mm' } });
+  });
+
+  it('refuses an outside program that leaves the edges out, since nothing picks for it, and edges from anyone without their observation', async () => {
+    const commands = new Commands();
+    const run = vi.fn<(args: Record<string, unknown>) => unknown>();
+    commands.register({ ...spec, run });
+    await expect(commands.run('shop.short', { source: 'outside' })).rejects.toMatchObject({
+      code: 'missing-args',
+      fields: [{ path: 'edges', message: 'An outside program names the edges, with the observation they were read against: cadflow opens no picker for it' }],
+    });
+    for (const source of ['key', 'outside'] as const) {
+      await expect(commands.run('shop.short', { args: { edges: [{ id: 'JHK' }] }, source })).rejects.toMatchObject({
+        code: 'missing-args',
+        fields: [{ path: 'observation', message: 'Give the observation the edges were read against, as model.observation or an earlier read answered it' }],
+      });
+    }
+    // A ref with a length of its own is refused: cadflow measures, a caller only names.
+    await expect(commands.run('shop.short', { args: { edges: [{ id: 'JHK', length: { value: 1, unit: 'mm' } }], observation }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'edges.0.length' }] });
+    await expect(commands.run('shop.short', { args: { edges: [], observation, under: '0 mm' }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'under', message: 'This length must be more than zero.' }] });
+    // What is missing comes first, alone: a length that does not fit waits for the next try.
+    await expect(commands.run('shop.short', { args: { under: '0 mm' }, source: 'outside' })).rejects.toMatchObject({ code: 'missing-args', message: 'Find short edges needs edges.', fields: [{ path: 'edges' }] });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("checks again after the chain, as the person who asked, so a handler cannot take an outside program's edges away", async () => {
+    const commands = new Commands();
+    const run = vi.fn<(args: Record<string, unknown>) => unknown>();
+    commands.register({ ...spec, run });
+    commands.setChain(async (event, final) => ({ value: await final({ ...event, args: { under: '1 mm' } }) }));
+    await expect(commands.run('shop.short', { args: { edges: [{ id: 'JHK' }], observation }, source: 'outside' })).rejects.toMatchObject({ code: 'invalid-args', fields: [{ path: 'edges' }] });
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+

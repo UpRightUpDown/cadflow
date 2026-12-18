@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { edgeRefsType, observationType } from './geometry.ts';
 import { manifest } from './package.ts';
 
 const hosted = {
@@ -258,5 +259,35 @@ describe("a manifest that runs another package's commands", () => {
   it("lists them in the need for their package, each once and each that package's", () => {
     expect(problems(scout({ commands: ['shop.short', 'shop.tally'] }))).toEqual([]);
     expect(problems(scout({ commands: ['acme.turn', 'shop.short', 'shop.short'] }))).toEqual(['needs.0.commands.0: acme.turn is not a command of shop. Start it with shop.', 'needs.0.commands.2: shop.short is listed twice']);
+  });
+});
+
+describe('a command that picks edges', () => {
+  const picking = (command: object, more: object = {}) => ({ id: 'shop', name: 'Shop', version: '1.0.0', developer: 'Shop', page: 'page.js', commands: [{ id: 'shop.short', title: 'Find short edges', places: ['partStudio', 'assembly'], ...command }], ...more });
+  const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
+  const args = { type: 'object', properties: { edges: edgeRefsType, observation: observationType, under: { type: 'string', format: 'positive-length' } } };
+
+  it('takes a pick of edges, with the observation they were read against beside it', () => {
+    expect(problems(picking({ args, picks: { edges: 'edges' }, defaults: { under: '2 mm' } }))).toEqual([]);
+    // Described edges are the same edges.
+    const described = { ...args, properties: { ...args.properties, edges: { ...edgeRefsType, description: 'The edges to measure' } } };
+    expect(problems(picking({ args: described, picks: { edges: 'edges' } }))).toEqual([]);
+    // A hand-written manifest may list fields and required names in any order.
+    const reversed = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).toReversed()) as T;
+    const item = edgeRefsType.items as { properties: object; required: string[] };
+    const edges = { ...edgeRefsType, items: { ...item, properties: reversed(item.properties) } };
+    const place = observationType.properties!.place!;
+    const observation = { ...observationType, properties: { ...reversed(observationType.properties!), place: { ...place, enum: place.enum!.toReversed() } }, required: observationType.required!.toReversed() };
+    expect(problems(picking({ args: { ...args, properties: { ...args.properties, edges, observation } }, picks: { edges: 'edges' } }))).toEqual([]);
+  });
+
+  it('refuses a pick a caller cannot leave out, of another shape, without an observation, or in the app place', () => {
+    expect(problems(picking({ args, picks: { edge: 'edges' } }))).toEqual(['commands.0.picks.edge: edge is not a field of args']);
+    expect(problems(picking({ args: { ...args, required: ['edges'] }, picks: { edges: 'edges' } }))).toEqual(['commands.0.picks.edges: A key or the palette leaves edges out to pick the selection, so it cannot be required']);
+    const lengths = { ...args, properties: { ...args.properties, edges: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, length: { type: 'number' } } } } } };
+    expect(problems(picking({ args: lengths, picks: { edges: 'edges' } }))).toEqual(['commands.0.picks.edges: A pick of edges is a list of { id, path }, so a caller names edges and cadflow measures them']);
+    const { observation: _observation, ...alone } = args.properties;
+    expect(problems(picking({ args: { ...args, properties: alone }, picks: { edges: 'edges' } }))).toEqual(['commands.0.args.properties.observation: A command that picks takes the observation its edges were read against, as an optional observation field']);
+    expect(problems({ ...picking({ args, picks: { edges: 'edges' }, places: ['app'] }), host: 'host.js' })).toEqual(['commands.0.picks: The selection is in a tab, so a command in the app place picks nothing']);
   });
 });

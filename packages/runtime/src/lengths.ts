@@ -1,4 +1,4 @@
-import { millimetersPer } from '@cadflow/contracts/geometry';
+import { lengthText, millimetersPer } from '@cadflow/contracts/geometry';
 
 // cadflow.lengths, as code both runtimes run inside a package's own context, where nothing from
 // outside it may cross. Lengths stay plain data, { value, unit }, so a length reads the same in
@@ -10,7 +10,7 @@ export const lengthsCode = `(() => {
   const units = Object.keys(per).join(', ');
   const wrong = (message) => { const error = new TypeError(message); error.code = 'invalid-args'; return error; };
   const round = (n) => Number(n.toPrecision(12));
-  const text = /^\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)\\s*([a-z]+)\\s*$/i;
+  const text = ${lengthText};
   const parse = (given, options) => {
     let value;
     let unit;

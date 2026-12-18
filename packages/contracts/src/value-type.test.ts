@@ -36,6 +36,24 @@ describe('value types', () => {
     expect(problemWith({ type: 'number', enum: [1, 2] }, 3)).toContain('1, 2');
   });
 
+  it('checks a length more than zero given as text, in any unit', () => {
+    const under: ValueType = { type: 'string', format: 'positive-length' };
+    expect(valueType.safeParse(under).success).toBe(true);
+    expect(valueType.safeParse({ type: 'number', format: 'positive-length' }).success).toBe(false);
+    for (const fits of ['2 mm', '2mm', '0.08 in', ' 1.5e-1 cm ']) expect(problemWith(under, fits)).toBeNull();
+    expect(problemWith(under, '0 mm')).toBe('the value: This length must be more than zero.');
+    expect(problemWith(under, '-1 in')).toBe('the value: This length must be more than zero.');
+    expect(problemWith(under, '2 parsecs')).toContain('mm, cm, m, in, ft, yd');
+    expect(problemWith(under, 'two mm')).toContain('such as "2 mm"');
+    // Lengths compare in millimeters, so a length finite only in its own unit is refused here, as cadflow.lengths.parse refuses it.
+    expect(problemWith(under, '1e308 m')).toBe('the value: A length is a finite number, in millimeters too.');
+    expect(typeScriptOf(under)).toBe('string');
+    // An outside program's text is read in the main process: a long one is refused at once.
+    const began = performance.now();
+    expect(problemWith(under, `${'1'.repeat(200_000)}!`)).toContain('such as "2 mm"');
+    expect(performance.now() - began).toBeLessThan(500);
+  });
+
   it('writes the TypeScript type, with each field described', () => {
     expect(typeScriptOf(count)).toBe(
       ["{", "  /** The view to turn to */", '  view: "top" | "front";', '  times?: number;', '  tags?: string[];', '}'].join('\n'),

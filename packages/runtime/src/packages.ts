@@ -571,6 +571,7 @@ export class Packages {
       ...(declared.args ? { args: declared.args } : {}),
       ...(declared.defaults ? { defaults: { ...declared.defaults } } : {}),
       ...(declared.result ? { result: declared.result } : {}),
+      ...(declared.picks ? { picks: { ...declared.picks } } : {}),
       ...(takes(declared) ? { takes: takes(declared) } : {}),
     };
     // Registered under this package's name, so not another package's or cadflow's command of the same id.
@@ -1274,8 +1275,8 @@ ${code}
         case 'proposals.fillet': {
           if (from === 'host' || page === undefined) return failure('not-available', 'cadflow.propose works in page code, in a Part Studio tab, not in the host.');
           if (!this.#find(id)?.entry.manifest?.proposes.includes('fillet')) return failure('not-allowed', `${id}'s manifest does not list fillet in proposes.`);
-          const { edges, radius } = request;
-          return { value: await this.proposals.fillet({ package: id, page, programs: programsNow(), asked: { edges, radius } }) };
+          const { edges, radius, observation } = request;
+          return { value: await this.proposals.fillet({ package: id, page, programs: programsNow(), asked: { edges, radius, ...(observation ? { observation } : {}) } }) };
         }
         case 'tabs.open': {
           let url: URL;
@@ -1339,6 +1340,7 @@ ${code}
             ...(c.args ? { args: c.args } : {}),
             ...(c.defaults ? { defaults: c.defaults } : {}),
             ...(c.result ? { result: c.result } : {}),
+            ...(c.picks ? { picks: Object.keys(c.picks) } : {}),
             ...(takes(c) ? { takes: takes(c) } : {}),
             // A command in the app place runs in the package's host, with or without a tab.
             ...(c.places.includes('app')
@@ -1546,7 +1548,7 @@ const takes = (c: Manifest['commands'][number]): string | undefined => {
 };
 
 /** Every command a manifest adds: its own, and the show and close commands of its panels and tabs, each with where it works. */
-function declaredCommands(m: Manifest): { id: string; title: string; places: Place[]; args?: ValueType; defaults?: Record<string, string | number | boolean>; result?: ValueType }[] {
+function declaredCommands(m: Manifest): { id: string; title: string; places: Place[]; args?: ValueType; defaults?: Record<string, string | number | boolean>; result?: ValueType; picks?: Record<string, 'edges'> }[] {
   return [
     ...m.commands,
     ...panelCommandsOf(m).map((c) => ({ id: c.id, title: c.title, places: ['onshape' as const] })),

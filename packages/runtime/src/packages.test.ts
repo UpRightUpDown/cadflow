@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { edgeRefsType, observationType } from '@cadflow/contracts/geometry';
 import type { MainToPage, PackageRequest, PageMessage, PlacedPanel } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
 import { FakeHostProcess } from './host-fake.ts';
@@ -2405,6 +2406,13 @@ describe("a package's typed command", () => {
     panels: [{ id: 'shop.side', title: 'Shop', place: 'side' }],
   };
 
+  it('tells an outside program which arguments a key or the palette picks, so it knows to send them', () => {
+    const args = { type: 'object', properties: { edges: edgeRefsType, observation: observationType } };
+    const picking = { ...shop, commands: [{ id: 'shop.short', title: 'Find short edges', places: ['partStudio'], args, picks: { edges: 'edges' } }] };
+    const { packages } = setUp({ more: { shop: picking } });
+    expect(packages.describeCommand('shop.short')).toMatchObject({ args, picks: { edges: 'edges' } });
+  });
+
   it('belongs to a package that cannot be used, when its id starts with that package', () => {
     const { packages } = setUp();
     expect(packages.unusableOwner('acme.broken.go')).toEqual({ code: 'package-off', message: expect.stringMatching(/^acme\.broken\.go cannot run: acme\.broken cannot be used\. .+/) });
@@ -2855,6 +2863,67 @@ describe('proposals', () => {
     world.duringGeometry = () => (world.shown.microversion = 'm2');
     expect(await propose()).toMatchObject({ error: { code: 'stale', message: expect.stringContaining('changed') } });
     expect(packages.proposals.list(undefined)).toEqual([]);
+  });
+
+  it('keeps a fillet only against the observation its edges were named in, when it is given one', async () => {
+    const { packages, tab, world } = running();
+    const ask = async (call: number, observation: object) => {
+      const revision = tab.last('packages')!.packages.find((p) => p.id === 'acme.rounds')!.revision;
+      packages.pages.receive(1, { type: 'service', call, package: 'acme.rounds', revision, request: { name: 'proposals.fillet', ...fillet, observation } });
+      return tab.answer(call);
+    };
+    expect(await ask(901, model)).toMatchObject({ value: { state: 'proposed', target: { microversion: 'm1' } } });
+    world.shown.microversion = 'm2';
+    expect(await ask(902, model)).toMatchObject({ error: { code: 'stale', message: 'The model changed since the observation the edges were named in. Read it again.' } });
+    // Another configuration of the same tab is the same target, changed.
+    expect(await ask(905, { ...model, microversion: 'm2', configuration: 'size=2' })).toMatchObject({ error: { code: 'stale' } });
+    expect(await ask(903, { ...model, microversion: 'm2', elementId: 'e9' })).toMatchObject({ error: { code: 'wrong-target', message: 'The tab on screen is not the one the observation is of: The tab shows another tab of the document now.' } });
+    // With an Assembly on screen, the Part Studio the edges were named in is the wrong target.
+    Object.assign(world.shown, { place: 'assembly', elementId: 'e9' });
+    expect(await ask(904, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    // A version or a Drawing on screen has no model to read: the edges' tab is not on screen.
+    world.refuse = { code: 'wrong-place', message: 'The tab on screen shows a version.' };
+    expect(await ask(906, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    const revision = tab.last('packages')!.packages.find((p) => p.id === 'acme.rounds')!.revision;
+    packages.pages.receive(1, { type: 'service', call: 907, package: 'acme.rounds', revision, request: { name: 'proposals.fillet', ...fillet } });
+    expect(await tab.answer(907)).toMatchObject({ error: { code: 'wrong-place' } });
+    // The tab moving while cadflow checks named edges is the wrong target too, not a changed model.
+    world.refuse = null;
+    Object.assign(world.shown, { place: 'partStudio', elementId: 'e1' });
+    world.duringGeometry = () => Object.assign(world.shown, { elementId: 'e7' });
+    expect(await ask(908, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    Object.assign(world.shown, { elementId: 'e1' });
+    world.duringGeometry = () => {
+      world.refuse = { code: 'wrong-place', message: 'The tab on screen is a Drawing.' };
+    };
+    expect(await ask(909, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    // The geometry read itself meets the move: a Drawing it cannot read, an edge the new tab lacks, or
+    // a read cut short. Each is the wrong target once the tab is seen elsewhere.
+    world.refuse = null;
+    world.duringGeometry = () => {
+      throw { code: 'wrong-place', message: 'The tab on screen is a Drawing.' };
+    };
+    expect(await ask(910, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    world.duringGeometry = () => {
+      Object.assign(world.shown, { elementId: 'e7' });
+      world.kinds.JHK = 'face';
+    };
+    expect(await ask(911, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    Object.assign(world.shown, { elementId: 'e1' });
+    world.duringGeometry = () => {
+      Object.assign(world.shown, { elementId: 'e7' });
+      throw { code: 'failed', message: 'The tab on screen changed while cadflow read its geometry.' };
+    };
+    expect(await ask(912, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'wrong-target' } });
+    // In the same tab, an edge that is not one is still the caller's mistake.
+    Object.assign(world.shown, { elementId: 'e1' });
+    world.duringGeometry = () => {};
+    expect(await ask(913, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'invalid-args' } });
+    // An edit in the same tab during the read that removed a named edge is a changed model.
+    world.duringGeometry = () => Object.assign(world.shown, { microversion: 'm3' });
+    expect(await ask(914, { ...model, microversion: 'm2' })).toMatchObject({ error: { code: 'stale' } });
+    delete world.kinds.JHK;
+    expect(packages.proposals.list(undefined)).toHaveLength(1);
   });
 
   it('shows a program only the proposals made while its own calls ran, and the person all of them', async () => {

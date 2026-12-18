@@ -1,0 +1,12 @@
+{
+  "name": "shop",
+  "displayName": "Shop",
+  "version": "0.1.0",
+  "description": "Finds short edges, by a command and in a panel that share one rule, and proposes rounding edges as data.",
+  "author": "Shop",
+  "private": true,
+  "type": "module",
+  "cadflow": { "source": "src/index.ts" },
+  "scripts": { "build": "cadflow build .", "check": "tsc" },
+  "devDependencies": { "typescript": "^7" }
+}

@@ -1,7 +1,7 @@
 import type { CommandEvent, CommandSource, JsonObject } from '@cadflow/contracts/page';
 import type { Access } from '@cadflow/contracts/operation';
 import type { Binding, CommandInfo, MenuPlace } from '@cadflow/contracts/shell';
-import { fieldsText, filledArgs, problemsWith, type ValueType } from '@cadflow/contracts/value-type';
+import { fieldsText, filledArgs, problemsWith, type FieldProblem, type ValueType } from '@cadflow/contracts/value-type';
 import type { SuggestedBinding } from './bindings.ts';
 import type { Outcome } from './chain.ts';
 import { forTheSameCaller, onBehalfOf } from './on-behalf.ts';
@@ -55,6 +55,8 @@ interface CommandSpec {
   defaults?: Readonly<Record<string, string | number | boolean>>;
   /** What it answers. Without it, any JSON, unchecked. */
   result?: ValueType;
+  /** Fields of args a key or the palette leaves out for its code to fill from the selection. Others must give them, with an observation. */
+  picks?: readonly string[];
   /** Where it sits in macOS's menu bar, for one of cadflow's own. */
   menu?: MenuPlace;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, what `capture` took, and the package whose code ran it. */
@@ -223,7 +225,7 @@ export class Commands {
    */
   check(id: string, args: JsonObject): void {
     const spec = this.#specs.get(id);
-    if (spec) checkedArgs(spec, args, false);
+    if (spec) checkedArgs(spec, args, false, 'key');
   }
 
   /** The access an outside program needs to run a command. */
@@ -280,7 +282,7 @@ export class Commands {
     }
     let args: JsonObject;
     try {
-      args = checkedArgs(spec, asked.args, false);
+      args = checkedArgs(spec, asked.args, false, options.source);
     } catch (error) {
       throw refuse(error as OperationError);
     }
@@ -294,7 +296,7 @@ export class Commands {
       const now = this.#specs.get(id);
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
       if (now !== spec) throw new OperationError('command-changed', `${spec.title} changed while it waited to run, as when its package reloads, so it did not run. Run it again.`);
-      const checked = checkedArgs(spec, passed.args, true);
+      const checked = checkedArgs(spec, passed.args, true, options.source);
       options.starting?.();
       const value = await spec.run(checked, captured, options.package);
       return checkedResult(spec, value, spec.package ?? 'cadflow');
@@ -323,7 +325,9 @@ export class Commands {
 }
 
 /** The codes a command's own code can end with that reach its caller as they are; any other is failed. */
-export const keptCommandCodes: readonly string[] = ['refused', 'canceled'];
+// stale, wrong-target and incomplete are a read's own refusals, which a caller acts on: read again or
+// give other edges. missing-args is a pick that found nothing selected.
+export const keptCommandCodes: readonly string[] = ['refused', 'canceled', 'stale', 'wrong-target', 'incomplete', 'missing-args'];
 
 const whyNot = (spec: CommandSpec, asked: Asked): Unavailable => spec.unavailable?.(asked) ?? { code: 'not-available', message: `${spec.title} cannot run ${asked.tab === undefined ? 'now' : 'in that tab now'}.` };
 
@@ -331,9 +335,26 @@ const whyNot = (spec: CommandSpec, asked: Asked): Unavailable => spec.unavailabl
  * A typed command's arguments with its defaults filled in, or the error that names each field that
  * is missing or does not fit. An untyped command's arguments pass as they are.
  */
-function checkedArgs(spec: CommandSpec, given: JsonObject, chained: boolean): JsonObject {
+function checkedArgs(spec: CommandSpec, given: JsonObject, chained: boolean, source: CommandSource): JsonObject {
   if (!spec.args) return given;
+  // Who asked comes from the dispatcher, never from the arguments. Only the person's key or palette
+  // leaves a pick to the selection; edges anyone names need the model they were read against.
+  const left = (name: string) => (!Object.hasOwn(given, name) || given[name] === undefined) && !Object.hasOwn(spec.defaults ?? {}, name);
+  const picks = spec.picks ?? [];
+  const unpicked: FieldProblem[] = [];
+  if (source === 'outside') {
+    for (const name of picks.filter(left)) unpicked.push({ path: name, message: 'An outside program names the edges, with the observation they were read against: cadflow opens no picker for it' });
+  }
+  if (picks.some((name) => !left(name)) && left('observation')) unpicked.push({ path: 'observation', message: 'Give the observation the edges were read against, as model.observation or an earlier read answered it' });
   const filled = filledArgs(spec.title, spec.args, spec.defaults, given, chained);
+  if (unpicked.length > 0) {
+    // The caller hears what is missing first, as for any field; a package in its chain hears all that does not fit.
+    const more = 'error' in filled && (chained || filled.error.code === 'missing-args') ? filled.error.fields : [];
+    const fields = [...unpicked, ...more.filter((f) => !unpicked.some((u) => u.path === f.path))];
+    // As for any field: only the caller leaves one out, and a package in its chain that drops one passed on arguments that do not fit.
+    if (chained) throw new OperationError('invalid-args', `${spec.title} cannot take the arguments a package in its chain passed on: ${fieldsText(fields)}.`, { fields });
+    throw new OperationError('missing-args', `${spec.title} needs ${fields.map((m) => m.path).join(', ')}.`, { fields });
+  }
   if ('error' in filled) throw new OperationError(filled.error.code, filled.error.message, { fields: filled.error.fields });
   return filled.args as JsonObject;
 }

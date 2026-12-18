@@ -75,9 +75,91 @@ Each command you export from the source file joins the package. Its `id` is its 
 
 Every field also takes a `description`. An `optional` field without a default can be left out, and `run` gets it as `undefined`. Only a command's own input fields take a `default`: the build refuses one on a field inside `list` or `object`.
 
-The build writes a manifest with the commands you export and the `asks` from `package.json`, and nothing else. A package that also has settings, functions, events, `needs`, panels or tabs, or code that runs when the package starts, such as listening to events or joining a chain, is written in JavaScript, as [Build your first package](/packages/guides/first-package/) does.
+The build writes a manifest with the commands and panels you export, the edits they propose, and the `asks` from `package.json`, and nothing else. A package that also has settings, functions, events, `needs` or tabs, or code that runs when the package starts, such as listening to events or joining a chain, is written in JavaScript, as [Build your first package](/packages/guides/first-package/) does.
 
 Keep code that is not a command in ordinary functions, and import them from other files of the project with relative imports, such as `import { twice } from './twice.ts'`. The build bundles the project's own files and `cadflow`, and no other module.
+
+## Read the model
+
+A command can take edges of the model, which cadflow measures before `run` gets them:
+
+```ts module
+import { command, edgeList, pick, positiveLength } from 'cadflow';
+
+const measured = edgeList('length');
+
+export default command({
+  id: 'short-edges',
+  title: 'Find short edges',
+  input: { edges: pick(measured), under: positiveLength('2 mm') },
+  output: measured,
+  run({ edges, under }) {
+    return edges.filter((edge) => edge.length.lt(under));
+  },
+});
+```
+
+`pick(measured)` takes the edges. From a key or the palette, they are the edges selected when the command runs. An outside program names them, each as `{ id, path }`, with the `observation` it read them in, which cadflow adds to the command's arguments. cadflow never opens a picker for a program. A program that leaves the edges out gets `missing-args`, and so does a key or the palette when no edge is selected. A program cannot give a length: cadflow refuses an edge with any field but `id` and `path`.
+
+cadflow measures each edge with Onshape's Measure tool against that observation, at most 100 in one run. If the model changed since, the command fails with `stale`, and if another tab shows, with `wrong-target`, so it never reads the tab on screen in place of the one named. An edge cadflow cannot measure, such as a face's id or one past the 100, fails the command with `incomplete`, naming the first few and counting the rest, so `run` never gets a list with an edge left out. `run` gets each edge as `{ id, path, length }`. `pick(edgeList())`, without `'length'`, takes the edges without measuring them, so no limit of 100 applies. It still fails with `stale` or `wrong-target` against the observation, but does not check that each is an edge: what you do with them checks them, as a proposal does.
+
+`positiveLength('2 mm')` takes a length more than zero as text, such as `0.5 mm` or `0.08 in`, and `2 mm` is its default. `run` gets it, and each edge's length, as a `Length`, which compares with another in any unit: `lt` is shorter, `le` shorter or the same, and `gt`, `ge` and `eq` the rest. A command that picks works in Part Studios and Assemblies unless its `places` says otherwise, or only in Part Studios if it proposes a fillet, and cannot be in the `app` place. A command that proposes a fillet must work in Part Studios. It picks one list of edges, and only a command's own input fields are picked and read as lengths: the build refuses a `positiveLength` or a `pick` inside `list()` or `object()`, and an `edgeList` anywhere in the input but in a `pick`. An answer may hold an `edgeList` anywhere.
+
+To run it from a program, read the selected edges and run the command with them. The read answers each edge's ref as `result.edges[].edge` and the observation as `result.observation`:
+
+```sh
+cadflow call functions.call '{"id":"cadflow.selection.edgeLengths"}'
+cadflow call commands.run '{"id":"shop.short-edges","args":{"edges":[{"id":"JHK"}],"observation":{"documentId":"...","workspaceId":"...","elementId":"...","place":"partStudio","configuration":"","microversion":"..."},"under":"0.5 mm"}}'
+```
+
+## Show it in a panel
+
+A panel shows what a read answers, and reads again while it shows, as the selection, the model or a setting changes:
+
+```ts module
+import { Length, edgeList, panel } from 'cadflow';
+
+const measured = edgeList('length');
+
+export const shortEdges = panel({
+  id: 'short-edges',
+  title: 'Short edges',
+  place: 'side',
+  async read() {
+    const { edges } = await measured.read();
+    return edges.filter((edge) => edge.length.lt(new Length('2 mm')));
+  },
+  draw(state) {
+    if (state.status === 'failed') return state.error.message;
+    return state.status === 'stopped' || !state.value ? 'Measuring the selected edges…' : `${state.value.length} short edges`;
+  },
+});
+```
+
+cadflow adds the commands **Show Short edges** and **Close Short edges**, as for any panel. `read` runs only while the panel shows, one read at a time, and a read that a later change made out of date is dropped. `draw` gets the read's state, and the last answer stays in `state.value` while it reads again. `measured.read()` measures the selected edges, or the edges and observation you give it, and fails with `incomplete` as a command does. Keep the rule in an ordinary function, and the command and the panel agree. The example package in `packages/testing/examples/shop` does this.
+
+## Propose a change to the model
+
+A command that lists `proposes` gets `propose` beside its arguments, with only those kinds:
+
+```ts module
+import { command, edgeList, object, pick, positiveLength, text } from 'cadflow';
+
+export const roundEdges = command({
+  id: 'round-edges',
+  title: 'Propose rounding the edges',
+  places: ['partStudio'],
+  proposes: ['fillet'],
+  input: { edges: pick(edgeList()), radius: positiveLength('1 mm') },
+  output: object({ proposal: text() }),
+  async run({ edges, radius }, { propose }) {
+    const proposal = await propose.fillet({ edges, radius });
+    return { proposal: proposal.id };
+  },
+});
+```
+
+A proposal changes nothing. cadflow checks that each edge is an edge of a part in the Part Studio, then keeps the proposal against the observation the picked edges were read in, so a program's proposal fails with `stale` if the model changed since it read the edges. The build writes the kinds into the manifest's `proposes`. [Propose a fillet instead](/packages/guides/changing-the-model/#propose-a-fillet-instead) says what happens to a proposal next.
 
 ## Build and run it
 

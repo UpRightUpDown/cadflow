@@ -212,6 +212,10 @@ const commandDescription = z.object({
   args: valueType.optional().describe('The arguments it takes. Without it, it takes any object, unchecked'),
   defaults: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe('The value of each argument a caller may leave out'),
   result: valueType.optional().describe('What it answers. Without it, any JSON'),
+  picks: z
+    .record(z.string(), z.literal('edges'))
+    .optional()
+    .describe('The arguments a key or the palette leaves out, for the command\'s code to read the selection. An outside program gives them, with an observation'),
   takes: z.string().optional().describe('What it must be given: words for one of cadflow\'s own commands, which the palette and keys then do not offer; the required arguments without a default for a package\'s, which the palette asks for and a key needs a preset to give'),
   accepts: z.string().optional().describe("What it may also be given, such as a tab's id as id. Without it, it acts on what is on screen"),
   access: z.enum(['read', 'act', 'full']).describe('The access an outside program needs to run it'),
@@ -254,11 +258,14 @@ export const commandsRun = defineOperation({
     'not-available': 'The command cannot run now, as when no document is in the active tab or the tab named, its package failed as it started there, or its package is on but waits for another. A tab has its page once it is first shown.',
     'not-in-tab': 'The command does not run in a tab, so it cannot be given one.',
     'target-changed': "The tab loaded again or moved to another element after the command was asked for, so its code did not run.",
-    'missing-args': 'A required argument was not given and has no default. The error names each field.',
+    'missing-args': 'A required argument was not given and has no default, or edges a key or the palette would pick from the selection, or the observation beside given edges. The error names each field.',
     'invalid-args': "The arguments do not fit the command, or its manifest, as given or as a package in its chain passed them on. For a manifest's arguments, the error names each field.",
     'invalid-result': "The command, or a package in its chain, answered something the command's manifest does not allow.",
     'command-changed': 'The command changed while it waited to run, as when its package reloaded, so it did not run. Run it again.',
     canceled: "The command was stopped before it finished: a package's handler stopped its step of changes, or the person ran Stop what is running. The message names which.",
+    stale: 'The model changed, or another configuration showed, since the observation the command was given, or while it read. Read the model again.',
+    'wrong-target': "The active tab does not show the Part Studio or Assembly the observation is of, or the command's tab moved to another one while the command read. cadflow reads nothing in its place.",
+    incomplete: 'cadflow could not measure every edge the command was to read, so it did not run. The message names the first few edges and why, and counts the rest.',
     'not-allowed': "Only the person can run this command, from a key or the palette, or the program lost the access it needs before the command's code started.",
     refused: 'The person refused a change the command made, or the program may only read models in that document. What the command did before that stays done.',
     failed: 'The command ran and failed. The message says why.',
