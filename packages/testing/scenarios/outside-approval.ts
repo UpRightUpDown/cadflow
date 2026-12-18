@@ -2,9 +2,11 @@
 // and dark. A program at act access asks first: its rename of a feature waits under the address bar,
 // Refuse sends nothing and Allow sends it, and reading never asks. Neither the program nor the
 // control file's token can answer for the person, or bind a key that would. Read only, chosen from the palette for this
-// document, refuses at once; Always allow here lets the next change through without asking.
+// document, refuses at once; Always allow here lets the next change through without asking. A delete
+// of Main or of the workspace open is refused before the bar shows; one that may go is asked about,
+// saying it cannot be undone.
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall } from '@cadflow/contracts/package';
 import { programsList } from '@cadflow/contracts/programs';
@@ -12,6 +14,7 @@ import { commandsRun, keysAdd, keysRemove } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
+import { workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 import { findPage, isOverlayPage, isShellPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { button, press } from '../src/input.ts';
@@ -36,6 +39,7 @@ for (const theme of ['light', 'dark'] as const) {
   const profile = join(app.run, 'profile');
   const opened: Page[] = [];
   let program: ControlClient | undefined;
+  let spare: string | undefined;
   // Whatever fails, quitting deletes the scenario's branch of the scratch document.
   try {
     const overlay = await findPage(profile, 'the overlay page', isOverlayPage);
@@ -86,6 +90,29 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(await nameNow(), other);
     saw(`${theme}: refused, then allowed, a rename of ${start} to ${other}; reading never asked`);
 
+    // A delete that would be refused is refused before the bar shows, with the reason, so Always
+    // allow here can never be given for it: Main, and the workspace open in the tab.
+    const home = workspaceIdOf(document)!;
+    const listed = (await client.call(functionsCall, { id: 'cadflow.document.workspaces' })).result as { id: string; name: string }[];
+    const remove = (workspace: string) => program!.call(functionsCall, { id: 'cadflow.document.deleteWorkspace', args: { workspace } });
+    const mainRefused = await remove(listed.find((w) => w.name === 'Main')!.id);
+    assert.equal(mainRefused.error?.code, 'not-allowed', JSON.stringify(mainRefused));
+    const openRefused = await remove(home);
+    assert.equal(openRefused.error?.code, 'wrong-place', JSON.stringify(openRefused));
+    assert.equal(await barShows(), false);
+    saw(`${theme}: deleting Main: ${mainRefused.error?.message} Deleting the open workspace: ${openRefused.error?.message} No bar showed.`);
+    // One that may go is asked about, and the bar says it cannot be undone.
+    const branched = await client.call(functionsCall, { id: 'cadflow.document.branch', args: { version: app.startVersion, name: `scenario ${basename(app.run)} spare` } });
+    spare = (branched.result as { workspaceId: string }).workspaceId;
+    await client.call(functionsCall, { id: 'cadflow.document.switchWorkspace', args: { workspace: home } });
+    const asked = remove(spare);
+    await poll('the approval bar', barShows);
+    assert.ok(await shell.read<boolean>(`document.body.innerText.includes('Cannot be undone: delete the workspace')`));
+    await app.windowShot('approval-delete');
+    await press(shell, button('Refuse'));
+    assert.equal((await asked).error?.code, 'refused');
+    saw(`${theme}: deleting a branch that may go asked first, saying it cannot be undone`);
+
     // Read only in this document, chosen from the palette, refuses at once.
     await palette('outside.readHere');
     const readOnly = await rename(start);
@@ -111,6 +138,13 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal(await barShows(), false);
     saw(`${theme}: read only refused at once; always allow here let the next changes through`);
   } finally {
+    // The spare branch goes, as the person's own delete, from the run's branch, which a failed step
+    // may have left the tab out of.
+    if (spare) {
+      await client.call(functionsCall, { id: 'cadflow.document.switchWorkspace', args: { workspace: workspaceIdOf(document)! } }).catch(() => undefined);
+      const gone = await client.call(functionsCall, { id: 'cadflow.document.deleteWorkspace', args: { workspace: spare } }).catch((error: Error) => ({ error }));
+      if (gone.error) console.error(`  could not delete the branch ${spare}: ${gone.error.message}`);
+    }
     await program?.close();
     for (const page of opened) page.close();
     await app.quit();
