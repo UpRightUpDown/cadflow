@@ -244,14 +244,12 @@ try {
   }
   await panelSays('3 of 4 edges are shorter than 2 mm.');
   assert.equal((await hosts()).filter((text) => text.includes('edges are shorter')).length, 1, 'One panel shows after ten closes and shows.');
-  // Turning it off reloads the tab to stop the package's code: its picture waits for Onshape again.
-  const off = await logMark(client);
+  // Turning it off stops the package's code in place, so its panel goes and the tab stays as it was.
   await client.call(packagesTurnOff, { id: 'shop' });
-  await logLine(client, 'toolkit: The self-test found everything', off);
-  assert.ok(!(await screens()).includes('edges are shorter'), 'The panel went with the package.');
+  await poll('the panel to go with the package', async () => !(await screens()).includes('edges are shorter'), 10_000);
   assert.equal((await shortEdges({ edges, observation: now.observation }))?.code, 'package-off');
-  // The self-test can pass before Onshape lists the features again, so the picture waits for them.
-  await poll('Onshape to list the features again', async () => ((await call('cadflow.partStudio.features')) as unknown[]).length > 0, 30_000);
+  // The picture shows Onshape's feature list, so it waits until Onshape lists the features.
+  await poll('Onshape to list the features', async () => ((await call('cadflow.partStudio.features')) as unknown[]).length > 0, 30_000);
   await app.screenshot('ts-short-edges-off');
   await client.call(packagesTurnOn, { id: 'shop' });
   console.log('  the panel closed and opened ten times; turned off, the panel went and Find short edges said package-off');
