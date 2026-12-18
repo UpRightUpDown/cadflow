@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import type { NativeImage, WebContents } from 'electron';
 import { OperationError } from '@cadflow/runtime/operations';
 
@@ -41,11 +42,21 @@ export async function picture(contents: WebContents, notDrawn: string, { motion 
   const late = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(reject, frameWait);
   });
+  // A page that moves to another address draws no more, and drops the script it was running, as
+  // Onshape's start page does when it sends you to sign in. The wait starts again in the next page.
+  const stop = new AbortController();
   // The main frame runs the script at once. The page's own executeJavaScript first waits for loading
   // to end, and a page still loading is drawn all the same.
-  const take = async () => {
-    await contents.mainFrame.executeJavaScript(frameScript(motion));
-    return contents.capturePage();
+  const take = async (): Promise<NativeImage> => {
+    const moved = once(contents, 'did-navigate', { signal: stop.signal }).then(() => false);
+    const drawn = contents.mainFrame.executeJavaScript(frameScript(motion)).then(
+      () => true,
+      (error: unknown) => {
+        if (contents.isDestroyed()) throw error;
+        return moved;
+      },
+    );
+    return (await Promise.race([drawn, moved])) ? contents.capturePage() : take();
   };
   let image: NativeImage;
   try {
@@ -54,6 +65,7 @@ export async function picture(contents: WebContents, notDrawn: string, { motion 
     throw new OperationError('not-on-screen', notDrawn);
   } finally {
     clearTimeout(timer);
+    stop.abort();
   }
   if (image.isEmpty()) throw new OperationError('not-on-screen', notDrawn);
   return image;
