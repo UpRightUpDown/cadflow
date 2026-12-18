@@ -1,0 +1,5 @@
+# Commits that only reformat. git blame skips them with
+# git config blame.ignoreRevsFile .git-blame-ignore-revs; GitHub skips them on its own.
+
+# style: format the repo with oxfmt
+23fa3ca04d1daf8e6f0dc7c35ea7bb5d297b3345
