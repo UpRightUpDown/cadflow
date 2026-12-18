@@ -348,7 +348,9 @@ function checkedArgs(spec: CommandSpec, given: JsonObject, chained: boolean, sou
   if (picks.some((name) => !left(name)) && left('observation')) unpicked.push({ path: 'observation', message: 'Give the observation the edges were read against, as model.observation or an earlier read answered it' });
   const filled = filledArgs(spec.title, spec.args, spec.defaults, given, chained);
   if (unpicked.length > 0) {
-    const fields = [...unpicked, ...('error' in filled ? filled.error.fields.filter((f) => !unpicked.some((u) => u.path === f.path)) : [])];
+    // The caller hears what is missing first, as for any field; a package in its chain hears all that does not fit.
+    const more = 'error' in filled && (chained || filled.error.code === 'missing-args') ? filled.error.fields : [];
+    const fields = [...unpicked, ...more.filter((f) => !unpicked.some((u) => u.path === f.path))];
     // As for any field: only the caller leaves one out, and a package in its chain that drops one passed on arguments that do not fit.
     if (chained) throw new OperationError('invalid-args', `${spec.title} cannot take the arguments a package in its chain passed on: ${fieldsText(fields)}.`, { fields });
     throw new OperationError('missing-args', `${spec.title} needs ${fields.map((m) => m.path).join(', ')}.`, { fields });
