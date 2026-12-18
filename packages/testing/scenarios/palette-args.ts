@@ -110,6 +110,9 @@ for (const theme of ['light', 'dark'] as const) {
     const saved = (await client.call(keysList, {})).bindings.find((b) => b.keys === 'Ctrl+Alt+E');
     // strict was left at its default, so the preset keeps only what was chosen.
     assert.deepEqual([saved?.command, saved?.args], ['acme.typed.short', { lengths: [0.31, 0.5, 1.9, 2] }]);
+    // The recorder is gone once the key is kept. This read also lets its focus land on Save before
+    // Esc, where a finished recorder that still held the keyboard would keep Esc from the page.
+    assert.equal(await overlay.read<boolean>(`document.body.innerText.includes('Enter to keep, Esc to cancel')`), false);
     await key(overlay, 'Escape');
     await poll('the list again', () => overlay.read<boolean>(`document.activeElement?.hasAttribute('cmdk-input') === true`));
     await key(overlay, 'Escape');
