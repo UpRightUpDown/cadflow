@@ -172,7 +172,8 @@ function CommandPage({
   onBack: () => void;
 }) {
   const { command } = opened;
-  const fields = fieldsOf(command);
+  // The person runs it, so the selection gives the edges it picks.
+  const fields = fieldsOf(command, true);
   const [entries, setEntries] = useState<Entries>(() => (fields ? startingEntries(fields) : {}));
   const [running, setRunning] = useState(opened.running !== undefined);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
