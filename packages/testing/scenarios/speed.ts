@@ -38,20 +38,21 @@ const within = <T>(what: string, wait: Promise<T>, ms = 10_000): Promise<T> => {
   return Promise.race([wait, late]).finally(() => clearTimeout(timer));
 };
 
-// Arms the page to note when it has drawn the first frame in which `condition` holds, as a time
-// this process's Date.now() can be compared with. A message posted from a frame's callbacks runs
-// once that frame's rendering is done, so slow work anywhere in the frame counts. A hidden page
-// draws no frames, so a tab's first frame after it shows is the one that shows it.
-// It first waits for `before` to hold, re-checked as the page changes or hides, so what is left of
-// the last try, such as the closed palette's box before it unmounts, cannot end this one at once.
+// Arms a page on screen to note the first frame it draws in which `condition` holds, once `before`
+// has held, as a time this process's Date.now() can be compared with. A message posted from a
+// frame's callbacks runs once that frame's rendering is done, so slow work anywhere in the frame
+// counts. A hidden page draws no frames, so a page's first frame after it shows is the one that
+// shows it. `before`, checked as the page changes or hides, keeps what is on screen now, such as the
+// open palette, from ending the wait at once. The page is armed while on screen, before the step
+// that hides it: Chromium slows a page out of sight, and on a busy computer it may not run for minutes.
 const armDrawn = (page: Page, what: string, before: string, condition: string) =>
-  within(what, page.read<void>(`new Promise((ready) => {
+  within(what, page.read<void>(`void (window.cadflowDrawn = new Promise((ready) => {
     const settled = () => (${before}) && (observer.disconnect(), document.removeEventListener('visibilitychange', settled), ready());
     const observer = new MutationObserver(settled);
     observer.observe(document, { subtree: true, childList: true });
     document.addEventListener('visibilitychange', settled);
     settled();
-  }).then(() => void (window.cadflowDrawn = new Promise((done) => {
+  }).then(() => new Promise((done) => {
     const after = new MessageChannel();
     after.port1.onmessage = () => done(performance.timeOrigin + performance.now());
     const check = () => (${condition}) ? after.port2.postMessage(null) : requestAnimationFrame(check);
@@ -85,41 +86,52 @@ const { client } = app;
 try {
   const profile = join(app.run, 'profile');
 
-  // Palette: from its command to the frame that shows its search box. The first opening is the
-  // slowest, as the overlay's code warms up.
+  // Palette: from its command to the frame that shows its search box. The overlay is on screen only
+  // while the palette is open, so it is armed then, for the next opening, and the first opening,
+  // the slowest as the overlay's code warms up, is not timed.
   const overlay = await findPage(profile, 'the overlay page', isOverlayPage);
+  const paletteShown = `document.querySelector('[cmdk-input]')`;
+  await client.call(commandsRun, { id: 'palette.open' });
+  await poll('the palette to show', () => within('the palette to show', overlay.read<boolean>(`!!${paletteShown}`)));
   const palette: number[] = [];
   for (let i = 0; i < 9; i++) {
-    await armDrawn(overlay, 'the last palette to close', `!document.querySelector('[cmdk-input]')`, `document.querySelector('[cmdk-input]')`);
+    // Closed once the overlay hides, even if a slowed page handles closing and opening again at once.
+    await armDrawn(overlay, 'the open palette to be armed', `document.visibilityState === 'hidden' || !${paletteShown}`, paletteShown);
+    await client.call(commandsRun, { id: 'screen.close' });
     const before = Date.now();
     await client.call(commandsRun, { id: 'palette.open' });
     palette.push((await drawn(overlay, 'the palette to draw')) - before);
-    await client.call(commandsRun, { id: 'screen.close' });
   }
+  await client.call(commandsRun, { id: 'screen.close' });
   overlay.close();
   record('palette', 'palette open', palette);
 
+  const tabHidden = `document.visibilityState === 'hidden'`;
+  const tabShown = `document.visibilityState === 'visible'`;
   // Each tab finishes its self-test on screen before the next opens: a hidden tab would stall it.
+  // The Part Studio is armed then too, for the first switch back to it.
   let mark = await logMark(client);
   const { tab: studio } = await client.call(tabsOpen, { url: app.document });
   await logLine(client, 'toolkit: The self-test found everything', mark);
+  const studioPage = await findPage(profile, 'the Part Studio', (url) => elementIdOf(url) === elementIdOf(app.document));
+  await armDrawn(studioPage, 'the Part Studio to be armed', tabHidden, tabShown);
   mark = await logMark(client);
   const { tab: assembly } = await client.call(tabsOpen, { url: app.assembly });
   await logLine(client, 'toolkit: The self-test found everything', mark);
   const pages = new Map([
-    [studio.id, await findPage(profile, 'the Part Studio', (url) => elementIdOf(url) === elementIdOf(app.document))],
+    [studio.id, studioPage],
     [assembly.id, await findPage(profile, 'the Assembly', (url) => elementIdOf(url) === elementIdOf(app.assembly))],
   ]);
 
-  // Tab switch: from switching between the two Onshape tabs to the first frame of the one shown.
+  // Tab switch: from switching between the two Onshape tabs to the first frame of the one shown. The
+  // tab on screen is armed before it hides, for the switch back to it.
   const switches: number[] = [];
   for (let i = 0; i < 19; i++) {
-    const to = i % 2 === 0 ? studio.id : assembly.id;
-    const page = pages.get(to)!;
-    await armDrawn(page, 'the tab to hide', `document.visibilityState === 'hidden'`, `document.visibilityState === 'visible'`);
+    const [to, from] = i % 2 === 0 ? [studio.id, assembly.id] : [assembly.id, studio.id];
+    await armDrawn(pages.get(from)!, 'the tab on screen to be armed', tabHidden, tabShown);
     const before = Date.now();
     await client.call(tabsSwitch, { id: to });
-    switches.push((await drawn(page, 'the tab to draw')) - before);
+    switches.push((await drawn(pages.get(to)!, 'the tab to draw')) - before);
   }
   for (const page of pages.values()) page.close();
   record('tabSwitch', 'tab switch', switches);
