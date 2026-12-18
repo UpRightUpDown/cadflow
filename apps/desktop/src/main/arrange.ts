@@ -1,3 +1,4 @@
+// Verification for #302, not for merge.
 import { currentSpace, findNode, panes, type Layout, type LayoutAction, type LayoutNode, type Pane, type Space, type Split } from '@cadflow/contracts/layout';
 import { OperationError } from '@cadflow/runtime/operations';
 
