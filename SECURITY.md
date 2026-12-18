@@ -10,15 +10,17 @@ A problem counts when it gets past a boundary that [Architecture](https://cadflo
 
 - Another computer reaches outside control, or a web page in any browser makes cadflow act.
 - A program drives cadflow without a token, or pairs itself.
-- A paired program does more than its access level allows, reaches another program's runs, keeps acting after it is unpaired or lowered, or uses a one-connection pairing beyond that connection.
-- A program gets a change counted as its own past the person's choice for it.
+- Another account on the computer reads the control token, on macOS or Linux.
+- A paired program does more than its access level allows, reaches another program's runs, starts a command or gets a change to the model through after it is unpaired or lowered, or uses a one-connection pairing beyond that connection.
+- A change that Outside control counts as a program's goes through without the person's choice for it.
 - A program calls a package's function or hears its events when the person has not let programs reach that package, or makes that choice itself.
 
 **Pages and packages**
 
-- cadflow's page code or a package's code starts in a page that is not an Onshape document.
+- The toolkit or a package's page code starts in a page that is not an Onshape document.
 - A web page in a tab reaches a package's world or its `cadflow`, or gets a permission beyond full screen, clipboard writes and pointer lock.
 - A package, in an Onshape tab, a tab of its own or its host, speaks as another package, calls one it does not need, or reads what another draws.
+- A package runs one of cadflow's own commands or one only the person runs, such as the answer to a change that waits.
 - A package tab reaches the network or another package's files, or gets any permission.
 - A page other than cadflow's shell calls an operation through the shell's bridge, or gets more from the main process than its kind of page may.
 - A package stops the person from turning it off, removing it, closing its tab or quitting.
@@ -26,7 +28,7 @@ A problem counts when it gets past a boundary that [Architecture](https://cadflo
 **Hosts**
 
 - A host reaches a file, address or program that its manifest did not ask for or the person did not grant, or gets out of the `vm` context that checks it. What such code could then do, which the hosts page lists under the outer wall, is part of the same report.
-- A folder the person chose turns out to hold the user folder or the profile, or a picked file is inside either.
+- A host gets a chosen folder that holds the user folder or the profile, or a picked file inside either.
 
 **Installs and updates**
 
@@ -43,6 +45,6 @@ These are not vulnerabilities on their own:
 - A program that holds the control token or is paired at full access changing anything, or a program at act access changing the model where the person chose allow.
 - What a package does after a program's call into it answers or in answer to something a program changed, and a change already allowed when the person's choice changes. Outside control says which changes count as the program's.
 - A program a host was granted doing what that program does.
-- An attack that already needs the control token, the person's user folder or their browser profile, or code of its own running as the person other than through the ways in listed above.
+- An attack that already needs the control token, the person's own access to their user folder or browser profile, or code of its own running as the person other than by one of the ways listed above.
 - A choice that Releases and updates makes on purpose: unsigned builds, Electron running as Node for hosts and the command line, cookies in plain text on a run from source or under a fixed key on Linux without a secret store, and no check of `app.asar` on Linux.
 - A problem in Onshape itself. Report those to Onshape.
