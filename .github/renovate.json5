@@ -1,0 +1,24 @@
+// Renovate opens the dependency update PRs. Every PR waits for a person to merge it.
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
+  schedule: ['before 6am on monday'],
+  // A bad release is usually pulled within days, so an update waits three before its PR opens.
+  minimumReleaseAge: '3 days',
+  internalChecksFilter: 'strict',
+  rangeStrategy: 'bump',
+  lockFileMaintenance: { enabled: true, schedule: ['before 6am on the first day of the month'] },
+  packageRules: [
+    {
+      // One PR a week for everything that is not a major version.
+      groupName: 'non-major dependencies',
+      matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
+      matchPackageNames: ['!electron'],
+    },
+    {
+      // Electron carries Chromium's security fixes, so it gets a PR of its own outside the weekly schedule.
+      matchPackageNames: ['electron'],
+      schedule: ['at any time'],
+    },
+  ],
+}
