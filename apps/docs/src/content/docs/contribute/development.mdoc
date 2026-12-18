@@ -42,7 +42,9 @@ To picture the shell in light or dark whatever your system uses, start the app w
 
 ## Check a change
 
-Run `npm run check:changed` before each commit. It compares your branch with `origin/main`, so run `git fetch origin main` first if you have no copy of it. It lints and type-checks the whole repo, runs the tests your branch's changes reach, then the docs' sources, the size of AGENTS.md, spelling, unused code, and the docs site when its sources changed. To run the full suite of checks that CI runs on Linux, use `npm run check`.
+Run `npm run check:changed` before each commit. It compares your branch with `origin/main`, so run `git fetch origin main` first if you have no copy of it. It lints and type-checks the whole repo, runs the tests your branch's changes reach, then the docs' sources, the size of AGENTS.md, spelling, unused code, and the docs site when its sources changed. To run all the checks locally, use `npm run check`.
+
+CI runs the tests and builds the desktop app on Linux and Windows. The other checks run on Linux, in parallel with the tests. A PR that changes only the desktop source skips the docs site. A PR that edits only the Use pages runs the docs checks and their tests. The desktop app includes the package guides, so changing a guide also triggers both desktop builds. CI runs everything on main and whenever it cannot tell what changed.
 
 A lint suppression names its rule and says why after `--`: `// oxlint-disable-next-line cadflow/tokens-only -- Onshape's own color, which no token holds`.
 

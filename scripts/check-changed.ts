@@ -1,5 +1,5 @@
 // Lint, types and the tests this branch's changes reach, then the checks that look at the whole
-// repo. Agents run this before each commit; CI runs everything (npm run check).
+// repo. Agents run this before each commit. CI selects whole jobs for a PR.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { root } from './run.ts';
 

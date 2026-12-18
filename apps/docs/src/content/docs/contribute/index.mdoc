@@ -38,7 +38,7 @@ Read the page for a layer before you change it.
 - **Proof that it works.** Scenario output, before-and-after pictures for anything visible, a short recording for motion. "Tests pass" is not proof. Upload it to the PR; never commit it.
 - **A decision log.** List each choice made without the maintainer, the options weighed and why this one.
 - **A line on [API changes](/packages/changes/)** under **Unreleased**, if a package sees the change. See [Change the package API](/contribute/docs/#change-the-package-api).
-- **Checks.** Run `npm run check:changed` before you push. CI runs the tests and builds the desktop app on Linux and Windows. The other checks run on Linux. Only the packaging and release workflows build the app on macOS, so a break on macOS alone shows there.
+- **Checks.** Run `npm run check:changed` before you push. CI checks [what the PR affects](/contribute/development/#check-a-change) and runs the full suite on main. The packaging workflow tests the installer on Intel Macs. Releases build on Apple Silicon.
 - **No growth in AGENTS.md** unless a maintainer agrees. A PR that makes it bigger fails CI until a maintainer adds the `accepted-context-increase` label, which runs the check again. Every agent reads that file on every task, so each line in it costs every run.
 
 Agents and people follow the same rules, in [AGENTS.md](https://github.com/UpRightUpDown/cadflow/blob/main/AGENTS.md). It also says which of the pages above to read before you change a layer.
