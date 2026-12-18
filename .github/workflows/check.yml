@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 # A newer push to the same PR replaces a run still going. Each push to main gets its own group,
 # because a shared one would drop a queued run when a third push lands.
 concurrency:
