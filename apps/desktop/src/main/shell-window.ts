@@ -335,7 +335,8 @@ export class ShellWindow {
     // turn, then for the page to draw it, so it shows what was just done, such as a screen opened.
     await new Promise((resolve) => setImmediate(resolve));
     const overlayShown = this.#overlayShowing() || this.#previewing;
-    const [shell, overlayImage] = await Promise.all([
+    // Every part waits for its frame at once, so a window that draws nothing fails in one wait.
+    const [shell, overlayImage, pages] = await Promise.all([
       picture(this.window.webContents, windowNotDrawn, { motion: true }),
       // An overlay that closes while its picture waits draws no more: the window is pictured without it.
       overlayShown
@@ -344,12 +345,12 @@ export class ShellWindow {
             return null;
           })
         : null,
+      // A tab that cannot be pictured fails the whole picture: a window with an empty page in it
+      // would look like Onshape had drawn nothing.
+      Promise.all(this.tabs.visiblePanes.map(async ({ tab, bounds }) => ({
+        image: await this.tabs.captureImage(tab), bounds,
+      }))),
     ]);
-    // A tab that cannot be pictured fails the whole picture: a window with an empty page in it
-    // would look like Onshape had drawn nothing.
-    const pages = await Promise.all(this.tabs.visiblePanes.map(async ({ tab, bounds }) => ({
-      image: await this.tabs.captureImage(tab), bounds,
-    })));
     const overlay = overlayImage ? { bounds: this.#overlay.getBounds(), image: overlayImage } : null;
     return { shell, pages, overlay };
   }
