@@ -26,13 +26,14 @@ If the workflow failed, the release stays a draft. Delete it, as it may hold ins
 
 ## What the workflow does
 
-The workflow builds the installers on Windows, macOS and Linux and uploads them to a draft, with the version's API changes as the release notes and the `latest*.yml` files the updater reads. It publishes the draft once all three have passed.
+The workflow builds the installers on Windows, macOS and Linux and uploads them to a draft, with the version's API changes as the release notes and the `latest*.yml` files the updater reads, and starts the macOS app. It publishes the draft once all three have passed.
 
 The workflow fails in any of these cases:
 
 - The tag and the version differ.
 - `apps/docs/src/content/docs/packages/changes.mdoc` has no section for the version.
 - An installer has an Electron fuse that is not as `electron-builder.yml` states it, such as cookies kept unencrypted or `--inspect` turned on. [Releases and updates](/contribute/internals/release/) says why each is set.
+- The macOS app does not start.
 
 ## Try packaging on your computer
 

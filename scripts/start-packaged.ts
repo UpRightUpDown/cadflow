@@ -1,5 +1,5 @@
 // Starts each app electron-builder packaged through its own `cadflow` launcher, on a fresh user
-// folder, runs a package host in it, and closes it by its window. The package workflow runs this
+// folder, runs a package host in it, and closes it by its window. The package and release workflows run this
 // after check-fuses.ts: a fuse can be as wanted and still stop the app from starting on one
 // system, such as asar integrity on macOS, which reading the fuses cannot show. The app's window
 // shows while it runs.
