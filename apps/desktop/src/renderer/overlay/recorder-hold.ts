@@ -10,7 +10,7 @@ export interface HeldKey {
  * removes its listener after the commit that hides it: an Esc pressed in between belongs to
  * whatever shows the recorder, such as a command's page going back to the list.
  */
-export function recorderHold(): { take: (key: HeldKey) => boolean; finish: () => void } {
+export function recorderHold(): { take: (key: HeldKey) => boolean; finish: () => boolean } {
   let done = false;
   return {
     take: (key) => {
@@ -19,6 +19,7 @@ export function recorderHold(): { take: (key: HeldKey) => boolean; finish: () =>
       key.stopPropagation();
       return true;
     },
-    finish: () => void (done = true),
+    // Whether this ended it: a save that resolves after Esc finished it must not finish it again.
+    finish: () => !done && (done = true),
   };
 }

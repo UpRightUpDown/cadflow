@@ -17,9 +17,15 @@ describe('recorderHold', () => {
   it('lets an Esc pressed after it finished, before its listener is removed, reach the page', () => {
     const hold = recorderHold();
     hold.take(press());
-    hold.finish();
+    expect(hold.finish()).toBe(true);
     const esc = press();
     expect(hold.take(esc)).toBe(false);
     expect(esc).toMatchObject({ prevented: false, stopped: false });
+  });
+
+  it('finishes once, so a save that resolves after Esc ends nothing again', () => {
+    const hold = recorderHold();
+    expect(hold.finish()).toBe(true);
+    expect(hold.finish()).toBe(false);
   });
 });

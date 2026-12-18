@@ -54,7 +54,7 @@ export function KeyRecorder({
   useEffect(() => {
     // Done, it gives the keyboard back to the page and to cadflow's keys at once, not when it unmounts.
     const finish = () => {
-      hold.finish();
+      if (!hold.finish()) return;
       window.cadflow.setRecording(false);
       onDone();
     };
