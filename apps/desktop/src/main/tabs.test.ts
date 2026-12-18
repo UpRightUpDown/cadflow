@@ -201,6 +201,24 @@ describe('Tabs.captureImage', () => {
     expect((await strip.captureImage()).isEmpty()).toBe(false);
   });
 
+  it('pictures the next page when the page moves to another address while it waits', async () => {
+    const strip = tabs();
+    await strip.open('https://example.com/');
+    const page = made.at(-1)!.webContents;
+    // As in Electron, the page that leaves drops the script it was running.
+    let left!: (error: Error) => void;
+    frame = new Promise((_resolve, reject) => (left = reject));
+    const picture = strip.captureImage();
+    await Promise.resolve();
+    frame = Promise.resolve();
+    left(new Error('JavaScriptExecuteRequestForTestsHandler was destroyed without running the callback.'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pictures).toBe(0);
+    page.emit('did-navigate');
+    expect((await picture).isEmpty()).toBe(false);
+    expect(pictures).toBe(1);
+  });
+
   it('fails as not drawn when the page draws no frame, without a picture', async () => {
     vi.useFakeTimers();
     try {
