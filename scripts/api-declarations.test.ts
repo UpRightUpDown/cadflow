@@ -104,7 +104,10 @@ export interface Network {
 }
 `);
     expect(items[0]?.members).toHaveLength(1);
-    expect(items[0]?.members[0]).toMatchObject({ name: 'fetch', signature: "fetch(url: string, options: { as: 'base64' }): Promise<Bytes>;\nfetch(url: string, options?: { as?: 'text' }): Promise<Text>;" });
+    expect(items[0]?.members[0]).toMatchObject({
+      name: 'fetch',
+      signature: "fetch(url: string, options: { as: 'base64' }): Promise<Bytes>;\nfetch(url: string, options?: { as?: 'text' }): Promise<Text>;",
+    });
     expect(items[0]?.members[0]?.doc?.text).toBe('Fetches.');
   });
 
@@ -146,12 +149,19 @@ describe('the api file', () => {
   it('lists on cadflow.functions.call every error cadflow gives a call from package code, as contracts word it, and no other', () => {
     const call = apiFunctions(readDeclarations(declarations)).find((f) => f.path === 'cadflow.functions.call');
     const errors = { ...callErrors, ...packageCallErrors, ...hostCallErrors };
-    expect(tag(call?.member.doc ?? null, 'throws').toSorted()).toEqual(Object.entries(errors).map(([code, meaning]) => `${code} ${meaning}`).toSorted());
+    expect(tag(call?.member.doc ?? null, 'throws').toSorted()).toEqual(
+      Object.entries(errors)
+        .map(([code, meaning]) => `${code} ${meaning}`)
+        .toSorted(),
+    );
   });
 });
 
 describe('the cadflow object a package gets', () => {
-  const documented = () => apiFunctions(readDeclarations(declarations)).map((f) => f.path).toSorted();
+  const documented = () =>
+    apiFunctions(readDeclarations(declarations))
+      .map((f) => f.path)
+      .toSorted();
   const paths = (value: unknown, path: string): string[] =>
     typeof value === 'function' ? [path] : Object.entries(value as object).flatMap(([key, inner]) => paths(inner, `${path}.${key}`));
 
@@ -162,14 +172,39 @@ describe('the cadflow object a package gets', () => {
       origin: 'https://cad.onshape.com',
       send: () => {},
       onMessage: (fn) => (listener = fn as never),
-      toolkit: (() => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, watch: () => null })) as never,
+      toolkit: (() => ({
+        ready: () => false,
+        selfTest: () => [],
+        place: () => 'none',
+        call: () => ({ value: null }),
+        element: () => null,
+        watch: () => null,
+      })) as never,
       world: async (_id, _name, api, scripts) => {
         context = fakeWorld(api);
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
       },
       run: async () => {},
     });
-    listener({ type: 'packages', packages: [{ id: 'acme', name: 'Acme', revision: 1, code: '', file: 'packages/acme/page.js', settings: {}, functions: [], events: [], needs: [], asks: { network: [], onshape: false } }], onshape: false, toolkit: { fail: [] } } as never);
+    listener({
+      type: 'packages',
+      packages: [
+        {
+          id: 'acme',
+          name: 'Acme',
+          revision: 1,
+          code: '',
+          file: 'packages/acme/page.js',
+          settings: {},
+          functions: [],
+          events: [],
+          needs: [],
+          asks: { network: [], onshape: false },
+        },
+      ],
+      onshape: false,
+      toolkit: { fail: [] },
+    } as never);
     await new Promise((resolve) => setImmediate(resolve));
     expect(paths(context.cadflow, 'cadflow').toSorted()).toEqual(documented());
   });
@@ -183,7 +218,10 @@ describe('the cadflow object a package gets', () => {
       const code = `const paths = (value, path) => typeof value === 'function' ? [path] : Object.entries(value).flatMap(([key, inner]) => paths(inner, path + '.' + key));
 cadflow.log(JSON.stringify(paths(cadflow, 'cadflow')));`;
       const grants = { data: null, folders: [], network: [], programs: [] };
-      listener({ type: 'start', package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, functions: [], commands: [], programPaths: {}, grants } } as never);
+      listener({
+        type: 'start',
+        package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, functions: [], commands: [], programPaths: {}, grants },
+      } as never);
     });
     expect((JSON.parse(await logged) as string[]).toSorted()).toEqual(documented());
   });
@@ -207,12 +245,20 @@ describe('FunctionMap', () => {
   });
 
   it('answers what each toolkit function answers', () => {
-    type At<T, P extends string> = P extends `${infer Head}.${infer Rest}` ? (Head extends keyof T ? At<T[Head], Rest> : never) : P extends keyof T ? T[P] : never;
+    type At<T, P extends string> = P extends `${infer Head}.${infer Rest}`
+      ? Head extends keyof T
+        ? At<T[Head], Rest>
+        : never
+      : P extends keyof T
+        ? T[P]
+        : never;
     type Answer<F> = F extends (...args: never[]) => infer R ? Awaited<R> : never;
     type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
     type Toolkit = keyof FunctionMap & `cadflow.${string}`;
     // The ids whose entry answers something else than the function itself.
-    type Differs = { [K in Toolkit]: K extends `cadflow.${infer P}` ? (Same<Answer<At<Cadflow, P>>, FunctionMap[K]['result']> extends true ? never : K) : K }[Toolkit];
+    type Differs = {
+      [K in Toolkit]: K extends `cadflow.${infer P}` ? (Same<Answer<At<Cadflow, P>>, FunctionMap[K]['result']> extends true ? never : K) : K;
+    }[Toolkit];
     expectTypeOf<Differs>().toEqualTypeOf<never>();
   });
 });

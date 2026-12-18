@@ -68,7 +68,14 @@ export function readSources(): Sources {
 
 /** Every file the docs are made from, this code included, so a dev server can make them again when one changes. */
 export function inputs(): string[] {
-  const code = ['scripts/docs.ts', 'scripts/api-docs.ts', 'scripts/api-declarations.ts', 'scripts/run.ts', 'apps/docs/src/plain-markdown.ts', 'apps/docs/src/site.ts'];
+  const code = [
+    'scripts/docs.ts',
+    'scripts/api-docs.ts',
+    'scripts/api-declarations.ts',
+    'scripts/run.ts',
+    'apps/docs/src/plain-markdown.ts',
+    'apps/docs/src/site.ts',
+  ];
   return [
     ...code.map((file) => join(root, file)),
     join(root, 'packages/api/cadflow.d.ts'),
@@ -80,7 +87,10 @@ export function inputs(): string[] {
 }
 
 // acme's manifest is the example of a whole manifest.
-export const manifestSchema = (): Schema => ({ ...(packageModule.manifest.toJSONSchema({ io: 'input', target: 'draft-7' }) as Schema), examples: [acmeManifest] });
+export const manifestSchema = (): Schema => ({
+  ...(packageModule.manifest.toJSONSchema({ io: 'input', target: 'draft-7' }) as Schema),
+  examples: [acmeManifest],
+});
 
 const isOperation = (value: unknown): value is OperationDefinition =>
   typeof value === 'object' && value !== null && 'name' in value && 'access' in value && 'args' in value && 'errors' in value;
@@ -133,7 +143,15 @@ export function manifestProblems(schema: Schema): string[] {
   return problems;
 }
 
-const placeNames: Record<string, string> = { app: 'host code', onshape: 'any Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly', variableStudio: 'a Variable Studio', drawing: 'a Drawing', tab: "your package's own tab" };
+const placeNames: Record<string, string> = {
+  app: 'host code',
+  onshape: 'any Onshape document',
+  partStudio: 'a Part Studio',
+  assembly: 'an Assembly',
+  variableStudio: 'a Variable Studio',
+  drawing: 'a Drawing',
+  tab: "your package's own tab",
+};
 const fence = (lang: string, code: string) => `\`\`\`${lang}\n${code}\n\`\`\``;
 const cell = (text: string) => text.replaceAll('|', '\\|');
 
@@ -141,16 +159,56 @@ const cell = (text: string) => text.replaceAll('|', '\\|');
 // such as `view` for `cadflow.view.fit`. A new namespace must be placed here. Each type has a page of
 // its own, outside the sidebar, so an area's page holds only its functions.
 const codePages = [
-  { slug: 'cadflow', title: 'The cadflow object', description: 'What every package gets: commands, settings, secrets, events, functions, tabs, notices, the log, the clipboard and reads kept up to date.', namespaces: ['commands', 'settings', 'secrets', 'events', 'functions', 'tabs', 'notify', 'log', 'clipboard', 'live'] },
+  {
+    slug: 'cadflow',
+    title: 'The cadflow object',
+    description: 'What every package gets: commands, settings, secrets, events, functions, tabs, notices, the log, the clipboard and reads kept up to date.',
+    namespaces: ['commands', 'settings', 'secrets', 'events', 'functions', 'tabs', 'notify', 'log', 'clipboard', 'live'],
+  },
   { slug: 'document', title: 'Documents', description: 'Read and change the open document, and find other documents.', namespaces: ['document', 'documents'] },
-  { slug: 'selection', title: "Selection and Onshape's commands", description: "Follow and change the selection, and run Onshape's own commands.", namespaces: ['selection', 'onshape'] },
-  { slug: 'model', title: 'The model and lengths', description: 'Name the model a read saw, measure its edges against it, and parse, compare and convert lengths.', namespaces: ['model', 'lengths'] },
-  { slug: 'part-studio', title: 'Part Studios', description: "Read and change a Part Studio's features, sketches, parts, geometry and configuration, export it, and propose fillets.", namespaces: ['partStudio', 'propose'] },
+  {
+    slug: 'selection',
+    title: "Selection and Onshape's commands",
+    description: "Follow and change the selection, and run Onshape's own commands.",
+    namespaces: ['selection', 'onshape'],
+  },
+  {
+    slug: 'model',
+    title: 'The model and lengths',
+    description: 'Name the model a read saw, measure its edges against it, and parse, compare and convert lengths.',
+    namespaces: ['model', 'lengths'],
+  },
+  {
+    slug: 'part-studio',
+    title: 'Part Studios',
+    description: "Read and change a Part Studio's features, sketches, parts, geometry and configuration, export it, and propose fillets.",
+    namespaces: ['partStudio', 'propose'],
+  },
   { slug: 'variable-studio', title: 'Variable Studios', description: "Read and change a Variable Studio's variables.", namespaces: ['variableStudio'] },
-  { slug: 'assembly', title: 'Assemblies', description: "Read and change an Assembly's instances, mates, connectors and Bill of Materials.", namespaces: ['assembly'] },
-  { slug: 'view', title: 'The 3D view', description: 'Turn and fit the view, take pictures, section it, highlight what is in it and draw shapes in it.', namespaces: ['view'] },
-  { slug: 'screen', title: 'Interfaces', description: "Draw a package's interface on Onshape's screen: panels, labels, menus, input and styles.", namespaces: ['screen'] },
-  { slug: 'host', title: 'Files, the network and programs', description: "What host code reaches as its manifest asks: files, the network and the person's programs.", namespaces: ['files', 'net', 'programs'] },
+  {
+    slug: 'assembly',
+    title: 'Assemblies',
+    description: "Read and change an Assembly's instances, mates, connectors and Bill of Materials.",
+    namespaces: ['assembly'],
+  },
+  {
+    slug: 'view',
+    title: 'The 3D view',
+    description: 'Turn and fit the view, take pictures, section it, highlight what is in it and draw shapes in it.',
+    namespaces: ['view'],
+  },
+  {
+    slug: 'screen',
+    title: 'Interfaces',
+    description: "Draw a package's interface on Onshape's screen: panels, labels, menus, input and styles.",
+    namespaces: ['screen'],
+  },
+  {
+    slug: 'host',
+    title: 'Files, the network and programs',
+    description: "What host code reaches as its manifest asks: files, the network and the person's programs.",
+    namespaces: ['files', 'net', 'programs'],
+  },
 ];
 
 const namespaceOf = (path: string) => path.split('.')[1] ?? '';
@@ -167,7 +225,9 @@ function readApi(items: ApiItem[]) {
   const namespaceType = new Map(spaces.map((m) => [m.name, items.find((item) => item.name === m.type)]));
   const types = items.filter((item) => item !== cadflow && ![...namespaceType.values()].includes(item));
   const byLowerName = Map.groupBy(types, (type) => type.name.toLowerCase());
-  for (const [lower, same] of byLowerName) if (same.length > 1) throw new Error(`${same.map((t) => t.name).join(' and ')} would share the page types/${lower}. Rename one in packages/api/cadflow.d.ts.`);
+  for (const [lower, same] of byLowerName)
+    if (same.length > 1)
+      throw new Error(`${same.map((t) => t.name).join(' and ')} would share the page types/${lower}. Rename one in packages/api/cadflow.d.ts.`);
   const pageOf = (path: string) => {
     const page = codePages.findIndex((p) => p.namespaces.includes(namespaceOf(path)));
     if (page < 0) throw new Error(`${path}: add its namespace to a page in codePages in scripts/api-docs.ts.`);
@@ -176,18 +236,27 @@ function readApi(items: ApiItem[]) {
   const functions = apiFunctions(items).map((f) => ({ ...f, page: pageOf(f.path) }));
   // A namespace's members that are not functions, such as `cadflow.screen.ui`.
   const properties = spaces.flatMap((space) =>
-    (namespaceType.get(space.name)?.members ?? []).filter((m) => !m.method).map((m) => ({ path: `cadflow.${space.name}.${m.name}`, text: m.type ?? m.signature, page: pageOf(`cadflow.${space.name}`) })),
+    (namespaceType.get(space.name)?.members ?? [])
+      .filter((m) => !m.method)
+      .map((m) => ({ path: `cadflow.${space.name}.${m.name}`, text: m.type ?? m.signature, page: pageOf(`cadflow.${space.name}`) })),
   );
   // Each type is listed under the area whose namespaces name it, else the area of a type that uses
   // it, else the first. A namespace names types through its functions and its other members, so
   // this reads the whole of each namespace's interface.
-  const areaText = codePages.map((page) => page.namespaces.map((name) => { const type = namespaceType.get(name); return type ? typeText(type) : ''; }).join('\n'));
+  const areaText = codePages.map((page) =>
+    page.namespaces
+      .map((name) => {
+        const type = namespaceType.get(name);
+        return type ? typeText(type) : '';
+      })
+      .join('\n'),
+  );
   const area = new Map<ApiItem, number>();
   for (const type of types) {
     const page = areaText.findIndex((text) => mentions(text, type.name));
     if (page >= 0) area.set(type, page);
   }
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const type of types) {
       if (area.has(type)) continue;
@@ -250,10 +319,21 @@ function renderCode(api: Api): { slug: string; title: string; description: strin
 
 /** Every type by the area that uses it, each with its first sentence. */
 function renderTypeIndex(api: Api): string {
-  const out = ['The types the functions take and answer, by the area that uses them. You seldom name one: TypeScript works them out from the functions. Each has a page of its own with its fields, the types it names and what uses it.', ''];
+  const out = [
+    'The types the functions take and answer, by the area that uses them. You seldom name one: TypeScript works them out from the functions. Each has a page of its own with its fields, the types it names and what uses it.',
+    '',
+  ];
   for (const [index, page] of codePages.entries()) {
     const types = api.types.filter((type) => api.area.get(type) === index);
-    if (types.length > 0) out.push(`## ${page.title}`, '', '| Type | What it is |', '|---|---|', ...types.map((type) => `| ${typeLink(type.name)} | ${cell(firstSentence(type.doc?.text ?? ''))} |`), '');
+    if (types.length > 0)
+      out.push(
+        `## ${page.title}`,
+        '',
+        '| Type | What it is |',
+        '|---|---|',
+        ...types.map((type) => `| ${typeLink(type.name)} | ${cell(firstSentence(type.doc?.text ?? ''))} |`),
+        '',
+      );
   }
   return out.join('\n');
 }
@@ -296,7 +376,11 @@ function renderManifest(schema: Schema): string {
   const props = schema.properties ?? {};
   const command = props.commands?.items ?? {};
   const variants = props.settings?.items?.oneOf ?? props.settings?.items?.anyOf ?? [];
-  const common = new Set(Object.keys(variants[0]?.properties ?? {}).filter((name) => variants.every((v) => v.properties?.[name]?.description === variants[0]?.properties?.[name]?.description)));
+  const common = new Set(
+    Object.keys(variants[0]?.properties ?? {}).filter((name) =>
+      variants.every((v) => v.properties?.[name]?.description === variants[0]?.properties?.[name]?.description),
+    ),
+  );
   const out = [
     "A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags most mistakes as you type. cadflow also checks what the schema cannot, such as that the package's id does not start with a word cadflow keeps for itself, like `settings` or `tabs`, that every id the manifest declares starts with the package's id and appears once within its list, and that a setting's default fits its options or limits.",
     '',
@@ -314,11 +398,23 @@ function renderManifest(schema: Schema): string {
   ];
   for (const variant of variants) {
     const type = String(variant.properties?.type?.const);
-    out.push(`### \`${type}\``, '', `${variant.description}.`, '', ...fieldTable(variant, 'settings[].', new Set([...common].filter((name) => name !== 'type'))));
+    out.push(
+      `### \`${type}\``,
+      '',
+      `${variant.description}.`,
+      '',
+      ...fieldTable(variant, 'settings[].', new Set([...common].filter((name) => name !== 'type'))),
+    );
     for (const example of variant.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
   }
   // Panels, functions, events, needs and tabs: their fields, and an example of each.
-  for (const [field, title] of [['panels', 'Panels'], ['functions', 'Functions'], ['events', 'Events'], ['needs', 'Needs'], ['tabs', 'Tabs']] as const) {
+  for (const [field, title] of [
+    ['panels', 'Panels'],
+    ['functions', 'Functions'],
+    ['events', 'Events'],
+    ['needs', 'Needs'],
+    ['tabs', 'Tabs'],
+  ] as const) {
     const entry = props[field]?.items ?? {};
     out.push(`## ${title}`, '', `${entry.description}.`, '', ...fieldTable(entry, `${field}[].`));
     for (const example of entry.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
@@ -337,9 +433,25 @@ function renderManifest(schema: Schema): string {
 // The operations' pages, each taking the operations whose names start with one of its words, such as
 // `tabs` for `tabs.open`. A new word must be placed here.
 const operationPages = [
-  { slug: 'operations', title: 'Operations: the app', description: "The operations that drive the window, its tabs and their layout and the shell, and read the docs, logs and events.", words: ['app', 'window', 'tabs', 'layout', 'shell', 'toolkit', 'docs', 'logs', 'events'] },
-  { slug: 'operations-commands', title: 'Operations: commands, settings and programs', description: "The operations that list and run commands, follow runs, change keys and settings, call packages' functions, read their proposals and pair outside programs.", words: ['commands', 'runs', 'keys', 'settings', 'functions', 'proposals', 'programs'] },
-  { slug: 'operations-packages', title: 'Operations: packages', description: 'The operations that install, load, turn on and off, check and remove packages.', words: ['packages'] },
+  {
+    slug: 'operations',
+    title: 'Operations: the app',
+    description: 'The operations that drive the window, its tabs and their layout and the shell, and read the docs, logs and events.',
+    words: ['app', 'window', 'tabs', 'layout', 'shell', 'toolkit', 'docs', 'logs', 'events'],
+  },
+  {
+    slug: 'operations-commands',
+    title: 'Operations: commands, settings and programs',
+    description:
+      "The operations that list and run commands, follow runs, change keys and settings, call packages' functions, read their proposals and pair outside programs.",
+    words: ['commands', 'runs', 'keys', 'settings', 'functions', 'proposals', 'programs'],
+  },
+  {
+    slug: 'operations-packages',
+    title: 'Operations: packages',
+    description: 'The operations that install, load, turn on and off, check and remove packages.',
+    words: ['packages'],
+  },
 ];
 
 function renderOperations(operations: OperationDefinition[], page: (typeof operationPages)[number]): string {
@@ -355,7 +467,8 @@ function renderOperations(operations: OperationDefinition[], page: (typeof opera
     const args = operation.args.toJSONSchema({ io: 'input', target: 'draft-7' }) as Schema;
     const required = new Set(args.required ?? []);
     const argLines = Object.entries(args.properties ?? {}).map(
-      ([name, field]) => `- \`${name}\`${required.has(name) ? '' : ' (optional)'}: \`${typeOf(field)}\`${field.description ? `. ${field.description}` : ''}${field.default === undefined ? '' : `. Without it: \`${JSON.stringify(field.default)}\``}.`,
+      ([name, field]) =>
+        `- \`${name}\`${required.has(name) ? '' : ' (optional)'}: \`${typeOf(field)}\`${field.description ? `. ${field.description}` : ''}${field.default === undefined ? '' : `. Without it: \`${JSON.stringify(field.default)}\``}.`,
     );
     const errors = Object.entries(operation.errors).map(([code, meaning]) => `- \`${code}\`: ${meaning}`);
     out.push(
@@ -395,13 +508,30 @@ const madePage = (title: string, description: string, body: string, order?: numb
 export function renderReference(declarations: string): ReferencePage[] {
   const api = readApi(readDeclarations(declarations));
   for (const { name } of operations) {
-    if (!operationPages.some((page) => page.words.includes(name.split('.')[0]!))) throw new Error(`${name}: add its first word to a page in operationPages in scripts/api-docs.ts.`);
+    if (!operationPages.some((page) => page.words.includes(name.split('.')[0]!)))
+      throw new Error(`${name}: add its first word to a page in operationPages in scripts/api-docs.ts.`);
   }
   const pages = [
     ...renderCode(api),
-    { slug: 'types', title: 'Types', description: 'Every type the functions take and answer, by area, each with a page of its own.', body: renderTypeIndex(api) },
-    { slug: 'manifest', title: 'The manifest', description: "Every field of a package's manifest.json, with examples.", body: renderManifest(manifestSchema()) },
-    ...operationPages.map((page) => ({ ...page, body: renderOperations(operations.filter(({ name }) => page.words.includes(name.split('.')[0]!)), page) })),
+    {
+      slug: 'types',
+      title: 'Types',
+      description: 'Every type the functions take and answer, by area, each with a page of its own.',
+      body: renderTypeIndex(api),
+    },
+    {
+      slug: 'manifest',
+      title: 'The manifest',
+      description: "Every field of a package's manifest.json, with examples.",
+      body: renderManifest(manifestSchema()),
+    },
+    ...operationPages.map((page) => ({
+      ...page,
+      body: renderOperations(
+        operations.filter(({ name }) => page.words.includes(name.split('.')[0]!)),
+        page,
+      ),
+    })),
   ];
   return pages.map(({ slug, title, description, body }, index) => ({ slug, title, text: madePage(title, description, body, index + 1) }));
 }
@@ -409,7 +539,11 @@ export function renderReference(declarations: string): ReferencePage[] {
 /** Each type's own page, by the slug of its address under packages/types/. */
 export function renderTypes(declarations: string): ReferencePage[] {
   const api = readApi(readDeclarations(declarations));
-  return api.types.map((type) => ({ slug: type.name.toLowerCase(), title: type.name, text: madePage(type.name, firstSentence(type.doc?.text ?? ''), renderType(api, type)) }));
+  return api.types.map((type) => ({
+    slug: type.name.toLowerCase(),
+    title: type.name,
+    text: madePage(type.name, firstSentence(type.doc?.text ?? ''), renderType(api, type)),
+  }));
 }
 
 /** The text of each Markdown heading at these levels, outside code. */
@@ -449,7 +583,9 @@ const start = [
 /** llms.txt: where each part of the docs is, small enough for an agent to read whole first. */
 export function renderLlms(sources: Sources, reference: ReferencePage[], types: ReferencePage[]): string {
   const sentences = new Map(apiFunctions(readDeclarations(sources.declarations)).map(({ path, member }) => [path, firstSentence(member.doc?.text ?? '')]));
-  const guides = sources.guides.map((guide) => `- [${pageInfo(guide.text).title ?? guide.file}](guides/${guide.file.replace(/\.mdoc$/, '.md')}): ${headings(guide.text, 2).join('; ')}.`);
+  const guides = sources.guides.map(
+    (guide) => `- [${pageInfo(guide.text).title ?? guide.file}](guides/${guide.file.replace(/\.mdoc$/, '.md')}): ${headings(guide.text, 2).join('; ')}.`,
+  );
   // Each section of the reference by its headings. A function also gets its first sentence, since
   // its name alone seldom says which one to read.
   const sections = reference.flatMap((page) => {
@@ -459,7 +595,9 @@ export function renderLlms(sources: Sources, reference: ReferencePage[], types: 
     const rest = names.filter((name) => !sentences.has(name));
     const lines = [
       ...functions.map((name) => `- \`${name}\`: ${sentences.get(name)}`),
-      ...(rest.length > 0 ? [...(functions.length > 0 ? [''] : []), `${functions.length > 0 ? 'Types: ' : ''}${rest.map((name) => `\`${name}\``).join(', ')}`] : []),
+      ...(rest.length > 0
+        ? [...(functions.length > 0 ? [''] : []), `${functions.length > 0 ? 'Types: ' : ''}${rest.map((name) => `\`${name}\``).join(', ')}`]
+        : []),
     ];
     return [`### [${page.title}](reference/${page.slug}.md)`, '', ...lines, ''];
   });
@@ -570,7 +708,13 @@ export function examplesOf(sources: Sources): Example[] {
       const start = i;
       while (++i < lines.length && lines[i]!.trimEnd() !== `${indent}\`\`\``);
       const code = lines.slice(start + 1, i).map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line));
-      found.push({ where: `${packagesDocs}/guides/${file}, line ${start + 1}`, lang, ...(schema ? { schema } : {}), ...(lang === 'ts' && schema === 'host' ? { host: true } : {}), code: code.join('\n') });
+      found.push({
+        where: `${packagesDocs}/guides/${file}, line ${start + 1}`,
+        lang,
+        ...(schema ? { schema } : {}),
+        ...(lang === 'ts' && schema === 'host' ? { host: true } : {}),
+        code: code.join('\n'),
+      });
     }
     return found;
   });

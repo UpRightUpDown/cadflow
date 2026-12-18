@@ -10,7 +10,24 @@ export type Term = { word: string; meaning: string; id: string };
 // Words the docs also use in their everyday sense, such as a step in a procedure, a JavaScript
 // function, one of Onshape's panels or the shapes of a type, where a definition would often be
 // the wrong one.
-const everyday = new Set(['package', 'command', 'event', 'step', 'function', 'setting', 'developer', 'tab', 'release', 'review', 'place', 'shell', 'panel', 'shapes', 'bars', 'approval']);
+const everyday = new Set([
+  'package',
+  'command',
+  'event',
+  'step',
+  'function',
+  'setting',
+  'developer',
+  'tab',
+  'release',
+  'review',
+  'place',
+  'shell',
+  'panel',
+  'shapes',
+  'bars',
+  'approval',
+]);
 
 /**
  * The tag `markTerms` adds: plain HTML, because Astro imports a tag's component only when the page's

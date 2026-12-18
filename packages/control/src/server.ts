@@ -102,7 +102,8 @@ export async function startControlServer(options: {
   http.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
     // Asking to pair needs no token; it still refuses a web page.
-    const caller = path === '/pair' ? (request.headers.origin === undefined ? null : ([403, 'Requests from web pages are refused.'] as [number, string])) : admit(request);
+    const caller =
+      path === '/pair' ? (request.headers.origin === undefined ? null : ([403, 'Requests from web pages are refused.'] as [number, string])) : admit(request);
     const refused = Array.isArray(caller)
       ? caller
       : path !== '/rpc' && path !== '/pair'
@@ -272,7 +273,11 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, tok
         answer({
           jsonrpc: '2.0',
           id,
-          error: { code: codeOf[failure.code] ?? rpcCodes.failed, message: failure.message, data: { error: failure.code, ...(failure.fields ? { fields: [...failure.fields] } : {}) } },
+          error: {
+            code: codeOf[failure.code] ?? rpcCodes.failed,
+            message: failure.message,
+            data: { error: failure.code, ...(failure.fields ? { fields: [...failure.fields] } : {}) },
+          },
         });
       },
     );
@@ -298,7 +303,10 @@ function toolOf(definition: OperationDefinition) {
 async function serveMcp(request: IncomingMessage, response: ServerResponse, operations: Operations, caller: Caller, programs: Programs, log: Log) {
   const server = new McpServer({ name: 'cadflow', version: '1' }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: operations.list().filter((d) => allows(caller.access, d.access)).map(toolOf),
+    tools: operations
+      .list()
+      .filter((d) => allows(caller.access, d.access))
+      .map(toolOf),
   }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     // Noted first: saving the time can read a hand edit to programs.json, which the check must see.

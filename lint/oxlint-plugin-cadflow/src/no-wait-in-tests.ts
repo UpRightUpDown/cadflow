@@ -26,8 +26,7 @@ const timerIn = (text: string) => /\bsetTimeout\s*\(/.test(text);
 
 // Awaited where it is made, or the body of a helper declared as a variable.
 const waitedOn = (promise: Node) =>
-  promise.parent?.type === 'AwaitExpression' ||
-  (promise.parent?.type === 'ArrowFunctionExpression' && promise.parent.parent?.type === 'VariableDeclarator');
+  promise.parent?.type === 'AwaitExpression' || (promise.parent?.type === 'ArrowFunctionExpression' && promise.parent.parent?.type === 'VariableDeclarator');
 
 // The setTimeout call an executor makes with its own resolve, if that is all the executor does.
 function sleepIn(executor: Node | undefined): Node | undefined {
@@ -63,8 +62,7 @@ export const noWaitInTests: Rule = {
       NewExpression: (node: Node) => {
         if (node.callee?.type !== 'Identifier' || node.callee.name !== 'Promise' || !waitedOn(node)) return;
         const sleep = sleepIn(node.arguments?.[0]);
-        if (sleep !== undefined)
-          context.report({ node: sleep, message: 'a fixed sleep; wait for the thing itself (vi.waitFor, an event) or use fake timers' });
+        if (sleep !== undefined) context.report({ node: sleep, message: 'a fixed sleep; wait for the thing itself (vi.waitFor, an event) or use fake timers' });
       },
     };
   },

@@ -28,5 +28,4 @@ export function importedNames(test: (source: string) => boolean) {
 
 export const elementName = (node: JsxOpeningElement) => (node.name.type === 'JSXIdentifier' ? node.name.name : undefined);
 
-export const attribute = (node: JsxOpeningElement, name: string) =>
-  node.attributes.find((each) => each.type === 'JSXAttribute' && each.name?.name === name);
+export const attribute = (node: JsxOpeningElement, name: string) => node.attributes.find((each) => each.type === 'JSXAttribute' && each.name?.name === name);

@@ -47,7 +47,12 @@ function Panel() {
           'div',
           { className: 'flex flex-col gap-1' },
           faces.map((face, index) =>
-            h('div', { key: index, className: 'flex justify-between gap-2' }, h('span', null, `${index + 1}. ${nameOf(face)}`), h('span', { className: 'text-muted-foreground tabular-nums' }, across(face))),
+            h(
+              'div',
+              { key: index, className: 'flex justify-between gap-2' },
+              h('span', null, `${index + 1}. ${nameOf(face)}`),
+              h('span', { className: 'text-muted-foreground tabular-nums' }, across(face)),
+            ),
           ),
         ),
   );
@@ -112,13 +117,19 @@ const keys = cadflow.screen.panel(
     h(
       'div',
       { className: 'flex flex-col gap-2' },
-      h('p', { className: 'text-muted-foreground' }, release ? 'Keys and clicks over the model come here until you press Esc.' : 'The keys and clicks seen last.'),
+      h(
+        'p',
+        { className: 'text-muted-foreground' },
+        release ? 'Keys and clicks over the model come here until you press Esc.' : 'The keys and clicks seen last.',
+      ),
       h('p', { className: 'font-mono' }, seen.length === 0 ? 'Nothing yet' : seen.slice(-8).join(' ')),
     ),
-  { onClose: () => {
-    release?.();
-    release = null;
-  } },
+  {
+    onClose: () => {
+      release?.();
+      release = null;
+    },
+  },
 );
 function showKeys() {
   if (release) return { holding: true };

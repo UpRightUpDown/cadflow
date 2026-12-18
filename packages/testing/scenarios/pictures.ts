@@ -37,7 +37,12 @@ function boltPicture(): Buffer {
   header.writeUInt32BE(size, 0);
   header.writeUInt32BE(size, 4);
   header.set([8, 6, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.from(rows))), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.from(rows))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 const picture = boltPicture();
@@ -45,7 +50,9 @@ const catalog = createServer((request, response) => {
   if (request.method !== 'POST') return void response.writeHead(200, { 'content-type': 'image/png' }).end(picture);
   const chunks: Buffer[] = [];
   request.on('data', (part: Buffer) => chunks.push(part));
-  request.on('end', () => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ bytes: Buffer.concat(chunks).length, part: 'M6 × 20' })));
+  request.on('end', () =>
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ bytes: Buffer.concat(chunks).length, part: 'M6 × 20' })),
+  );
 });
 const port = await new Promise<number>((resolve) => catalog.listen(0, '127.0.0.1', () => resolve((catalog.address() as { port: number }).port)));
 
@@ -54,7 +61,14 @@ const app = await launchOnshape({
   files: {
     'packages.json': '{ "on": ["acme.catalog", "acme.account"] }\n',
     // A made-up package that asks to reach Onshape as the person, and nothing else.
-    'packages/acme.account/manifest.json': JSON.stringify({ id: 'acme.account', name: 'Acme account', version: '1.0.0', developer: 'Acme', page: 'page.js', asks: { onshape: true } }),
+    'packages/acme.account/manifest.json': JSON.stringify({
+      id: 'acme.account',
+      name: 'Acme account',
+      version: '1.0.0',
+      developer: 'Acme',
+      page: 'page.js',
+      asks: { onshape: true },
+    }),
     'packages/acme.account/page.js': '',
   },
 });
@@ -88,8 +102,7 @@ try {
   saw('page code reached example.com, which its manifest names, and not example.org');
 
   // Only a world whose package asks for onshape may fetch Onshape's site.
-  const sessionInfo = (id: string) =>
-    app.evaluate(id, "try { return (await fetch('/api/users/sessioninfo')).status; } catch { return 'refused'; }");
+  const sessionInfo = (id: string) => app.evaluate(id, "try { return (await fetch('/api/users/sessioninfo')).status; } catch { return 'refused'; }");
   assert.equal(await sessionInfo('acme.account'), 200);
   assert.equal(await sessionInfo('acme.catalog'), 'refused');
   saw("Acme account read Onshape's session info as the person; Acme catalog, which did not ask, was refused");

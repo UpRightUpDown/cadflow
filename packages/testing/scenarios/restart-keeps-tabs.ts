@@ -52,8 +52,14 @@ try {
       'functions.call': () => second.client.call(functionsCall, { id: 'cadflow.document.info', tab: unshown }),
     };
     for (const [name, call] of Object.entries(inPage)) {
-      const refused = await call().then(() => null, (error: unknown) => error);
-      assert.ok(refused instanceof ControlError && refused.code === 'not-available' && refused.message === 'That tab has no page yet: switch to it first.', `${name}: ${String(refused)}`);
+      const refused = await call().then(
+        () => null,
+        (error: unknown) => error,
+      );
+      assert.ok(
+        refused instanceof ControlError && refused.code === 'not-available' && refused.message === 'That tab has no page yet: switch to it first.',
+        `${name}: ${String(refused)}`,
+      );
       saw(`${name} in a tab not shown yet: ${refused.code}: ${refused.message}`);
     }
     await second.client.call(tabsSwitch, { id: unshown });

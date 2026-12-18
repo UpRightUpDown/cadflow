@@ -13,8 +13,18 @@ import type { WaitDrawn } from './onshape-page.ts';
 export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   type Vector = [number, number, number];
   type Mesh = { normals: Float32Array | null; colors: Uint8Array | null; primitiveSizes: Float32Array | null; vertexCount(): number };
-  type UIElement = { updateMeshIncrement(name: string, selection: string, mesh: Mesh, properties: unknown): void; removeMeshIncrements(): void; setTransform(transform: Float64Array | null): void; remove(): void };
-  type Style = { constructor: new () => Style; copyFrom(other: Style): void; setAttribute(key: unknown, value: unknown): void; attributeSettings: { map: Map<unknown, unknown> } };
+  type UIElement = {
+    updateMeshIncrement(name: string, selection: string, mesh: Mesh, properties: unknown): void;
+    removeMeshIncrements(): void;
+    setTransform(transform: Float64Array | null): void;
+    remove(): void;
+  };
+  type Style = {
+    constructor: new () => Style;
+    copyFrom(other: Style): void;
+    setAttribute(key: unknown, value: unknown): void;
+    attributeSettings: { map: Map<unknown, unknown> };
+  };
   type Properties = { cloneAndModify(changes: Any): Properties };
   type Node = {
     children?: Node[] | null;
@@ -25,16 +35,32 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     addOccurrenceGeometryToNode(properties: Properties, occurrence: unknown, style: Style | null, ranges: unknown): void;
     isFaces(): boolean;
   };
-  type Manager = { getElementRootNode(): Node; getSharedBodyNode(): Node; getDisplayedPartStudio(): { bodyComponent: { partStudioBodyIdToOccurrenceId: Record<string, number> } } | null };
+  type Manager = {
+    getElementRootNode(): Node;
+    getSharedBodyNode(): Node;
+    getDisplayedPartStudio(): { bodyComponent: { partStudioBodyIdToOccurrenceId: Record<string, number> } } | null;
+  };
   type Occurrence = { setIsolated(on: boolean): void; isHiddenFromPick: boolean };
   type Viewer = {
     requestDraw(): void;
     getOccurrenceIdManager(): { getOrCreateIdForName(name: string): number; getNameForId(id: number): string | undefined };
-    getOccurrenceDataManager(): { setOccurrenceTransform(id: number, transform: Float64Array): Occurrence; getOccurrenceData(id: number): { transform?: ArrayLike<number> | null; visibility?: number } | undefined; destroyOccurrenceData(id: number): void };
+    getOccurrenceDataManager(): {
+      setOccurrenceTransform(id: number, transform: Float64Array): Occurrence;
+      getOccurrenceData(id: number): { transform?: ArrayLike<number> | null; visibility?: number } | undefined;
+      destroyOccurrenceData(id: number): void;
+    };
     getEventDispatcher(): { on(name: string, fn: () => void): unknown; off(name: string, fn: () => void): unknown };
     getModelViewManagers(): { getManager(): Manager | null };
   };
-  type Scene = { viewer: Viewer; names: Any & { UIElement: new (viewer: Viewer) => UIElement; MeshIncrement: new (type: number, points: Float32Array, indices: Int32Array) => Mesh; NodeProperties: new (properties: Any) => Properties; PrimitiveType: Record<string, number> } };
+  type Scene = {
+    viewer: Viewer;
+    names: Any & {
+      UIElement: new (viewer: Viewer) => UIElement;
+      MeshIncrement: new (type: number, points: Float32Array, indices: Int32Array) => Mesh;
+      NodeProperties: new (properties: Any) => Properties;
+      PrimitiveType: Record<string, number>;
+    };
+  };
   const { use, btTs, off } = world;
   const viewerNow = (): unknown => {
     try {
@@ -94,7 +120,8 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   };
   // Shapes as a package gives them, checked one field at a time. Points are in millimeters.
   const pointOf = (given: unknown, what: string): Vector => {
-    if (!Array.isArray(given) || given.length !== 3 || !given.every((n) => typeof n === 'number' && Number.isFinite(n))) throw new RangeError(`${what} is a point, three numbers in millimeters, such as [0, 0, 10].`);
+    if (!Array.isArray(given) || given.length !== 3 || !given.every((n) => typeof n === 'number' && Number.isFinite(n)))
+      throw new RangeError(`${what} is a point, three numbers in millimeters, such as [0, 0, 10].`);
     return given as Vector;
   };
   const pointsOf = (given: unknown, what: string, every: number): Vector[] => {
@@ -146,19 +173,26 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
 
   function build(shape: unknown, index: number): Built {
     const what = `Shape ${index + 1}`;
-    if (typeof shape !== 'object' || shape === null || Array.isArray(shape)) throw new RangeError(`${what} is an object, such as { line: { from: [0, 0, 0], to: [0, 0, 20] } }.`);
+    if (typeof shape !== 'object' || shape === null || Array.isArray(shape))
+      throw new RangeError(`${what} is an object, such as { line: { from: [0, 0, 0], to: [0, 0, 20] } }.`);
     const given = shape as Any;
     const keys = Object.keys(given).filter((key) => !lookKeys.includes(key));
     const kind = keys.filter((key) => Object.hasOwn(kinds, key) || key === 'copy');
     const mesh = keys.filter((key) => meshKeys.includes(key));
     const extra = keys.filter((key) => !kind.includes(key) && !mesh.includes(key));
-    if (extra.length > 0) throw new RangeError(`${what} has ${extra.join(', ')}, which no shape takes. A shape is one of ${[...Object.keys(kinds), 'copy'].join(', ')}, or a mesh of ${meshKeys.join(', ')}.`);
-    if (kind.length + (mesh.length > 0 ? 1 : 0) !== 1) throw new RangeError(`${what} is one shape: one of ${[...Object.keys(kinds), 'copy'].join(', ')}, or a mesh of ${meshKeys.join(', ')}.`);
+    if (extra.length > 0)
+      throw new RangeError(
+        `${what} has ${extra.join(', ')}, which no shape takes. A shape is one of ${[...Object.keys(kinds), 'copy'].join(', ')}, or a mesh of ${meshKeys.join(', ')}.`,
+      );
+    if (kind.length + (mesh.length > 0 ? 1 : 0) !== 1)
+      throw new RangeError(`${what} is one shape: one of ${[...Object.keys(kinds), 'copy'].join(', ')}, or a mesh of ${meshKeys.join(', ')}.`);
     const built: Built = { look: lookOf(given), triangles: [], normals: [], lines: [], points: [], copy: null };
     if (kind[0] === 'copy') {
       const path = typeof given.copy === 'string' ? [given.copy] : given.copy;
       if (!Array.isArray(path) || path.length === 0 || !path.every((id) => typeof id === 'string' && id !== '' && !id.includes('.'))) {
-        throw new RangeError(`${what}'s copy is the id of a part in a Part Studio, or of an instance in an Assembly, or the path of ids to an instance inside a sub-assembly.`);
+        throw new RangeError(
+          `${what}'s copy is the id of a part in a Part Studio, or of an instance in an Assembly, or the path of ids to an instance inside a sub-assembly.`,
+        );
       }
       // Onshape names an instance inside a sub-assembly by its path, joined with dots.
       built.copy = path.join('.');
@@ -252,7 +286,10 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   class NotShown extends Failure {}
   function checkCopy(manager: Manager, viewer: Viewer, item: string): void {
     if (heldBy(manager, viewer, item).size === 0) {
-      throw new NotShown('not-found', `The tab on screen shows nothing with the id ${item}. In a Part Studio, partStudio.parts() lists its parts; in an Assembly, assembly.tree() lists its instances.`);
+      throw new NotShown(
+        'not-found',
+        `The tab on screen shows nothing with the id ${item}. In a Part Studio, partStudio.parts() lists its parts; in an Assembly, assembly.tree() lists its instances.`,
+      );
     }
   }
   // An item the view has not drawn yet, such as an instance a change just made, is looked for once
@@ -276,7 +313,14 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     const { viewer, names } = scene;
     // A viewer Onshape made anew took its occurrences with it.
     spare = spare.filter((copy) => copy.viewer === viewer);
-    const fresh = (name: string): Copy => ({ name, id: -1, node: new (names.Node as new (id: string) => Node)(name), of: -1, look: { color: [-1, -1, -1], opacity: 1, width: 2 }, viewer });
+    const fresh = (name: string): Copy => ({
+      name,
+      id: -1,
+      node: new (names.Node as new (id: string) => Node)(name),
+      of: -1,
+      look: { color: [-1, -1, -1], opacity: 1, width: 2 },
+      viewer,
+    });
     const copy = spare.pop() ?? fresh(`cadflow-shapes-${++made}`);
     // Numbers change when another tab shows, and the name stays: the number is looked up each time.
     copy.id = viewer.getOccurrenceIdManager().getOrCreateIdForName(copy.name);
@@ -342,7 +386,9 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   function fillCopies(group: Group, scene: Scene): void {
     if (group.copies.length === 0 && group.shapes.every((shape) => shape.copy === null)) return;
     const manager = use('copies') as Manager;
-    const wanted = group.shapes.flatMap((shape) => (shape.copy === null ? [] : [...heldBy(manager, scene.viewer, shape.copy)].map(([of, held]) => ({ of, held, look: shape.look }))));
+    const wanted = group.shapes.flatMap((shape) =>
+      shape.copy === null ? [] : [...heldBy(manager, scene.viewer, shape.copy)].map(([of, held]) => ({ of, held, look: shape.look })),
+    );
     dropCopies(group, wanted.length);
     wanted.forEach(({ of, held, look }, index) => {
       // Kept before it is filled, so a failure part way still takes it away.
@@ -395,7 +441,11 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       for (const [kind, type, points, normals] of parts) {
         if (points.length === 0) continue;
         const count = points.length / 3;
-        const mesh = new names.MeshIncrement(type, new Float32Array(points.map((n) => n / 1000)), Int32Array.from({ length: count }, (_, i) => i));
+        const mesh = new names.MeshIncrement(
+          type,
+          new Float32Array(points.map((n) => n / 1000)),
+          Int32Array.from({ length: count }, (_, i) => i),
+        );
         if (normals) mesh.normals = new Float32Array(normals);
         // Sized by the mesh's own count: Onshape lays a wide line out at more vertices than points.
         const vertices = mesh.vertexCount();
@@ -403,7 +453,14 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
         for (let i = 0; i < vertices; i++) colors.set([...color, Math.round(opacity * 255)], 4 * i);
         mesh.colors = colors;
         if (type !== types.TRIANGLES) mesh.primitiveSizes = new Float32Array(vertices).fill(width);
-        const properties = new names.NodeProperties({ primitiveType: type, isPickable: false, isHighlightable: false, isTwoSided: true, primitivesHaveTransparency: opacity < 1, addsToBounds: false });
+        const properties = new names.NodeProperties({
+          primitiveType: type,
+          isPickable: false,
+          isHighlightable: false,
+          isTwoSided: true,
+          primitivesHaveTransparency: opacity < 1,
+          addsToBounds: false,
+        });
         element!.updateMeshIncrement(`shape${index}-${kind}`, '', mesh, properties);
       }
     });
@@ -544,7 +601,12 @@ export function shapesKit(world: PageWorld, untilDrawn: WaitDrawn): void {
           const shaped = group.shaped < turn;
           if (!placed && !shaped) return;
           const next = shaped ? planned(args) : { shapes: group.shapes, frame: frameOf(args.frame) };
-          Object.assign(group, { shapes: shaped ? next.shapes : group.shapes, frame: placed ? next.frame : group.frame, shaped: shaped ? turn : group.shaped, moved: placed ? turn : group.moved });
+          Object.assign(group, {
+            shapes: shaped ? next.shapes : group.shapes,
+            frame: placed ? next.frame : group.frame,
+            shaped: shaped ? turn : group.shaped,
+            moved: placed ? turn : group.moved,
+          });
           try {
             show(group, use('scene') as Scene);
           } catch (error) {

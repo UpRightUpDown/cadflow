@@ -40,11 +40,32 @@ const codeNames: Record<string, string> = {
   Backquote: '`',
 };
 const namedKeys = [
-  'Space', 'Enter', 'Escape', 'Tab', 'Backspace', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown',
-  'Left', 'Right', 'Up', 'Down',
+  'Space',
+  'Enter',
+  'Escape',
+  'Tab',
+  'Backspace',
+  'Delete',
+  'Insert',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+  'Left',
+  'Right',
+  'Up',
+  'Down',
   ...Array.from({ length: 24 }, (_, i) => `F${i + 1}`),
 ];
-const aliases: Record<string, string> = { esc: 'Escape', return: 'Enter', del: 'Delete', arrowleft: 'Left', arrowright: 'Right', arrowup: 'Up', arrowdown: 'Down' };
+const aliases: Record<string, string> = {
+  esc: 'Escape',
+  return: 'Enter',
+  del: 'Delete',
+  arrowleft: 'Left',
+  arrowright: 'Right',
+  arrowup: 'Up',
+  arrowdown: 'Down',
+};
 const byLowerName = new Map(namedKeys.map((name) => [name.toLowerCase(), name]));
 const modifierCodes = /^(Shift|Control|Alt|Meta|OS)(Left|Right)?$|^(CapsLock|NumLock|ScrollLock|Fn|FnLock|Hyper|Super)$/;
 
@@ -139,7 +160,13 @@ export function chordFromInput(input: KeyInput, layout?: KeyboardLayout): Chord 
   if (modifierCodes.test(input.code) || ['Shift', 'Control', 'Alt', 'Meta'].includes(input.key)) return null;
   let key: string | null;
   if (/^Digit[0-9]$/.test(input.code)) key = input.code.slice(5);
-  else key = typedName(input, layout) ?? codeNames[input.code] ?? (/^Key[A-Z]$/.test(input.code) ? input.code.slice(3) : null) ?? keyName(input.code) ?? keyName(input.key);
+  else
+    key =
+      typedName(input, layout) ??
+      codeNames[input.code] ??
+      (/^Key[A-Z]$/.test(input.code) ? input.code.slice(3) : null) ??
+      keyName(input.code) ??
+      keyName(input.key);
   if (key === null) return null;
   return { ctrl: input.ctrl, alt: input.alt, shift: input.shift, meta: input.meta, key };
 }

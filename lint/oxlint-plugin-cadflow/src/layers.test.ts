@@ -18,9 +18,7 @@ describe('importProblem', () => {
   });
 
   it('stops a layer reaching up', () => {
-    expect(importProblem(file('packages/toolkit'), '@cadflow/runtime/commands')).toMatch(
-      /toolkit may not import from runtime/,
-    );
+    expect(importProblem(file('packages/toolkit'), '@cadflow/runtime/commands')).toMatch(/toolkit may not import from runtime/);
     expect(importProblem(file('packages/runtime'), '@cadflow/control/server')).toMatch(/runtime may not/);
   });
 
@@ -53,9 +51,7 @@ describe('importProblem', () => {
   });
 
   it('stops a relative path into another package', () => {
-    expect(importProblem(file('packages/runtime'), '../../toolkit/src/selection.ts')).toMatch(
-      /by its package name/,
-    );
+    expect(importProblem(file('packages/runtime'), '../../toolkit/src/selection.ts')).toMatch(/by its package name/);
     expect(importProblem(file('packages/runtime'), '../../control')).toMatch(/by its package name/);
   });
 
@@ -67,9 +63,7 @@ describe('importProblem', () => {
   });
 
   it('reads the workspace from the repo root, not from a nested folder', () => {
-    expect(importProblem('/repo/packages/toolkit/src/packages/host/x.ts', '@cadflow/runtime/commands')).toMatch(
-      /toolkit may not/,
-    );
+    expect(importProblem('/repo/packages/toolkit/src/packages/host/x.ts', '@cadflow/runtime/commands')).toMatch(/toolkit may not/);
     expect(workspaceOf('/repo/packages/runtime/src/packages/toolkit/a.ts', '/repo')).toBe('runtime');
   });
 

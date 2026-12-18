@@ -23,7 +23,11 @@ const app = await launchOnshape({
   packages: ['acme.views', 'globex.watch'],
   files: {
     'packages.json': '{ "on": ["acme.views", "globex.watch"] }\n',
-    ...initech('initech.audit', 'Initech audit', "cadflow.events.on('command.running', { command: 'acme.views.turn' }, (event, next) => { cadflow.log(`Saw ${event.command} about to run.`); return next(); });"),
+    ...initech(
+      'initech.audit',
+      'Initech audit',
+      "cadflow.events.on('command.running', { command: 'acme.views.turn' }, (event, next) => { cadflow.log(`Saw ${event.command} about to run.`); return next(); });",
+    ),
     ...initech(
       'initech.flaky',
       'Initech flaky',
@@ -63,13 +67,19 @@ try {
   saw(`logged: ${await logLine(client, 'globex.watch: initech.audit was turned on', mark)}`);
   mark = await logMark(client);
   await turn();
-  assert.ok((await seqOf('globex.watch: acme.views.turn is about to run', mark)) < (await seqOf('initech.audit: Saw acme.views.turn', mark)), 'Globex runs first');
+  assert.ok(
+    (await seqOf('globex.watch: acme.views.turn is about to run', mark)) < (await seqOf('initech.audit: Saw acme.views.turn', mark)),
+    'Globex runs first',
+  );
   await client.call(packagesMove, { id: 'initech.audit', index: 0 });
   const order = (await client.call(packagesList, {})).packages.filter((p) => p.on).map((p) => p.id);
   assert.deepEqual(order, ['initech.audit', 'acme.views', 'globex.watch']);
   mark = await logMark(client);
   await turn();
-  assert.ok((await seqOf('initech.audit: Saw acme.views.turn', mark)) < (await seqOf('globex.watch: acme.views.turn is about to run', mark)), 'Initech runs first');
+  assert.ok(
+    (await seqOf('initech.audit: Saw acme.views.turn', mark)) < (await seqOf('globex.watch: acme.views.turn is about to run', mark)),
+    'Initech runs first',
+  );
   assert.equal(await seqOf('Started in a tab', mark), -1, 'nothing restarted');
   saw(`order ${order.join(', ')}: Initech audit now runs before Globex watch, with no restart`);
   await client.call(shellShow, { screen: 'packages' });

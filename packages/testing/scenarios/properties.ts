@@ -111,7 +111,8 @@ try {
   if (pair) await run('acme.pairs.remove').catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
   if (block) {
     await client.call(tabsOpen, { url: document });
-    if (second) await run('acme.blocks.remove', second).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(second)}: ${String(error)}`));
+    if (second)
+      await run('acme.blocks.remove', second).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(second)}: ${String(error)}`));
     await run('acme.blocks.remove', block).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(block)}: ${String(error)}`));
   }
   await app.quit();

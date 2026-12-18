@@ -4,7 +4,9 @@
   --muted: #6b6b70;
   --line: #e4e4e7;
   --surface: #ffffff;
-  font: 14px/1.5 system-ui, sans-serif;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {

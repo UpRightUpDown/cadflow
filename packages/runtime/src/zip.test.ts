@@ -43,7 +43,14 @@ describe('zip archives', () => {
   });
 
   it('refuses two files whose names differ only in case, which are one file on Windows', () => {
-    expect(() => readZip(writeZip([{ path: 'Page.js', data: text('a') }, { path: 'page.js', data: text('b') }]))).toThrow('twice');
+    expect(() =>
+      readZip(
+        writeZip([
+          { path: 'Page.js', data: text('a') },
+          { path: 'page.js', data: text('b') },
+        ]),
+      ),
+    ).toThrow('twice');
   });
 
   it('refuses a symbolic link', () => {

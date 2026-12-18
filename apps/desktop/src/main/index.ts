@@ -1,13 +1,38 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  powerMonitor,
+  protocol,
+  screen,
+  session,
+  shell as desktop,
+  webContents,
+  type Rectangle,
+} from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { readTestRun } from '@cadflow/contracts/test-run';
 import type { JsonObject } from '@cadflow/contracts/page';
-import { previewBounds, shellCall, unshownText, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import {
+  previewBounds,
+  shellCall,
+  unshownText,
+  shellNotify,
+  tourAnchor as tourAnchorSchema,
+  type CallAnswer,
+  type ShellProblem,
+  type ShellState,
+  type TourAnchor,
+} from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
 import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
@@ -139,7 +164,11 @@ const watchOutside = () => {
   packages.pages.watchOutside(names, ids);
 };
 commands.onFinished((event) => outsideEvents.add('command.finished', { ...event }));
-const settings = new Settings(browserSettings, join(folder, 'settings.json'), secretStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)));
+const settings = new Settings(
+  browserSettings,
+  join(folder, 'settings.json'),
+  secretStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)),
+);
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
 const tabOpen = (tab: number) => shell?.tabs.list().some((t) => t.id === tab) ?? false;
@@ -209,7 +238,9 @@ const approvals = new Approvals({
     const shows = () => packages.pages.documentOf(page) === document;
     if (!shows()) return 'this document';
     // A document Onshape has not opened yet would hold the person's choice until it opens, so its title names it.
-    const named = packages.pages.opened(page) ? await packages.callFunction('cadflow.document.name', {}, page).catch(() => ({ result: undefined })) : { result: undefined };
+    const named = packages.pages.opened(page)
+      ? await packages.callFunction('cadflow.document.name', {}, page).catch(() => ({ result: undefined }))
+      : { result: undefined };
     if (!shows()) return 'this document';
     return typeof named.result === 'string' ? named.result : webContents.fromId(page)?.getTitle() || 'this document';
   },
@@ -366,7 +397,8 @@ const keys = new KeyInput({
   available: (id) => commands.available(id),
   isShell: (contents) => shell?.isShell(contents) ?? false,
   // Only a page can ask Chromium for the keyboard layout, so the shell's own page does.
-  layout: () => shell?.window.webContents.executeJavaScript('navigator.keyboard.getLayoutMap().then((map) => Object.fromEntries(map))') ?? Promise.resolve(null),
+  layout: () =>
+    shell?.window.webContents.executeJavaScript('navigator.keyboard.getLayoutMap().then((map) => Object.fromEntries(map))') ?? Promise.resolve(null),
   layoutChanged: () => push(),
 });
 
@@ -375,7 +407,10 @@ let listed: Tab[] = [];
 
 function openWindow(): ShellWindow {
   const screens = screen.getAllDisplays().map((display) => display.bounds);
-  const saved = readSessionFile(sessionFile, screen.getAllDisplays().map((display) => display.workArea));
+  const saved = readSessionFile(
+    sessionFile,
+    screen.getAllDisplays().map((display) => display.workArea),
+  );
   placeAtStart = saved?.window;
   placesAtStart = new Map((saved?.places ?? []).map((place) => [place.page, place.bounds]));
   const opened = new ShellWindow({
@@ -588,7 +623,9 @@ ipcMain.handle(channels.call, async (event, request: unknown): Promise<CallAnswe
   const parsed = shellCall.safeParse(request);
   if (!shell?.isShellFrame(event) || !parsed.success) return { error: { code: 'not-allowed', message: 'Refused.' } };
   try {
-    return { result: await operations.call(parsed.data.name, parsed.data.args, { access: 'full', via: 'shell', ...(parsed.data.shows ? { shows: true } : {}) }) };
+    return {
+      result: await operations.call(parsed.data.name, parsed.data.args, { access: 'full', via: 'shell', ...(parsed.data.shows ? { shows: true } : {}) }),
+    };
   } catch (error) {
     const failure = error instanceof OperationError ? error : new OperationError('internal', 'Failed inside cadflow.');
     if (failure.code === 'internal') log.write('error', 'cadflow', `${parsed.data.name} failed: ${String(failure.cause ?? error)}`);

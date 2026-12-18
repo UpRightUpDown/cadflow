@@ -171,7 +171,9 @@ function makeScreen(raw: ScreenRaw) {
         const { left, top, width, height } = host.getBoundingClientRect();
         const [dx, dy] = [way[0] * keyStep, way[1] * keyStep];
         const sized = event.shiftKey;
-        const box = sized ? { left, top, width: Math.max(smallest.width, width + dx), height: Math.max(smallest.height, height + dy) } : { left: left + dx, top: top + dy, width, height };
+        const box = sized
+          ? { left, top, width: Math.max(smallest.width, width + dx), height: Math.max(smallest.height, height + dy) }
+          : { left: left + dx, top: top + dy, width, height };
         if (pending.current && pending.current.sized !== sized) keep();
         pending.current = { box, sized };
         moved(box, { done: false, sized });
@@ -203,10 +205,25 @@ function makeScreen(raw: ScreenRaw) {
     return <Panel {...rest} header={header} grip={grip} />;
   }
 
-  function Panel({ title, onClose, header, grip, children }: { title: string; onClose: () => void; header?: React.HTMLAttributes<HTMLElement>; grip?: ReturnType<typeof useDrag>; children: Node }) {
+  function Panel({
+    title,
+    onClose,
+    header,
+    grip,
+    children,
+  }: {
+    title: string;
+    onClose: () => void;
+    header?: React.HTMLAttributes<HTMLElement>;
+    grip?: ReturnType<typeof useDrag>;
+    children: Node;
+  }) {
     return (
       <section className="screen-enter relative flex h-full min-h-0 flex-col overflow-hidden rounded-lg raised">
-        <header className={`flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3 ${header ? 'cursor-grab touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing' : ''}`} {...header}>
+        <header
+          className={`flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3 ${header ? 'cursor-grab touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing' : ''}`}
+          {...header}
+        >
           <h2 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
           {/* oxlint-disable-next-line cadflow/tooltips-from-ui -- this draws in a closed shadow root in Onshape's page, which the shared tooltip's portal cannot reach. */}
           <Button variant="ghost" size="icon-sm" aria-label={`Close ${title}`} title="Close" onClick={onClose}>
@@ -222,7 +239,11 @@ function makeScreen(raw: ScreenRaw) {
   // The corner a floating panel is sized from: two short diagonal strokes, in the muted color.
   function Grip(handlers: ReturnType<typeof useDrag>) {
     return (
-      <span aria-hidden className="absolute right-0 bottom-0 flex size-4 cursor-nwse-resize touch-none items-end justify-end p-0.5 text-muted-foreground" {...handlers}>
+      <span
+        aria-hidden
+        className="absolute right-0 bottom-0 flex size-4 cursor-nwse-resize touch-none items-end justify-end p-0.5 text-muted-foreground"
+        {...handlers}
+      >
         <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
           <path d="M7 1 1 7M7 4.5 4.5 7" />
         </svg>
@@ -298,7 +319,8 @@ function makeScreen(raw: ScreenRaw) {
     const open = () => {
       if (shown) return;
       // The person can move and size a float panel, and cadflow keeps where they left it.
-      const move = (host: HTMLElement, at: string): Move | undefined => (declared.place === 'float' ? { host, moved: (box, how) => raw.moveFloat(at, box, how) } : undefined);
+      const move = (host: HTMLElement, at: string): Move | undefined =>
+        declared.place === 'float' ? { host, moved: (box, how) => raw.moveFloat(at, box, how) } : undefined;
       shown = mount(
         { place: 'panel', id },
         (host, at) => (
@@ -347,10 +369,12 @@ function makeScreen(raw: ScreenRaw) {
       ended = true;
       shown.close();
     };
-    const cancel = options.onCancel && (() => {
-      end();
-      options.onCancel!();
-    });
+    const cancel =
+      options.onCancel &&
+      (() => {
+        end();
+        options.onCancel!();
+      });
     const shown = mount({ place: 'message' }, () => <ProgressNote text={state.text} done={state.done} {...(cancel ? { onCancel: cancel } : {})} />);
     return Object.freeze({
       update(next: string, done?: number) {
@@ -391,7 +415,13 @@ function makeScreen(raw: ScreenRaw) {
 
   function ask(question: string, choices: string[]): Promise<string | null> {
     if (typeof question !== 'string' || question.trim() === '') return Promise.reject(invalid('Give ask a question.'));
-    if (!Array.isArray(choices) || choices.length < 1 || choices.length > 4 || !choices.every((c) => typeof c === 'string' && c.trim() !== '') || new Set(choices).size !== choices.length) {
+    if (
+      !Array.isArray(choices) ||
+      choices.length < 1 ||
+      choices.length > 4 ||
+      !choices.every((c) => typeof c === 'string' && c.trim() !== '') ||
+      new Set(choices).size !== choices.length
+    ) {
       return Promise.reject(invalid('Give ask one to four different choices, each a short label that names its action.'));
     }
     // The question holds the keyboard and pointer until it is answered, so Esc always answers it,
@@ -430,11 +460,13 @@ function makeScreen(raw: ScreenRaw) {
   function take(onEvent: (event: ScreenInput) => void, overView = true): () => void {
     if (off) throw off;
     let held = true;
-    unwrap(raw.take((event) => {
-      if (!held) return;
-      if (event.type === 'end') held = false;
-      onEvent(event);
-    }, overView));
+    unwrap(
+      raw.take((event) => {
+        if (!held) return;
+        if (event.type === 'end') held = false;
+        onEvent(event);
+      }, overView),
+    );
     return () => {
       if (!held) return;
       held = false;
@@ -453,7 +485,9 @@ function makeScreen(raw: ScreenRaw) {
     // A handler that throws is the package's own failure; input stays with it until Esc.
     const call = (fn: (() => unknown) | undefined) => {
       if (!fn) return;
-      Promise.resolve().then(fn).catch((error: unknown) => console.error(error));
+      Promise.resolve()
+        .then(fn)
+        .catch((error: unknown) => console.error(error));
     };
     return take((event) => {
       if (event.type === 'over') over = event.id;
@@ -464,7 +498,10 @@ function makeScreen(raw: ScreenRaw) {
       } else if (handlers.pointer) {
         const pointer = { type: event.phase, x: event.x, y: event.y, over: event.over === undefined ? over : event.over };
         if (event.phase !== 'click') call(() => handlers.pointer!(pointer));
-        else void raw.pointAt(event.x, event.y).then((answer) => call(() => handlers.pointer!({ ...pointer, at: 'value' in answer ? (answer.value as Point | null) : null })));
+        else
+          void raw
+            .pointAt(event.x, event.y)
+            .then((answer) => call(() => handlers.pointer!({ ...pointer, at: 'value' in answer ? (answer.value as Point | null) : null })));
       }
     });
   }
@@ -524,7 +561,12 @@ function makeScreen(raw: ScreenRaw) {
       const judge = async (id: string) => assess(await itemOf(id));
       const hint = () => {
         if (!hover) return null;
-        if (!hover.item || !kinds.includes(hover.item.kind)) return <span className="text-muted-foreground">Not {kinds[0] === 'edge' ? 'an' : 'a'} {wanted}</span>;
+        if (!hover.item || !kinds.includes(hover.item.kind))
+          return (
+            <span className="text-muted-foreground">
+              Not {kinds[0] === 'edge' ? 'an' : 'a'} {wanted}
+            </span>
+          );
         if (isPicked(hover.item) >= 0) return <span className="text-muted-foreground">{describe(hover.item)}, picked: click to take it off</span>;
         return hover.ok ? describe(hover.item) : <span className="text-muted-foreground">{describe(hover.item)} cannot be picked</span>;
       };
@@ -627,13 +669,15 @@ function makeScreen(raw: ScreenRaw) {
             hover = null;
             label?.render();
             if (event.id === null) return;
-            void judge(event.id).then((judged) => {
-              if (mine !== asked || done) return;
-              pending = false;
-              hover = judged;
-              label?.render();
-              if (again) reread();
-            }).catch((error: unknown) => finish(() => reject(error)));
+            void judge(event.id)
+              .then((judged) => {
+                if (mine !== asked || done) return;
+                pending = false;
+                hover = judged;
+                label?.render();
+                if (again) reread();
+              })
+              .catch((error: unknown) => finish(() => reject(error)));
             return;
           }
           if (event.type === 'pointer' && event.phase === 'move') return reread();
@@ -663,10 +707,15 @@ function makeScreen(raw: ScreenRaw) {
         // draw runs as a component, so what it throws turns off this package's interface as any component's would.
         const Body = () => draw(open);
         try {
-          const entry = mount({ place: 'dialog', row: key, dialog }, () => <Body />, false, () => {
-            shown.delete(dialog);
-            entry.close();
-          });
+          const entry = mount(
+            { place: 'dialog', row: key, dialog },
+            () => <Body />,
+            false,
+            () => {
+              shown.delete(dialog);
+              entry.close();
+            },
+          );
           shown.set(dialog, entry);
         } catch (error) {
           // The dialog closed as its row was made: there is nothing to show it in.

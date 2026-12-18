@@ -56,10 +56,18 @@ async function pair(userFolder: string, overlay: Page, client: ControlClient): P
   return out.join('').trim();
 }
 
-const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) => (error instanceof ControlError ? error.code : String(error)),
+  );
 
 const app = await launchOnshape({
-  files: { 'packages.json': '{ "on": ["acme.rounds"] }\n', 'packages/acme.rounds/manifest.json': JSON.stringify(manifest), 'packages/acme.rounds/page.js': page },
+  files: {
+    'packages.json': '{ "on": ["acme.rounds"] }\n',
+    'packages/acme.rounds/manifest.json': JSON.stringify(manifest),
+    'packages/acme.rounds/page.js': page,
+  },
 });
 const { client, userFolder, document, runCommand: run } = app;
 const profile = join(app.run, 'profile');
@@ -72,7 +80,14 @@ try {
   await logLine(client, 'acme.rounds: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
   const features = () => run('acme.rounds.features') as Promise<string[]>;
-  const start = await poll('the scratch Part Studio to show its features', async () => { const shown = await features(); return shown.length > 0 && shown; }, 20_000);
+  const start = await poll(
+    'the scratch Part Studio to show its features',
+    async () => {
+      const shown = await features();
+      return shown.length > 0 && shown;
+    },
+    20_000,
+  );
   saw(`the branch starts with: ${start.join(', ')}`);
   const { edges, face } = (await run('acme.rounds.edges')) as { edges: string[]; face: string };
   const radius = { value: 2, unit: 'mm' };
@@ -99,8 +114,14 @@ try {
   saw(`the program proposed: ${theirs.ok.title}`);
 
   // Each sees what it may: the control file's token both, the program only its own.
-  assert.deepEqual((await client.call(proposalsList, {})).proposals.map((p) => p.id), [theirs.ok.id, mine.ok.id]);
-  assert.deepEqual((await program.call(proposalsList, {})).proposals.map((p) => p.id), [theirs.ok.id]);
+  assert.deepEqual(
+    (await client.call(proposalsList, {})).proposals.map((p) => p.id),
+    [theirs.ok.id, mine.ok.id],
+  );
+  assert.deepEqual(
+    (await program.call(proposalsList, {})).proposals.map((p) => p.id),
+    [theirs.ok.id],
+  );
   assert.equal(await refusal(program.call(proposalsGet, { id: mine.ok.id })), 'proposal-not-found');
   assert.equal(await refusal(program.call(proposalsApply, { id: mine.ok.id })), 'proposal-not-found');
 
@@ -109,7 +130,10 @@ try {
   assert.equal((await program.call(proposalsCheck, { id: theirs.ok.id })).proposal.state, 'proposed');
 
   // Apply is refused as unsupported while it matches, and sends nothing.
-  const unsupported = await program.call(proposalsApply, { id: theirs.ok.id }).then(() => null, (error: unknown) => error as ControlError);
+  const unsupported = await program.call(proposalsApply, { id: theirs.ok.id }).then(
+    () => null,
+    (error: unknown) => error as ControlError,
+  );
   assert.equal(unsupported?.code, 'unsupported');
   saw(`apply while it matches: ${unsupported?.code}: ${unsupported?.message}`);
   assert.deepEqual(await features(), start, 'A refused apply adds no feature.');

@@ -6,7 +6,7 @@ import { OperationError } from '@cadflow/runtime/operations';
 import { registerBrowserCommands, sayFailures, type Browser } from './browser-commands.ts';
 
 describe('registerBrowserCommands', () => {
-  it("names each command with a first word no package can take", () => {
+  it('names each command with a first word no package can take', () => {
     const ids: string[] = [];
     registerBrowserCommands({ register: (spec: { id: string }) => ids.push(spec.id) } as unknown as Commands, {} as Browser);
     expect(ids.length).toBeGreaterThan(0);
@@ -95,7 +95,10 @@ describe('registerBrowserCommands', () => {
       const { commands, answered } = setUp();
       await commands.run('outside.refuse', { args: { id: 2 }, source: 'shell' });
       await commands.run('outside.allowAlways', { args: { id: 1 }, source: 'shell' });
-      expect(answered).toEqual([[false, 2], ['always', 1]]);
+      expect(answered).toEqual([
+        [false, 2],
+        ['always', 1],
+      ]);
     });
 
     it('chooses for the document on screen', async () => {
@@ -153,7 +156,12 @@ describe('registerBrowserCommands', () => {
     await commands.run('acme.views', { source: 'shell', shown: true }).catch(() => {});
     expect(said).toEqual(['No view is open.', 'No view is open.', 'acme.broken failed inside cadflow.']);
     // The log keeps what a bug threw, which the person is not shown.
-    expect(logged).toEqual(['acme.views: No view is open.', 'acme.views: No view is open.', 'acme.broken: TypeError: views is undefined', 'acme.views: No view is open.']);
+    expect(logged).toEqual([
+      'acme.views: No view is open.',
+      'acme.views: No view is open.',
+      'acme.broken: TypeError: views is undefined',
+      'acme.views: No view is open.',
+    ]);
   });
 
   it("says a package's command cannot run now, but not cadflow's own, whose buttons show only when it can", async () => {
@@ -203,7 +211,10 @@ describe('registerBrowserCommands', () => {
   it('adds nothing when the person cancels the folder dialog', async () => {
     const commands = new Commands();
     const screens: unknown[] = [];
-    registerBrowserCommands(commands, { shell: () => ({ setScreen: (screen: unknown) => screens.push(screen) }), chooseFolder: async () => null } as unknown as Browser);
+    registerBrowserCommands(commands, {
+      shell: () => ({ setScreen: (screen: unknown) => screens.push(screen) }),
+      chooseFolder: async () => null,
+    } as unknown as Browser);
     expect(await commands.run('packages.addFolder', { source: 'shell' })).toEqual({ value: undefined });
     expect(screens).toEqual([]);
   });

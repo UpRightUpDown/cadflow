@@ -98,7 +98,12 @@ export function registerBrowserOperations(
     const page = loaded ? tabs().contentsOf(tab.id) : null;
     const place = page ? await packages.pages.placeOf(page.id) : null;
     // As the tab is once its place is known. Asked of a window closed meanwhile, tabs() would open another.
-    const now = place === null ? tab : (tabs().list().find((open) => open.id === tab.id) ?? tab);
+    const now =
+      place === null
+        ? tab
+        : (tabs()
+            .list()
+            .find((open) => open.id === tab.id) ?? tab);
     return { tab: now, ...(place === null ? {} : { place }) };
   });
   operations.handle(tabsSwitch, ({ id }) => ({ tab: tabs().switch(id) }));
@@ -107,7 +112,12 @@ export function registerBrowserOperations(
   // goes through the chain.
   operations.handle(tabsClose, async ({ id }, caller) => {
     // Checked first, so a wrong id is tab-not-found.
-    if (!tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
+    if (
+      !tabs()
+        .list()
+        .some((tab) => tab.id === id)
+    )
+      throw new OperationError('tab-not-found', 'No open tab has that id.');
     await commands.run('tabs.close', { args: { id }, source: sourceOf(caller) });
     return {};
   });
@@ -129,7 +139,13 @@ export function registerBrowserOperations(
   });
 
   const openTab = (id: number | undefined) => {
-    if (id !== undefined && !tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
+    if (
+      id !== undefined &&
+      !tabs()
+        .list()
+        .some((tab) => tab.id === id)
+    )
+      throw new OperationError('tab-not-found', 'No open tab has that id.');
   };
   operations.handle(commandsList, ({ tab }) => (openTab(tab), { commands: commands.list(keymap.bindings, tab) }));
   operations.handle(commandsDescribe, ({ id }) => {
@@ -148,20 +164,26 @@ export function registerBrowserOperations(
     let refused: OperationError | undefined;
     const program = caller.program;
     const starting = () => {
-      if (program !== undefined && !programs.allows(program, needed)) throw (refused = new OperationError('not-allowed', `The program no longer has ${needed} access, so ${id} did not start.`));
+      if (program !== undefined && !programs.allows(program, needed))
+        throw (refused = new OperationError('not-allowed', `The program no longer has ${needed} access, so ${id} did not start.`));
     };
-    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller), starting, shown: caller.shows === true, ...(tab === undefined ? {} : { tab }) }).catch((error: unknown) => {
-      // The refusal stands over what the chain did next, such as an answer its result does not allow.
-      if (refused) throw refused;
-      // A command whose package is installed but not on, or went off while its chain ran, says so.
-      // So does one whose package cannot be used, whose manifest cadflow could not read.
-      const off = error instanceof OperationError && error.code === 'command-not-found' ? (packages.describeCommand(id)?.unavailable ?? packages.unusableOwner(id)) : undefined;
-      if (off?.code === 'package-off') throw new OperationError('package-off', off.message, { cause: error });
-      // A command's own error, such as a folder that holds no package, is its failure, not a bug in
-      // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.
-      if (!(error instanceof OperationError) || error.code in commandsRun.errors) throw error;
-      throw new OperationError('failed', error.message, { cause: error });
-    });
+    const { value, stoppedBy } = await commands
+      .run(id, { args, source: sourceOf(caller), starting, shown: caller.shows === true, ...(tab === undefined ? {} : { tab }) })
+      .catch((error: unknown) => {
+        // The refusal stands over what the chain did next, such as an answer its result does not allow.
+        if (refused) throw refused;
+        // A command whose package is installed but not on, or went off while its chain ran, says so.
+        // So does one whose package cannot be used, whose manifest cadflow could not read.
+        const off =
+          error instanceof OperationError && error.code === 'command-not-found'
+            ? (packages.describeCommand(id)?.unavailable ?? packages.unusableOwner(id))
+            : undefined;
+        if (off?.code === 'package-off') throw new OperationError('package-off', off.message, { cause: error });
+        // A command's own error, such as a folder that holds no package, is its failure, not a bug in
+        // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.
+        if (!(error instanceof OperationError) || error.code in commandsRun.errors) throw error;
+        throw new OperationError('failed', error.message, { cause: error });
+      });
     if (refused && !stoppedBy) throw refused;
     return { ...(value === undefined ? {} : { result: value as never }), ...(stoppedBy ? { stoppedBy } : {}) };
   });
@@ -207,11 +229,15 @@ export function registerBrowserOperations(
   }
   operations.handle(packagesAllowOutside, ({ id, allowed }, caller) => {
     // The person's own choice: a program may take it back, never give it to itself.
-    if (caller.via === 'outside' && allowed) throw new OperationError('not-allowed', 'Only you can let outside programs call a package, on the Packages screen.');
+    if (caller.via === 'outside' && allowed)
+      throw new OperationError('not-allowed', 'Only you can let outside programs call a package, on the Packages screen.');
     return { package: packages.allowOutside(id, allowed) };
   });
   operations.handle(packagesDocs, ({ id }) => packages.docs(id));
-  operations.handle(functionsCall, async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : tabs().pageOf(tab))) as never);
+  operations.handle(
+    functionsCall,
+    async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : tabs().pageOf(tab))) as never,
+  );
   operations.handle(packagesLog, async ({ id, ...args }, caller) => {
     const read = await packages.log(id, args);
     // What a failure was given may be a key's preset, which only full access sees.
@@ -245,7 +271,10 @@ export function registerBrowserOperations(
       return { setting: settings.set(id, path) };
     } catch (error) {
       if (!(error instanceof OperationError) || error.code !== 'invalid-value') throw error;
-      throw new OperationError('invalid-value', `cadflow cannot give ${path} to a package: it holds your user folder or cadflow's profile, or lies inside cadflow's own packages.`);
+      throw new OperationError(
+        'invalid-value',
+        `cadflow cannot give ${path} to a package: it holds your user folder or cadflow's profile, or lies inside cadflow's own packages.`,
+      );
     }
   });
   operations.handle(settingsReset, ({ id }, caller) => {
@@ -254,12 +283,14 @@ export function registerBrowserOperations(
   });
   // A preset is the person's: a program that may only read or act sees that a binding has one, not its values.
   operations.handle(keysList, (_args, caller) => ({
-    bindings: caller.access === 'full' ? keymap.bindings : keymap.bindings.map(({ args, ...binding }) => (args ? { ...binding, argsHidden: true as const } : binding)),
+    bindings:
+      caller.access === 'full' ? keymap.bindings : keymap.bindings.map(({ args, ...binding }) => (args ? { ...binding, argsHidden: true as const } : binding)),
     problems: keymap.problems,
   }));
   // A key runs its command as the person, so a program binding one to their answers would answer for them.
   const bindable = (command: string, caller: { via: string }) => {
-    if (caller.via === 'outside' && commands.forPerson(command)) throw new OperationError('not-allowed', 'Only you can bind a key to this command, on the Keys screen.');
+    if (caller.via === 'outside' && commands.forPerson(command))
+      throw new OperationError('not-allowed', 'Only you can bind a key to this command, on the Keys screen.');
   };
   operations.handle(keysAdd, ({ keys, command, inText, args }, caller) => {
     bindable(command, caller);
@@ -287,7 +318,11 @@ export function registerBrowserOperations(
     // A program that could choose would choose to change freely.
     if (caller.via === 'outside') throw new OperationError('not-allowed', 'Only you can choose what a program may do to your models, on the Programs screen.');
     const program = programs.setChanges(id, changes, document);
-    log.write('info', 'control', `${program.name} ${changes === null ? 'forgets its choice' : `may ${changes === 'allow' ? 'change' : changes === 'ask' ? 'ask to change' : 'only read'} models`}${document ? ` in ${document.name}` : ''}.`);
+    log.write(
+      'info',
+      'control',
+      `${program.name} ${changes === null ? 'forgets its choice' : `may ${changes === 'allow' ? 'change' : changes === 'ask' ? 'ask to change' : 'only read'} models`}${document ? ` in ${document.name}` : ''}.`,
+    );
     return { program };
   });
   operations.handle(programsDecline, () => {

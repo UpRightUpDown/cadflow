@@ -104,7 +104,9 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
             }}
             className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-foreground outline-none select-none focus:bg-hover active:bg-pressed disabled:pointer-events-none disabled:opacity-40"
           >
-            {entry.checked !== undefined && <Check aria-hidden className={cn('size-3.5 shrink-0 text-primary', !entry.checked && 'invisible')} strokeWidth={1.75} />}
+            {entry.checked !== undefined && (
+              <Check aria-hidden className={cn('size-3.5 shrink-0 text-primary', !entry.checked && 'invisible')} strokeWidth={1.75} />
+            )}
             <span className="min-w-0 flex-1 truncate">{entry.label}</span>
           </button>
         ),

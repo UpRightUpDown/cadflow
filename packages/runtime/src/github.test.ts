@@ -5,7 +5,10 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GitHub, repoOf } from './github.ts';
 
-type Route = (url: URL, headers: Record<string, string | string[] | undefined>) => { status?: number; headers?: Record<string, string>; body?: string | Buffer } | undefined;
+type Route = (
+  url: URL,
+  headers: Record<string, string | string[] | undefined>,
+) => { status?: number; headers?: Record<string, string>; body?: string | Buffer } | undefined;
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -40,7 +43,10 @@ function releaseServer(options: { manifest?: unknown; archive?: Buffer; assets?:
       const names = options.assets ?? ids;
       return {
         headers: { etag: '"v1"', 'content-type': 'application/json' },
-        body: JSON.stringify({ tag_name: 'v1.0.0', assets: names.map((name) => ({ id: ids.indexOf(name) + 1, name, size: 1, browser_download_url: `https://elsewhere.example/${name}` })) }),
+        body: JSON.stringify({
+          tag_name: 'v1.0.0',
+          assets: names.map((name) => ({ id: ids.indexOf(name) + 1, name, size: 1, browser_download_url: `https://elsewhere.example/${name}` })),
+        }),
       };
     }
     if (headers.accept !== 'application/octet-stream') return undefined;
@@ -116,8 +122,13 @@ describe('GitHub releases', () => {
   it('follows a download only to GitHub over HTTPS, or to the test server', async () => {
     const origin = await serve((url) => (url.pathname === '/away' ? { status: 302, headers: { location: 'http://example.com/archive.zip' } } : undefined));
     const github = new GitHub({ testServer: origin });
-    await expect(github.download({ repo: 'acme/notes', tag: 'v1', archive: 'a.zip', url: `${origin}/away`, sha512 })).rejects.toMatchObject({ code: 'github-failed', message: expect.stringContaining('example.com') });
-    await expect(new GitHub({}).download({ repo: 'acme/notes', tag: 'v1', archive: 'a.zip', url: 'http://github.com/a.zip', sha512 })).rejects.toMatchObject({ code: 'github-failed' });
+    await expect(github.download({ repo: 'acme/notes', tag: 'v1', archive: 'a.zip', url: `${origin}/away`, sha512 })).rejects.toMatchObject({
+      code: 'github-failed',
+      message: expect.stringContaining('example.com'),
+    });
+    await expect(new GitHub({}).download({ repo: 'acme/notes', tag: 'v1', archive: 'a.zip', url: 'http://github.com/a.zip', sha512 })).rejects.toMatchObject({
+      code: 'github-failed',
+    });
   });
 
   it('takes a test server only on this computer', () => {

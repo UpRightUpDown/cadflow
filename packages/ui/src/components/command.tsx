@@ -13,10 +13,7 @@ export function CommandInput({ className, ...props }: ComponentProps<typeof Comm
   return (
     <div className="flex h-11 items-center gap-2 border-b border-border px-3">
       <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
-      <CommandPrimitive.Input
-        className={cn('h-full w-full bg-transparent text-md outline-none placeholder:text-muted-foreground', className)}
-        {...props}
-      />
+      <CommandPrimitive.Input className={cn('h-full w-full bg-transparent text-md outline-none placeholder:text-muted-foreground', className)} {...props} />
     </div>
   );
 }

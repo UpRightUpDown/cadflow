@@ -74,7 +74,11 @@ interface Unavailable {
  * Packages set it; without one a command just runs. `settle` checks what the chain ended with, and
  * throws for an answer the command may not give, so a chain tells its packages only a checked answer.
  */
-type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, options: { unchained: boolean; settle: (outcome: Outcome) => Outcome; tab?: number }) => Promise<Outcome>;
+type CommandChain = (
+  event: CommandEvent,
+  final: (event: CommandEvent) => Promise<unknown>,
+  options: { unchained: boolean; settle: (outcome: Outcome) => Outcome; tab?: number },
+) => Promise<Outcome>;
 
 /** How a command was asked for, before its chain: its arguments, and the tab a caller named, never one taken from what is on screen. */
 export interface Asked {
@@ -252,7 +256,8 @@ export class Commands {
   async #run(id: string, options: RunOptions): Promise<Outcome> {
     const spec = this.#specs.get(id);
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
-    if (spec.person && options.source === 'outside') throw new OperationError('not-allowed', `Only you can ${spec.title.charAt(0).toLowerCase()}${spec.title.slice(1)}, from a key or the palette.`);
+    if (spec.person && options.source === 'outside')
+      throw new OperationError('not-allowed', `Only you can ${spec.title.charAt(0).toLowerCase()}${spec.title.slice(1)}, from a key or the palette.`);
     const by = options.package === undefined ? {} : { package: options.package };
     const done = { command: id, source: options.source, ...by };
     const refuse = (error: OperationError) => {
@@ -261,7 +266,8 @@ export class Commands {
       return error;
     };
     // A command that does not act in a tab is refused one, rather than run somewhere else.
-    if (options.tab !== undefined && !spec.inTab) throw refuse(new OperationError('not-in-tab', `${spec.title} does not run in a tab, so it cannot be given one.`));
+    if (options.tab !== undefined && !spec.inTab)
+      throw refuse(new OperationError('not-in-tab', `${spec.title} does not run in a tab, so it cannot be given one.`));
     const tab = options.tab === undefined ? {} : { tab: options.tab };
     const asked: Asked = { args: options.args ?? {}, ...tab };
     const ready = options.source === 'outside' ? spec.ready?.(asked) : null;
@@ -295,7 +301,11 @@ export class Commands {
     const final = forTheSameCaller(async (passed: CommandEvent) => {
       const now = this.#specs.get(id);
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
-      if (now !== spec) throw new OperationError('command-changed', `${spec.title} changed while it waited to run, as when its package reloads, so it did not run. Run it again.`);
+      if (now !== spec)
+        throw new OperationError(
+          'command-changed',
+          `${spec.title} changed while it waited to run, as when its package reloads, so it did not run. Run it again.`,
+        );
       const checked = checkedArgs(spec, passed.args, true, options.source);
       options.starting?.();
       const value = await spec.run(checked, captured, options.package);
@@ -310,7 +320,9 @@ export class Commands {
       // No package's handler stands between the person and a command only they run, as Allow; nor
       // between anyone and an unchained one, which a package must not stop or redirect.
       // The answer is checked again here, whatever the chain did with it.
-      const outcome = settle(spec.person ? { value: await final(event) } : await this.#chain(event, final, { unchained: spec.unchained === true, settle, ...tab }));
+      const outcome = settle(
+        spec.person ? { value: await final(event) } : await this.#chain(event, final, { unchained: spec.unchained === true, settle, ...tab }),
+      );
       this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done, undefined, options.shown);
       return outcome;
     } catch (error) {
@@ -329,7 +341,8 @@ export class Commands {
 // give other edges. missing-args is a pick that found nothing selected.
 export const keptCommandCodes: readonly string[] = ['refused', 'canceled', 'stale', 'wrong-target', 'incomplete', 'missing-args'];
 
-const whyNot = (spec: CommandSpec, asked: Asked): Unavailable => spec.unavailable?.(asked) ?? { code: 'not-available', message: `${spec.title} cannot run ${asked.tab === undefined ? 'now' : 'in that tab now'}.` };
+const whyNot = (spec: CommandSpec, asked: Asked): Unavailable =>
+  spec.unavailable?.(asked) ?? { code: 'not-available', message: `${spec.title} cannot run ${asked.tab === undefined ? 'now' : 'in that tab now'}.` };
 
 /**
  * A typed command's arguments with its defaults filled in, or the error that names each field that
@@ -343,16 +356,19 @@ function checkedArgs(spec: CommandSpec, given: JsonObject, chained: boolean, sou
   const picks = spec.picks ?? [];
   const unpicked: FieldProblem[] = [];
   if (source === 'outside') {
-    for (const name of picks.filter(left)) unpicked.push({ path: name, message: 'An outside program names the edges, with the observation they were read against: cadflow opens no picker for it' });
+    for (const name of picks.filter(left))
+      unpicked.push({ path: name, message: 'An outside program names the edges, with the observation they were read against: cadflow opens no picker for it' });
   }
-  if (picks.some((name) => !left(name)) && left('observation')) unpicked.push({ path: 'observation', message: 'Give the observation the edges were read against, as model.observation or an earlier read answered it' });
+  if (picks.some((name) => !left(name)) && left('observation'))
+    unpicked.push({ path: 'observation', message: 'Give the observation the edges were read against, as model.observation or an earlier read answered it' });
   const filled = filledArgs(spec.title, spec.args, spec.defaults, given, chained);
   if (unpicked.length > 0) {
     // The caller hears what is missing first, as for any field; a package in its chain hears all that does not fit.
     const more = 'error' in filled && (chained || filled.error.code === 'missing-args') ? filled.error.fields : [];
     const fields = [...unpicked, ...more.filter((f) => !unpicked.some((u) => u.path === f.path))];
     // As for any field: only the caller leaves one out, and a package in its chain that drops one passed on arguments that do not fit.
-    if (chained) throw new OperationError('invalid-args', `${spec.title} cannot take the arguments a package in its chain passed on: ${fieldsText(fields)}.`, { fields });
+    if (chained)
+      throw new OperationError('invalid-args', `${spec.title} cannot take the arguments a package in its chain passed on: ${fieldsText(fields)}.`, { fields });
     throw new OperationError('missing-args', `${spec.title} needs ${fields.map((m) => m.path).join(', ')}.`, { fields });
   }
   if ('error' in filled) throw new OperationError(filled.error.code, filled.error.message, { fields: filled.error.fields });
@@ -364,6 +380,9 @@ function checkedResult(spec: CommandSpec, value: unknown, who: string): unknown 
   if (!spec.result) return value;
   const checked = value === undefined ? null : value;
   const wrong = problemsWith(spec.result, checked);
-  if (wrong.length > 0) throw new OperationError('invalid-result', `${who} answered ${spec.id} with something its manifest does not allow: ${fieldsText(wrong)}.`, { fields: wrong });
+  if (wrong.length > 0)
+    throw new OperationError('invalid-result', `${who} answered ${spec.id} with something its manifest does not allow: ${fieldsText(wrong)}.`, {
+      fields: wrong,
+    });
   return checked;
 }

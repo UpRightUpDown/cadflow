@@ -12,7 +12,9 @@ export default class SlowTests implements Reporter {
   onTestModuleEnd(module: TestModule): void {
     const seconds = module.diagnostic().duration / 1000;
     if (seconds <= budgetSeconds) return;
-    console.error(`${module.moduleId} took ${Math.round(seconds)} s, over the ${budgetSeconds} s one test file may take. Use vi.useFakeTimers() instead of waiting in real time.`);
+    console.error(
+      `${module.moduleId} took ${Math.round(seconds)} s, over the ${budgetSeconds} s one test file may take. Use vi.useFakeTimers() instead of waiting in real time.`,
+    );
     process.exitCode = 1;
   }
 }

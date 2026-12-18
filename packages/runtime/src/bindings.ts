@@ -74,7 +74,10 @@ export function resolveBindings(
       continue;
     }
     if (!known && !removes) {
-      problems.push({ line, message: off.has(id) ? `${id} belongs to a package that is off. Its keys work again when it is on.` : `There is no command named ${id}.` });
+      problems.push({
+        line,
+        message: off.has(id) ? `${id} belongs to a package that is off. Its keys work again when it is on.` : `There is no command named ${id}.`,
+      });
       continue;
     }
     if (!known && !off.has(id)) {
@@ -99,7 +102,15 @@ export function resolveBindings(
         if (entries[i]!.source === 'cadflow' && entries[i]!.command === id && entries[i]!.keys === text) entries.splice(i, 1);
       }
     } else {
-      entries.push({ keys: text, chords, command: id, source: 'you', inText: inText ?? false, ...(index === undefined ? {} : { entry: index }), ...(args ? { args } : {}) });
+      entries.push({
+        keys: text,
+        chords,
+        command: id,
+        source: 'you',
+        inText: inText ?? false,
+        ...(index === undefined ? {} : { entry: index }),
+        ...(args ? { args } : {}),
+      });
     }
   }
 
@@ -114,9 +125,7 @@ export function resolveBindings(
   return {
     problems,
     bindings: entries.map((entry, index) => {
-      const clashes = entries.filter(
-        (other) => other !== entry && (startsWith(other.chords, entry.chords) || startsWith(entry.chords, other.chords)),
-      );
+      const clashes = entries.filter((other) => other !== entry && (startsWith(other.chords, entry.chords) || startsWith(entry.chords, other.chords)));
       const { chords: _chords, ...binding } = entry;
       return { ...binding, runs: runsWhen(index, false), runsInText: runsWhen(index, true), clashesWith: clashes.map((other) => other.command) };
     }),
@@ -139,7 +148,11 @@ interface Dispatchable {
  * one, or matches none. In a text box, a binding whose keys so far include one that types text is
  * left out unless it applies there, so the text is typed, even partway through a sequence.
  */
-function decide(bindings: readonly Dispatchable[], sequence: Chord[], inText: boolean): { kind: 'run'; index: number } | { kind: 'wait'; longer: Dispatchable[] } | { kind: 'none' } {
+function decide(
+  bindings: readonly Dispatchable[],
+  sequence: Chord[],
+  inText: boolean,
+): { kind: 'run'; index: number } | { kind: 'wait'; longer: Dispatchable[] } | { kind: 'none' } {
   let candidates = bindings
     .map((binding, index) => ({ binding, index }))
     .filter(({ binding }) => startsWith(binding.chords, sequence) && !(inText && !binding.inText && sequence.some(typesText)));
@@ -170,7 +183,14 @@ export class KeyDispatcher {
     // kept, in the order resolveBindings gives, where a later one wins: the winner is picked at each
     // press among those that may run there, so one that applies in text boxes runs in one even
     // when another of the same keys wins elsewhere.
-    this.#bindings = bindings.map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText, source: b.source, ...(b.args ? { args: b.args } : {}), ...(b.package ? { package: b.package } : {}) }));
+    this.#bindings = bindings.map((b) => ({
+      chords: parseKeys(b.keys, '') ?? [],
+      command: b.command,
+      inText: b.inText,
+      source: b.source,
+      ...(b.args ? { args: b.args } : {}),
+      ...(b.package ? { package: b.package } : {}),
+    }));
     this.#pending = [];
   }
 
@@ -196,7 +216,7 @@ export class KeyDispatcher {
       this.#pending = [];
       return this.press(chord, inText, now, usable, held);
     }
-    const kept = decision.kind === 'wait' ? decision.longer.some((b) => held?.(b.command) ?? true) : held?.(bindings[decision.index]!.command) ?? true;
+    const kept = decision.kind === 'wait' ? decision.longer.some((b) => held?.(b.command) ?? true) : (held?.(bindings[decision.index]!.command) ?? true);
     if (!kept) {
       this.#pending = [];
       return { kind: 'pass' };

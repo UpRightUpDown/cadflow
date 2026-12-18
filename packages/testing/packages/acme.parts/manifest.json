@@ -16,7 +16,12 @@
     { "id": "acme.parts.show", "title": "Show the parts list", "places": ["onshape"] }
   ],
   "settings": [
-    { "id": "acme.parts.folder", "title": "Parts folder", "description": "The folder that holds parts.csv, one part and its count on each line.", "type": "folder" }
+    {
+      "id": "acme.parts.folder",
+      "title": "Parts folder",
+      "description": "The folder that holds parts.csv, one part and its count on each line.",
+      "type": "folder"
+    }
   ],
   "functions": [
     {

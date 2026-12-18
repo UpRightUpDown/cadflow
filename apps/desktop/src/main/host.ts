@@ -16,4 +16,6 @@ startHost({
 // Without cadflow there is no one to answer: a host never outlives it.
 process.on('disconnect', () => process.exit(0));
 // A promise the package's code let fail is the package's to handle; it does not stop the host.
-process.on('unhandledRejection', () => process.send?.({ type: 'log', level: 'error', message: 'A promise in the host code failed and nothing handled it.' }, undefined, undefined, () => {}));
+process.on('unhandledRejection', () =>
+  process.send?.({ type: 'log', level: 'error', message: 'A promise in the host code failed and nothing handled it.' }, undefined, undefined, () => {}),
+);

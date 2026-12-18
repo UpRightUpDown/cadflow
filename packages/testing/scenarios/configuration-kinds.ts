@@ -14,10 +14,14 @@ const app = await launchOnshape({
   },
 });
 const { document, assembly, client } = app;
-type Configuration = { inputs: { id: string; name: string; type: string; units?: string; min?: number; max?: number; default: string | boolean }[]; values: Record<string, string | boolean> };
+type Configuration = {
+  inputs: { id: string; name: string; type: string; units?: string; min?: number; max?: number; default: string | boolean }[];
+  values: Record<string, string | boolean>;
+};
 // Runs code in Acme views' world, in the tab given, and answers what it returns, or the code of the
 // error it threw.
-const evaluate = (tab: number, code: string) => app.evaluate('acme.views', code, tab).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
+const evaluate = (tab: number, code: string) =>
+  app.evaluate('acme.views', code, tab).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const done = <T>(answer: unknown) => {
   const refused = answer as { code?: unknown; message?: unknown } | null;
   if (typeof refused?.code === 'string') throw new Error(`Refused: ${String(refused.message)}`);
@@ -66,9 +70,13 @@ try {
 
   // Part 1 into Assembly 1 in values of each kind, by the inputs' names.
   const tab = (await client.call(tabsOpen, { url: assembly })).tab.id;
-  const configurationOf = async (instance: string) => done<Configuration>(await evaluate(tab, `return await cadflow.assembly.configuration(${JSON.stringify(instance)});`)).values;
+  const configurationOf = async (instance: string) =>
+    done<Configuration>(await evaluate(tab, `return await cadflow.assembly.configuration(${JSON.stringify(instance)});`)).values;
   const insertion = done<{ refs: Record<string, string> }>(
-    await evaluate(tab, `return await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'shaft', configuration: { 'Shaft length': '150 mm', Count: 3, Chamfered: true, Label: 'C', Size: 'Large' } } }]);`),
+    await evaluate(
+      tab,
+      `return await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'shaft', configuration: { 'Shaft length': '150 mm', Count: 3, Chamfered: true, Label: 'C', Size: 'Large' } } }]);`,
+    ),
   );
   const shaft = insertion.refs.shaft!;
   // Onshape keeps an instance's length in meters, read back in the input's own units.
@@ -77,7 +85,12 @@ try {
   saw(`inserted in ${JSON.stringify(inserted)}`);
 
   // The instance set to other values of each kind; the input left out keeps its value.
-  done(await evaluate(tab, `return await cadflow.assembly.change([{ configure: ${JSON.stringify(shaft)}, values: { Shaft_length: 5, Count: '4', Chamfered: false, Label: 'D' } }]);`));
+  done(
+    await evaluate(
+      tab,
+      `return await cadflow.assembly.change([{ configure: ${JSON.stringify(shaft)}, values: { Shaft_length: 5, Count: '4', Chamfered: false, Label: 'D' } }]);`,
+    ),
+  );
   const configured = await configurationOf(shaft);
   assert.deepEqual(configured, { List_cadflowSize: 'Large', Shaft_length: '5 in', Count: '4', Chamfered: false, Label: 'D' });
   saw(`configured to ${JSON.stringify(configured)}`);

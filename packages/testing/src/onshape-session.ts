@@ -31,14 +31,20 @@ export const quietStart = '{ "tabs.restore": false, "tabs.home": "https://exampl
  * once the document shows. A user folder with no settings yet gets `quietStart`. If the session has
  * ended, it quits the app and throws.
  */
-export async function startSignedIn(options: Parameters<typeof startWithDevtools>[0], address: string): Promise<Awaited<ReturnType<typeof startWithDevtools>> & { tab: number }> {
+export async function startSignedIn(
+  options: Parameters<typeof startWithDevtools>[0],
+  address: string,
+): Promise<Awaited<ReturnType<typeof startWithDevtools>> & { tab: number }> {
   const started = await startOnSession(options);
   try {
     const before = new Set((await started.client.call(tabsList, {})).tabs.map((each) => each.id));
     // tabs.open answers once the page says where it is, which a page Onshape never finishes does
     // not, so the run finds the new tab itself and `shows` keeps the time limit.
     started.client.call(tabsOpen, { url: address }).catch(() => {});
-    const tab = await poll('the tab for the Onshape document to open', async () => (await started.client.call(tabsList, {})).tabs.find((each) => !before.has(each.id))?.id);
+    const tab = await poll(
+      'the tab for the Onshape document to open',
+      async () => (await started.client.call(tabsList, {})).tabs.find((each) => !before.has(each.id))?.id,
+    );
     await shows(started.client, tab, address);
     return { ...started, tab };
   } catch (error) {
@@ -79,7 +85,9 @@ async function sessionKept(env: NodeJS.ProcessEnv): Promise<boolean> {
   try {
     const { client, quit } = await startOnSession({ userFolder: join(run, 'user'), profile, env });
     try {
-      const seen = await onOnshape(client, profile, (page) => poll('Onshape to say whether the kept session signs a new profile in', () => page.read<string | null>(session)));
+      const seen = await onOnshape(client, profile, (page) =>
+        poll('Onshape to say whether the kept session signs a new profile in', () => page.read<string | null>(session)),
+      );
       return seen === 'signed-in';
     } finally {
       await quit();
@@ -106,8 +114,14 @@ async function shows(client: ControlClient, tab: number, address: string): Promi
   }).catch((error: unknown) => {
     // On the document's own address, signing in again is unlikely to help: the page did not finish
     // loading, or the toolkit does not recognize it.
-    const why = last && documentIdOf(last) === documentIdOf(address) ? "the page did not finish loading, or the toolkit does not recognize Onshape's page." : `the shared Onshape test session may have ended. ${ask}`;
-    throw new Error(`The tab did not show the Onshape document within a minute, and Onshape did not ask for a sign-in. It was last on ${last ?? 'no address'}, so ${why}`, { cause: error });
+    const why =
+      last && documentIdOf(last) === documentIdOf(address)
+        ? "the page did not finish loading, or the toolkit does not recognize Onshape's page."
+        : `the shared Onshape test session may have ended. ${ask}`;
+    throw new Error(
+      `The tab did not show the Onshape document within a minute, and Onshape did not ask for a sign-in. It was last on ${last ?? 'no address'}, so ${why}`,
+      { cause: error },
+    );
   });
   if (seen === 'ended') throw new Error(`The shared Onshape test session has ended. ${ask}`);
 }
@@ -126,7 +140,13 @@ if (import.meta.main) {
   const inside = findPage(keptProfile, "Onshape's sign-in page", (url) => url.startsWith('https://cad.onshape.com/')).then((page) =>
     poll('a sign-in', async () => (await page.read(session)) === 'signed-in', 30 * 60_000).finally(() => page.close()),
   );
-  const signedIn = await Promise.race([inside.then(() => true, () => false), exited.then(() => false)]);
+  const signedIn = await Promise.race([
+    inside.then(
+      () => true,
+      () => false,
+    ),
+    exited.then(() => false),
+  ]);
   // Quit by cadflow itself, so Chromium writes its cookie store whole. The person may have closed the
   // window already, and outside control stops answering first.
   await quit();
@@ -140,8 +160,14 @@ if (import.meta.main) {
     unchecked = error instanceof Error ? error.message : String(error);
   }
   if (kept) console.log(`Signed in. Test runs now start from the session kept in ${keptProfile}.`);
-  else if (unchecked) console.log(`Onshape let you in, but checking that a new profile with a copy of the cookie store kept in ${keptProfile} is signed in did not finish:\n${unchecked}\nRun \`npm run sign-in\` again.`);
-  else if (signedIn) console.log(`Onshape let you in, but a new profile with a copy of the cookie store kept in ${keptProfile} is not signed in, so test runs would not be. Run \`npm run sign-in\` again.`);
+  else if (unchecked)
+    console.log(
+      `Onshape let you in, but checking that a new profile with a copy of the cookie store kept in ${keptProfile} is signed in did not finish:\n${unchecked}\nRun \`npm run sign-in\` again.`,
+    );
+  else if (signedIn)
+    console.log(
+      `Onshape let you in, but a new profile with a copy of the cookie store kept in ${keptProfile} is not signed in, so test runs would not be. Run \`npm run sign-in\` again.`,
+    );
   else console.log('Onshape did not let you in before cadflow closed. Run `npm run sign-in` again.');
   process.exit(kept ? 0 : 1);
 }

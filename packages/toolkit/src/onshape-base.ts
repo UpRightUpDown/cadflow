@@ -57,7 +57,9 @@ export function tryAgain(error: unknown): string {
 export const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
 /** Whether `value` has a method of each name. */
 export const has = (value: unknown, ...names: string[]) =>
-  (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
+  (typeof value === 'object' || typeof value === 'function') &&
+  value !== null &&
+  names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
 type Sends = 'callAndPromise' | 'send' | 'sendUndoRedo';
 const callAny = (target: unknown, name: string, args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
 /** Calls `target[name]`. A message goes to Onshape through `sendToOnshape` instead, so `call` takes no method that sends one. */
@@ -75,7 +77,10 @@ export function sendToOnshape(target: unknown, method: Sends, message: object, .
   const name = typeof named.getMessageName === 'function' ? named.getMessageName() : undefined;
   const drag = typeof name === 'string' && name.startsWith('ui.assembly.drag.') && 'measureDuringDragCall' in named && named.measureDuringDragCall == null;
   if (name === 'assembly.GBTUniqueMatrixTransformOccurrences' || drag) {
-    throw fail('failed', `cadflow did not send ${String(name)}${drag ? ' without a measureDuringDragCall' : ''}: Onshape never answers it, and every later change to this tab would wait for minutes.`);
+    throw fail(
+      'failed',
+      `cadflow did not send ${String(name)}${drag ? ' without a measureDuringDragCall' : ''}: Onshape never answers it, and every later change to this tab would wait for minutes.`,
+    );
   }
   return callAny(target, method, [message, ...rest]);
 }
@@ -87,7 +92,11 @@ export const oneNamed = (given: string, items: { id: string; name: string }[], [
   if (items.some((item) => item.id === given)) return given;
   const named = items.filter((item) => item.name === given);
   if (named.length === 1) return named[0]!.id;
-  if (named.length > 1) throw fail('not-found', `${where} has ${named.length} ${plural} named ${given}: give its id, one of ${named.map((item) => item.id).join(', ')}, or rename one.`);
+  if (named.length > 1)
+    throw fail(
+      'not-found',
+      `${where} has ${named.length} ${plural} named ${given}: give its id, one of ${named.map((item) => item.id).join(', ')}, or rename one.`,
+    );
   const names = items.map((item) => item.name);
   const listed = names.length > 40 ? `${names.slice(0, 40).join(', ')} and ${names.length - 40} more` : names.join(', ') || 'none';
   throw fail('not-found', `${where} has no ${what} named ${given}. Its ${plural} are ${listed}.`);
@@ -359,7 +368,8 @@ export function pageWorld(root: unknown = globalThis) {
     }
   }
   // A function of the open document or the tab on screen.
-  const ofDocument = (fn: ToolkitFunction) => fn.document === true || fn.places !== undefined || (Array.isArray(fn.needs) && (fn.needs.includes('documentModel') || fn.needs.includes('activeElement')));
+  const ofDocument = (fn: ToolkitFunction) =>
+    fn.document === true || fn.places !== undefined || (Array.isArray(fn.needs) && (fn.needs.includes('documentModel') || fn.needs.includes('activeElement')));
   // What the page runtime holds until Onshape has opened the document: those, and any function that
   // needs a piece of Onshape's page. Every piece is looked for in a document, so until then a piece
   // not found yet would read as off.
@@ -389,7 +399,9 @@ export function pageWorld(root: unknown = globalThis) {
       const flagged: Record<string, SentFlags> = {};
       // Only an entry's own flags count, whatever the page has added to every object.
       for (const [name, fn] of Object.entries(functions)) {
-        const flags: Record<string, unknown> = Object.fromEntries((['own', 'owner', 'bound', 'inTurn'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]));
+        const flags: Record<string, unknown> = Object.fromEntries(
+          (['own', 'owner', 'bound', 'inTurn'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]),
+        );
         if (held(fn)) flags.document = true;
         if (Object.keys(flags).length > 0) flagged[name] = flags as SentFlags;
       }
@@ -444,15 +456,26 @@ export function pageWorld(root: unknown = globalThis) {
         // The page runtime holds such a call until the document is open; one that comes anyway with no
         // tab on screen finds no place to read, which is no reason to call it the wrong place. One sent
         // in turn after a step may meet a tab still loading, which each function tells for itself.
-        if (ofDocument(fn) && shown() === undefined) throw fail('not-available', `${name} needs the document open with its tab on screen, and Onshape has none on screen. Onshape itself is fine.`);
+        if (ofDocument(fn) && shown() === undefined)
+          throw fail('not-available', `${name} needs the document open with its tab on screen, and Onshape has none on screen. Onshape itself is fine.`);
         const here = fn.places ? place() : null;
         if (fn.places && !fn.places.includes(here!)) {
           // The place is read through these two: with one off, it is not known, so say which.
           need(name, ['documentModel', 'activeElement']);
-          return { error: { code: 'wrong-place', message: `${name} works only in ${fn.places.map((p) => placeNames[p]).join(' or ')}, and the tab on screen is ${placeNames[here!]}.` } };
+          return {
+            error: {
+              code: 'wrong-place',
+              message: `${name} works only in ${fn.places.map((p) => placeNames[p]).join(' or ')}, and the tab on screen is ${placeNames[here!]}.`,
+            },
+          };
         }
         const value = fn.run(given);
-        return value instanceof Promise ? value.then((settled: unknown) => ({ value: settled }), (error: unknown) => answer(name, error)) : { value };
+        return value instanceof Promise
+          ? value.then(
+              (settled: unknown) => ({ value: settled }),
+              (error: unknown) => answer(name, error),
+            )
+          : { value };
       } catch (error) {
         return answer(name, error);
       }

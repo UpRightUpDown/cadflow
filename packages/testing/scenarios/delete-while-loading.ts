@@ -23,7 +23,8 @@ try {
     if (answer.error) throw Object.assign(new Error(`${id}: ${answer.error.message}`), { code: answer.error.code });
     return answer.result;
   };
-  second = ((await call('cadflow.document.branch', { version: app.startVersion, name: `scenario ${basename(app.run)} loading` })) as { workspaceId: string }).workspaceId;
+  second = ((await call('cadflow.document.branch', { version: app.startVersion, name: `scenario ${basename(app.run)} loading` })) as { workspaceId: string })
+    .workspaceId;
   await call('cadflow.document.switchWorkspace', { workspace: home });
   saw(`made the branch ${second} and went back to ${home}`);
 

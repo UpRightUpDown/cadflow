@@ -17,7 +17,8 @@ const { document } = app;
 const { client } = app;
 type Units = { length: string; angle: string; mass: string };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
+const evaluate = (code: string) =>
+  app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 
 try {
   await client.call(tabsOpen, { url: document });

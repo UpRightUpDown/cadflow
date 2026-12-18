@@ -12,7 +12,13 @@ const rect = z.object({
 });
 type Rect = z.infer<typeof rect>;
 
-const savedTab = z.object({ id: z.int().positive().optional(), url: z.string(), title: z.string(), window: z.literal(true).optional(), shown: z.string().optional() });
+const savedTab = z.object({
+  id: z.int().positive().optional(),
+  url: z.string(),
+  title: z.string(),
+  window: z.literal(true).optional(),
+  shown: z.string().optional(),
+});
 
 const session = z.object({
   window: z.object({ bounds: rect, maximized: z.boolean() }).optional(),
@@ -39,9 +45,7 @@ const web = (tab: { url: string }) => /^https?:\/\//.test(tab.url) || readPackag
 
 // Some of the window's top edge is on a screen, so it can be grabbed and moved.
 function onScreen(bounds: Rect, screens: readonly Rect[]): boolean {
-  return screens.some(
-    (s) => bounds.x + bounds.width - 100 > s.x && bounds.x + 100 < s.x + s.width && bounds.y >= s.y - 8 && bounds.y < s.y + s.height - 40,
-  );
+  return screens.some((s) => bounds.x + bounds.width - 100 > s.x && bounds.x + 100 < s.x + s.width && bounds.y >= s.y - 8 && bounds.y < s.y + s.height - 40);
 }
 
 /**
@@ -72,7 +76,17 @@ export function readSession(text: string | null, screens: readonly Rect[]): Sess
   const window = parsed.window && onScreen(parsed.window.bounds, screens) ? parsed.window : undefined;
   // A package window whose screen has gone still opens in a window, at a new place.
   const places = parsed.places.map(({ page, bounds }) => (bounds && onScreen(bounds, screens) ? { page, bounds } : { page }));
-  return { ...(window ? { window } : {}), tabs, layout: saved?.success ? saved.data : startLayout(strip.map((each) => each.id), shown?.id), places };
+  return {
+    ...(window ? { window } : {}),
+    tabs,
+    layout: saved?.success
+      ? saved.data
+      : startLayout(
+          strip.map((each) => each.id),
+          shown?.id,
+        ),
+    places,
+  };
 }
 
 export function readSessionFile(path: string, screens: readonly Rect[]): Session | null {

@@ -52,20 +52,33 @@ export function reachesOf(manifest: Manifest): { kind: string; text: string }[] 
   // Any page code can get round its world's policy, through a frame or an inline handler that runs
   // in Onshape's own world, so the review says what a hostile package could do (see world-policy.ts).
   const reaches = manifest.page
-    ? [{ kind: 'pages', text: 'Your Onshape document tabs, as you: its code runs inside them, where it can do anything you can in Onshape and send what it reads to any site.' }]
+    ? [
+        {
+          kind: 'pages',
+          text: 'Your Onshape document tabs, as you: its code runs inside them, where it can do anything you can in Onshape and send what it reads to any site.',
+        },
+      ]
     : [];
   const asks = manifest.asks ?? { data: false, network: [], onshape: false, programs: [], workspaces: false };
   // Page code reaches sites and Onshape without a host; * reaches Onshape too, since a page's policy cannot leave one site out.
-  const any = [`Any site on the internet${manifest.host ? ', this computer and your network' : ''}.`, ...(manifest.page ? ['Onshape included: its page code can change anything you can in Onshape.'] : [])].join(' ');
+  const any = [
+    `Any site on the internet${manifest.host ? ', this computer and your network' : ''}.`,
+    ...(manifest.page ? ['Onshape included: its page code can change anything you can in Onshape.'] : []),
+  ].join(' ');
   const sites = (): void => {
     for (const host of asks.network) {
       reaches.push(host === '*' ? { kind: 'network:*', text: any } : { kind: `network:${host}`, text: `The internet, at ${host} only.` });
     }
     if (asks.onshape) reaches.push({ kind: 'onshape', text: 'Everything you can do in Onshape, in every document you can open, as you.' });
-    if (asks.workspaces) reaches.push({ kind: 'workspaces', text: 'Delete workspaces of your documents, which undo cannot bring back. Main and workspaces open in cadflow are never deleted.' });
+    if (asks.workspaces)
+      reaches.push({
+        kind: 'workspaces',
+        text: 'Delete workspaces of your documents, which undo cannot bring back. Main and workspaces open in cadflow are never deleted.',
+      });
     // Another package's command does what it would for you, so the person sees each one it runs.
     for (const need of manifest.needs) {
-      for (const command of need.commands ?? []) reaches.push({ kind: `command:${need.id}:${command}`, text: `The command ${command} of ${need.id}, which it runs as you would from the palette.` });
+      for (const command of need.commands ?? [])
+        reaches.push({ kind: `command:${need.id}:${command}`, text: `The command ${command} of ${need.id}, which it runs as you would from the palette.` });
     }
   };
   if (!manifest.host) {
@@ -83,7 +96,8 @@ export function reachesOf(manifest: Manifest): { kind: string; text: string }[] 
     );
   }
   sites();
-  for (const program of asks.programs) reaches.push({ kind: `program:${program}`, text: `The program ${program} on your computer, which can do anything ${program} can.` });
+  for (const program of asks.programs)
+    reaches.push({ kind: `program:${program}`, text: `The program ${program} on your computer, which can do anything ${program} can.` });
   return reaches;
 }
 
@@ -122,7 +136,12 @@ function readRelease(path: string): ReleaseRecord | undefined {
 function unreadableKeys(manifest: Manifest): { path: (string | number)[]; message: string }[] {
   return manifest.settings.flatMap((s, index) =>
     s.type === 'key' && s.default !== '' && parseKeys(s.default, process.platform) === null
-      ? [{ path: ['settings', index, 'default'], message: `${s.default} are not keys cadflow can read. Write them as the Keys screen shows keys, such as Alt+Shift+I` }]
+      ? [
+          {
+            path: ['settings', index, 'default'],
+            message: `${s.default} are not keys cadflow can read. Write them as the Keys screen shows keys, such as Alt+Shift+I`,
+          },
+        ]
       : [],
   );
 }
@@ -141,7 +160,11 @@ export function readPackage(path: string, folder: string, shown: string): Packag
   const readId = packageId.safeParse((value as { id?: unknown } | undefined)?.id);
   const kept = readId.success ? { id: readId.data } : {};
   // Unlike a settings file, none of a manifest with a mistake is used.
-  const named = problems.map((p) => ({ ...p, file: `${shown}/manifest.json`, message: p.message.replace('The rest of the file is in use.', 'The package is not used until it is fixed.') }));
+  const named = problems.map((p) => ({
+    ...p,
+    file: `${shown}/manifest.json`,
+    message: p.message.replace('The rest of the file is in use.', 'The package is not used until it is fixed.'),
+  }));
   if (named.length > 0) return { ...place, ...kept, manifest: null, code: null, problems: named };
   const parsed = manifestSchema.safeParse(value);
   // Keys are read by the runtime's parser, which the manifest's schema cannot reach.

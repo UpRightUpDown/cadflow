@@ -33,7 +33,10 @@ try {
   const block = (await call('cadflow.partStudio.partGeometry', { part: part.id })) as PartGeometry;
   const top = block.faces.find((face) => face.surface === 'plane' && same(face.normal, [0, 0, 1]) && face.origin?.[2] === 25);
   assert.ok(top, `The block has a top: ${JSON.stringify(block.faces)}`);
-  assert.deepEqual(top.loops.map((loop) => loop.edges.length), [4, 1]);
+  assert.deepEqual(
+    top.loops.map((loop) => loop.edges.length),
+    [4, 1],
+  );
   const at = new Map(block.vertices.map((vertex) => [vertex.id, vertex.point]));
   const corners = top.loops[0]!.vertices.map((id) => at.get(id)!);
   const area = corners.reduce((sum, p, i) => sum + (p[0] * corners[(i + 1) % 4]![1] - corners[(i + 1) % 4]![0] * p[1]) / 2, 0);
@@ -54,12 +57,27 @@ try {
   });
   type Instance = { id: string; path: string[]; position: Point; axes: { x: Point; y: Point; z: Point } };
   const instances = ((await call('cadflow.assembly.tree')) as { instances: Instance[] }).instances.toSorted((a, b) => a.position[2] - b.position[2]);
-  assert.deepEqual(instances.map((instance) => [instance.position, instance.axes.z]), [[[0, 0, 0], [0, 0, 1]], [[0, 0, 60], [0, 0, 1]]]);
+  assert.deepEqual(
+    instances.map((instance) => [instance.position, instance.axes.z]),
+    [
+      [
+        [0, 0, 0],
+        [0, 0, 1],
+      ],
+      [
+        [0, 0, 60],
+        [0, 0, 1],
+      ],
+    ],
+  );
   const high = instances[1]!;
 
   // The upper block's hole and top, read where the instance puts them.
   const [placed] = (await call('cadflow.assembly.geometry', { items: [{ path: high.path, id: hole.id }] })) as Face[];
-  assert.deepEqual(placed?.ends?.map((end) => end[2]).toSorted((a, b) => a - b), [60, 85]);
+  assert.deepEqual(
+    placed?.ends?.map((end) => end[2]).toSorted((a, b) => a - b),
+    [60, 85],
+  );
   const upper = (await call('cadflow.assembly.partGeometry', { path: high.path })) as PartGeometry;
   const upperTop = upper.faces.find((face) => face.id === top.id);
   assert.deepEqual([upperTop?.origin?.[2], upperTop?.path, upperTop?.loops], [85, high.path, top.loops]);

@@ -9,7 +9,7 @@ import { fieldProblems } from './value-type.ts';
 /** How many finished runs cadflow keeps for each caller, and for how long, how many may run at once, and how long runs.get waits. */
 export const runLimits = { kept: 50, keptMinutes: 15, running: 20, requestIds: 1000, waitSeconds: 25 } as const;
 
-const runId = z.string().min(1).max(100).describe('The run\'s id, from runs.start');
+const runId = z.string().min(1).max(100).describe("The run's id, from runs.start");
 
 const runStatus = z
   .enum(['starting', 'running', 'done', 'stopped', 'failed', 'canceled'])
@@ -49,15 +49,26 @@ export const runsStart = defineOperation({
   name: 'runs.start',
   description: `Run a command as commands.run does, but answer at once with a run to follow with runs.get. Give a request id, with the start of cadflow it is for, to ask again after losing the answer: the same id with the same command, arguments and tab answers the run it started, and after cadflow starts again it is refused. cadflow remembers your latest ${runLimits.requestIds} request ids; an older one is forgotten, and asking with it runs the command again. Runs and request ids belong to this pairing: a program paired again starts with none. At most ${runLimits.running} of your runs can be starting or running at once.`,
   access: 'act',
-  args: z.object({
-    id: z.string().describe("The command's id"),
-    args: z.record(z.string(), z.json()).optional().describe('Arguments for the command, as for commands.run'),
-    tab: tabId.optional().describe('The tab to run it in, instead of the tab on screen. Only a command that acts in a tab, such as a package\'s command in Onshape, takes one'),
-    requestId: z.string().min(1).max(200).optional().describe('Your own id for this request, to ask again without running it twice. It needs start'),
-    start: z.string().optional().describe("The start of cadflow you mean, as runs.list answered it. If cadflow has started again since, it refuses rather than run what that start may already have run"),
-  })
+  args: z
+    .object({
+      id: z.string().describe("The command's id"),
+      args: z.record(z.string(), z.json()).optional().describe('Arguments for the command, as for commands.run'),
+      tab: tabId
+        .optional()
+        .describe("The tab to run it in, instead of the tab on screen. Only a command that acts in a tab, such as a package's command in Onshape, takes one"),
+      requestId: z.string().min(1).max(200).optional().describe('Your own id for this request, to ask again without running it twice. It needs start'),
+      start: z
+        .string()
+        .optional()
+        .describe(
+          'The start of cadflow you mean, as runs.list answered it. If cadflow has started again since, it refuses rather than run what that start may already have run',
+        ),
+    })
     // A request id names the start it was made in, so a retry after a restart never runs again.
-    .refine((asked) => asked.requestId === undefined || asked.start !== undefined, { path: ['start'], message: 'A requestId needs the start it was made in, as runs.list answers it' }),
+    .refine((asked) => asked.requestId === undefined || asked.start !== undefined, {
+      path: ['start'],
+      message: 'A requestId needs the start it was made in, as runs.list answers it',
+    }),
   result: z.object({ run: runInfo, joined: z.boolean().describe('Whether the run is one the same request started before') }),
   errors: {
     'command-not-found': 'There is no command with that id.',
@@ -66,8 +77,9 @@ export const runsStart = defineOperation({
     'not-in-tab': 'The command does not run in a tab, so it cannot be given one.',
     'not-allowed': 'The command needs more access than you have, or only the person can run it.',
     'request-conflict': 'You used that request id for a different command, arguments or tab.',
-    'request-expired': "You used that request id for a run cadflow no longer keeps. What it did is not known: check before asking again with a new request id.",
-    restarted: 'cadflow has started again since the start you named, and keeps nothing from before. What an earlier request did is not known: check before asking again.',
+    'request-expired': 'You used that request id for a run cadflow no longer keeps. What it did is not known: check before asking again with a new request id.',
+    restarted:
+      'cadflow has started again since the start you named, and keeps nothing from before. What an earlier request did is not known: check before asking again.',
     'too-many-runs': `You have ${runLimits.running} runs starting or running. Wait for one to finish.`,
   },
 });

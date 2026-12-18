@@ -5,7 +5,6 @@ import { propertyDefaults, shadowTokens } from './styles.ts';
 // The file as written, not as Tailwind builds it.
 const tokens = readFileSync(new URL('../../../../packages/ui/src/tokens.css', import.meta.url), 'utf8');
 
-
 describe('shadowTokens', () => {
   it('gives the host the light tokens, and the dark ones when Onshape is dark', () => {
     const css = shadowTokens(tokens);

@@ -34,7 +34,8 @@ const noArgs: ValueType = { type: 'object' };
 export const ownerOf = <T extends { id: string }>(id: string, packages: Iterable<T>): T | undefined => [...packages].find((p) => id.startsWith(`${p.id}.`));
 
 /** Whether a package may reach what belongs to `owner`: its own, or a package its manifest needs. */
-export const mayReach = (from: { id: string; needs: readonly { id: string }[] }, owner: string) => owner === from.id || from.needs.some((need) => need.id === owner);
+export const mayReach = (from: { id: string; needs: readonly { id: string }[] }, owner: string) =>
+  owner === from.id || from.needs.some((need) => need.id === owner);
 
 // Outside programs are checked by the main process, against the person's choice, and host code by the main process too.
 const callerReaches = (caller: Caller, owner: string) => caller === 'outside' || 'host' in caller || mayReach(caller.pkg, owner);
@@ -66,18 +67,23 @@ export async function callFunction(options: {
   // A host function runs in its package's host, wherever its page code runs or does not.
   const host = ownerOf(id, options.hosts?.() ?? []);
   if (host && options.callHost && host.functions.some((f) => f.id === id && f.host)) {
-    if (!callerReaches(caller, host.id)) return failure('not-needed', `${nameOf(caller)} does not list ${host.id} in its manifest's needs, so it cannot call ${id}.`);
+    if (!callerReaches(caller, host.id))
+      return failure('not-needed', `${nameOf(caller)} does not list ${host.id} in its manifest's needs, so it cannot call ${id}.`);
     return options.callHost(id, args as JsonObject);
   }
   const running = [...options.running()];
-  const owner = ownerOf(id, running.map((r) => r.pkg));
+  const owner = ownerOf(
+    id,
+    running.map((r) => r.pkg),
+  );
   if (!owner) {
     const need = caller === 'outside' || 'host' in caller ? undefined : ownerOf(id, caller.pkg.needs);
     if (need) return failure('package-off', `${need.id} is not on, so ${id} cannot be called. It may be turned off, missing or broken.`);
     if (caller === 'outside' || 'host' in caller) return failure('package-off', `No package that offers ${id} runs in the tab on screen.`);
     return failure('not-needed', `${id} belongs to no package that ${caller.pkg.id} lists in its manifest's needs.`);
   }
-  if (!callerReaches(caller, owner.id)) return failure('not-needed', `${nameOf(caller)} does not list ${owner.id} in its manifest's needs, so it cannot call ${id}.`);
+  if (!callerReaches(caller, owner.id))
+    return failure('not-needed', `${nameOf(caller)} does not list ${owner.id} in its manifest's needs, so it cannot call ${id}.`);
   const declared = owner.functions.find((f) => f.id === id);
   if (!declared) return failure('function-not-found', `${owner.name} offers no function named ${id}.`);
   const wrong = problemWith(declared.args ?? noArgs, args);
@@ -91,11 +97,17 @@ export async function callFunction(options: {
  * What a caller gets from a function's own answer: an error keeps its code only when the manifest
  * lists it, or when it is one of `kept`, cadflow's own; an answer must fit the manifest.
  */
-export function checkedAnswer(declared: Manifest['functions'][number], ownerName: string, answer: FunctionAnswer, kept: readonly string[] = []): FunctionAnswer {
+export function checkedAnswer(
+  declared: Manifest['functions'][number],
+  ownerName: string,
+  answer: FunctionAnswer,
+  kept: readonly string[] = [],
+): FunctionAnswer {
   if ('error' in answer) {
     // Only the errors the manifest lists keep their code, so a caller can rely on each. A refusal
     // is the person's, which cadflow gave the package, and its caller is told so as it was.
-    const code = Object.hasOwn(declared.errors, answer.error.code) || kept.includes(answer.error.code) || answer.error.code === 'refused' ? answer.error.code : 'failed';
+    const code =
+      Object.hasOwn(declared.errors, answer.error.code) || kept.includes(answer.error.code) || answer.error.code === 'refused' ? answer.error.code : 'failed';
     return failure(code, answer.error.message);
   }
   const value = jsonCopy(answer.value);

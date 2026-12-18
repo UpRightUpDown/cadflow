@@ -3,7 +3,15 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { Script } from 'node:vm';
 import { problemText, type Problem } from '@cadflow/contracts/operations';
 import { parse } from 'jsonc-parser';
-import { isCallError, manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource, type Place } from '@cadflow/contracts/package';
+import {
+  isCallError,
+  manifest as manifestSchema,
+  panelCommands,
+  type Manifest,
+  type PackageInfo,
+  type PackageSource,
+  type Place,
+} from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { packageTabUrl, type PackageTabAnswer, type PackageTabCall } from '@cadflow/contracts/package-tab';
 import type { Frame, JsonObject, PackageRequest, PagePackage, RunningHost } from '@cadflow/contracts/page';
@@ -66,7 +74,9 @@ const builtOutputEvery = 250;
 // its page code is not built: building it is the change to see.
 function codeNamed(folder: string, kind: 'page' | 'host'): string | null {
   try {
-    const code = manifestSchema.shape[kind].safeParse((parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as Record<string, unknown> | undefined)?.[kind]);
+    const code = manifestSchema.shape[kind].safeParse(
+      (parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as Record<string, unknown> | undefined)?.[kind],
+    );
     // Checked as the loader checks it, so a file no package could name is never watched.
     return code.success && code.data !== undefined ? code.data : null;
   } catch {
@@ -265,9 +275,18 @@ export class Packages {
       locate: (id, frames) => this.#locate(id, 'host', frames),
       onChange: options.onChange,
       // A note names its package, since it is not tied to the tab it shows in.
-      onTasks: () => this.pages.hostTasks(this.hosts.tasks().map(({ id, package: pkg, text, done, cancelable }) => ({ id, text: `${this.#find(pkg)?.entry.manifest?.name ?? pkg}: ${text}`, ...(done === undefined ? {} : { done }), cancelable }))),
+      onTasks: () =>
+        this.pages.hostTasks(
+          this.hosts.tasks().map(({ id, package: pkg, text, done, cancelable }) => ({
+            id,
+            text: `${this.#find(pkg)?.entry.manifest?.name ?? pkg}: ${text}`,
+            ...(done === undefined ? {} : { done }),
+            cancelable,
+          })),
+        ),
       callOut: (from, id, args) => this.#callOut(from, id, args),
-      runFor: (from, command, args, tab) => onBehalfOf(this.#hostPrograms(from), () => this.#runFor(from, command, args, { from: 'host', ...(tab === undefined ? {} : { tab }) })),
+      runFor: (from, command, args, tab) =>
+        onBehalfOf(this.#hostPrograms(from), () => this.#runFor(from, command, args, { from: 'host', ...(tab === undefined ? {} : { tab }) })),
       ...(options.hosts?.pick ? { pick: this.#guardPick(options.hosts.pick) } : {}),
       notify: (pkg, text) => this.#notify(pkg, text),
       serve: (pkg, request) => this.#serve(pkg, request, 'host'),
@@ -286,7 +305,8 @@ export class Packages {
       run: () => {
         const task = this.hosts.tasks().findLast((t) => t.cancelable)?.id;
         const call = this.pages.newestCall();
-        const stopped = this.pages.step() !== null ? this.pages.stopStep() : task !== undefined ? this.hosts.cancel(task) : call !== null && this.pages.stopCall(call);
+        const stopped =
+          this.pages.step() !== null ? this.pages.stopStep() : task !== undefined ? this.hosts.cancel(task) : call !== null && this.pages.stopCall(call);
         if (!stopped) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
       },
     });
@@ -440,7 +460,14 @@ export class Packages {
   /** A package read from a folder that is not installed yet, as the person reviews it before installing. */
   review(entry: PackageEntry, source: PackageSource, review: string): PackageInfo {
     const id = entry.manifest?.id ?? entry.where;
-    return { ...this.#info({ id, entry, revision: 0, signature: '', removeSettings: null, removeCommands: null, problem: null }), on: false, state: 'off', outside: false, source, review };
+    return {
+      ...this.#info({ id, entry, revision: 0, signature: '', removeSettings: null, removeCommands: null, problem: null }),
+      on: false,
+      state: 'off',
+      outside: false,
+      source,
+      review,
+    };
   }
 
   /** Loads a folder the person picked where it is, saved in packages.json's "folders". */
@@ -458,13 +485,25 @@ export class Packages {
   forget(id: string, folder?: string): Forgotten {
     let was: Forgotten = { onAt: null, outside: false, folder: null };
     this.#save(({ on, outsideAt, foldersAt }) => {
-      was = { onAt: on.includes(id) ? on.indexOf(id) : null, outside: outsideAt.some((entry) => entry.id === id), folder: foldersAt.find((entry) => entry.path === folder) ?? null };
+      was = {
+        onAt: on.includes(id) ? on.indexOf(id) : null,
+        outside: outsideAt.some((entry) => entry.id === id),
+        folder: foldersAt.find((entry) => entry.path === folder) ?? null,
+      };
       const at = (list: string[], each: string) => list.flatMap((value, index) => (value === each ? [index] : []));
       const drop = (key: string, indexes: number[]): Edit[] => indexes.toReversed().map((index) => ({ path: [key, index], value: undefined }));
       return [
         ...drop('on', at(on, id)),
-        ...drop('outside', outsideAt.filter((entry) => entry.id === id).map((entry) => entry.at)),
-        ...(folder === undefined ? [] : drop('folders', foldersAt.filter((entry) => entry.path === folder).map((entry) => entry.at))),
+        ...drop(
+          'outside',
+          outsideAt.filter((entry) => entry.id === id).map((entry) => entry.at),
+        ),
+        ...(folder === undefined
+          ? []
+          : drop(
+              'folders',
+              foldersAt.filter((entry) => entry.path === folder).map((entry) => entry.at),
+            )),
       ];
     });
     return was;
@@ -522,7 +561,11 @@ export class Packages {
       seen.add(need.id);
       const found = this.#find(need.id);
       if (!found) throw new OperationError('needs', `${manifest.name} needs ${need.id}, which is not in the packages folder.`);
-      if (!found.entry.manifest || found.problem) throw new OperationError('needs', `${manifest.name} needs ${need.id}, which cannot be used: ${found.problem?.message ?? 'its manifest has a mistake'}.`);
+      if (!found.entry.manifest || found.problem)
+        throw new OperationError(
+          'needs',
+          `${manifest.name} needs ${need.id}, which cannot be used: ${found.problem?.message ?? 'its manifest has a mistake'}.`,
+        );
       this.#required(found.entry.manifest, seen, adding);
       adding.push(need.id);
     }
@@ -530,7 +573,11 @@ export class Packages {
   }
 
   get problems(): Problem[] {
-    return [...this.#fileProblems, ...this.#installed.flatMap((p) => p.entry.problems.map((problem) => ({ ...problem, package: p.id }))), ...this.pages.failureProblems()];
+    return [
+      ...this.#fileProblems,
+      ...this.#installed.flatMap((p) => p.entry.problems.map((problem) => ({ ...problem, package: p.id }))),
+      ...this.pages.failureProblems(),
+    ];
   }
 
   get notice(): { text: string; tone: 'info' | 'warning' } | null {
@@ -581,7 +628,10 @@ export class Packages {
       title: declared.title,
       keys: [],
       available: false,
-      unavailable: this.#notRunning(owner, declared.title) ?? { code: 'not-available', message: `${declared.title} cannot run yet: ${m.name} has not started.` },
+      unavailable: this.#notRunning(owner, declared.title) ?? {
+        code: 'not-available',
+        message: `${declared.title} cannot run yet: ${m.name} has not started.`,
+      },
       ...own,
       access: 'act',
       person: false,
@@ -684,7 +734,11 @@ export class Packages {
     } else {
       this.#save(({ outsideAt, outsideLength }) => {
         // A hand edit may list it twice; every entry goes.
-        if (!allowed) return outsideAt.filter((entry) => entry.id === id).toReversed().map((entry): Edit => ({ path: ['outside', entry.at], value: undefined }));
+        if (!allowed)
+          return outsideAt
+            .filter((entry) => entry.id === id)
+            .toReversed()
+            .map((entry): Edit => ({ path: ['outside', entry.at], value: undefined }));
         return outsideLength === null ? { path: ['outside'], value: [id] } : { path: ['outside', outsideLength], value: id, insertAt: outsideLength };
       });
     }
@@ -701,13 +755,18 @@ export class Packages {
   async callFunction(id: string, args: Record<string, unknown>, page?: number): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
     if (page !== undefined && page !== this.pages.activeId()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
     if (id.startsWith('cadflow.')) return this.#callInTab(id, args);
-    const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
+    const owner = ownerOf(
+      id,
+      this.#installed.filter((p) => p.entry.manifest),
+    );
     if (!owner) throw new OperationError('package-not-found', `No package in the packages folder offers ${id}.`);
     const m = owner.entry.manifest!;
     // Looked at again after waiting for the package to start: the person may have changed their mind.
     const allowed = () => {
-      if (!this.#outside.includes(owner.id)) throw new OperationError('not-allowed', `You have not let outside programs call ${m.name}'s functions. Allow it on the Packages screen.`);
-      if (!this.#active.has(owner.id)) throw new OperationError('package-off', `${m.name} is not running: ${this.#on.includes(owner.id) ? 'a package it requires is off' : 'it is off'}.`);
+      if (!this.#outside.includes(owner.id))
+        throw new OperationError('not-allowed', `You have not let outside programs call ${m.name}'s functions. Allow it on the Packages screen.`);
+      if (!this.#active.has(owner.id))
+        throw new OperationError('package-off', `${m.name} is not running: ${this.#on.includes(owner.id) ? 'a package it requires is off' : 'it is off'}.`);
     };
     allowed();
     if (!m.functions.some((f) => f.id === id)) throw new OperationError('function-not-found', `${m.name} offers no function named ${id}.`);
@@ -731,7 +790,12 @@ export class Packages {
     return this.outsideIds().flatMap((id) => (this.#find(id)?.entry.manifest?.events ?? []).map((e) => e.id));
   }
 
-  async #callInTab(id: string, args: Record<string, unknown>, pkg: string | null = null, allowed = () => {}): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+  async #callInTab(
+    id: string,
+    args: Record<string, unknown>,
+    pkg: string | null = null,
+    allowed = () => {},
+  ): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
     // A tab just opened may not have loaded cadflow's code yet, nor started the package.
     const starting = this.pages.ready(pkg);
     if (starting) {
@@ -789,7 +853,9 @@ export class Packages {
         return this.#callOut(id, call.function, call.args as JsonObject);
       case 'command':
         // As host code's: a program's call its host is working on may be what the tab waits on.
-        return onBehalfOf(this.#hostPrograms(id), () => this.#runFor(id, call.id, call.args as JsonObject, { from: 'own tab', ...(call.tab === undefined ? {} : { tab: call.tab }) }));
+        return onBehalfOf(this.#hostPrograms(id), () =>
+          this.#runFor(id, call.id, call.args as JsonObject, { from: 'own tab', ...(call.tab === undefined ? {} : { tab: call.tab }) }),
+        );
       case 'notify':
         this.pages.say(`${m.name}: ${call.text.slice(0, 300)}`, 'info');
         return {};
@@ -835,14 +901,18 @@ export class Packages {
     const name = p.entry.manifest?.name ?? id;
     try {
       // Checked here, where an error can say where: a script that does not parse in a tab says nothing.
-      void new Script(`(async function () {
+      void new Script(
+        `(async function () {
 ${code}
-})`, { filename: 'code' });
+})`,
+        { filename: 'code' },
+      );
     } catch (error) {
       const line = Number(/^code:(\d+)/.exec(String((error as Error).stack))?.[1]);
       throw new OperationError('invalid-args', `${(error as Error).message}${line > 1 ? ` (line ${line - 1} of the code)` : ''}`);
     }
-    if (!this.#active.has(id)) throw new OperationError('package-off', `${name} is not running: ${this.#on.includes(id) ? 'it is waiting or cannot be used' : 'it is off'}.`);
+    if (!this.#active.has(id))
+      throw new OperationError('package-off', `${name} is not running: ${this.#on.includes(id) ? 'it is waiting or cannot be used' : 'it is off'}.`);
     await this.pages.ready(id, false, page);
     return this.pages.evaluate(page, id, code);
   }
@@ -884,7 +954,24 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m), panels: m.panels, ...(m.proposes.length > 0 ? { proposes: m.proposes } : {}), asks: { network: m.asks?.network ?? [], onshape: m.asks?.onshape ?? false, workspaces: m.asks?.workspaces ?? false } }];
+      return [
+        {
+          id,
+          name: m.name,
+          revision: p.revision,
+          code: p.entry.code,
+          file: `${p.entry.where}/${m.page}`,
+          settings: this.#settingsOf(m),
+          secrets: this.#secretsOf(m),
+          functions: m.functions,
+          events: m.events,
+          needs: m.needs,
+          commands: ownCommands(m),
+          panels: m.panels,
+          ...(m.proposes.length > 0 ? { proposes: m.proposes } : {}),
+          asks: { network: m.asks?.network ?? [], onshape: m.asks?.onshape ?? false, workspaces: m.asks?.workspaces ?? false },
+        },
+      ];
     });
   }
 
@@ -895,7 +982,7 @@ ${code}
     // stay as they are until it stands, then start again with it there.
     const usable = new Set([...this.#usableOn()].filter((id) => id !== this.installing));
     const active = new Set([...usable].filter((id) => !this.#loopBack(id, usable)));
-    for (let changed = true; changed; ) {
+    for (let changed = true; changed;) {
       changed = false;
       for (const id of active) {
         if (this.#find(id)!.entry.manifest!.needs.some((need) => !need.optional && !active.has(need.id))) {
@@ -911,7 +998,9 @@ ${code}
   // so its code sees the packages it needs as they are now.
   #restartDependents(): void {
     // Ordered by the needs that run, which never loop, so a package comes after every one it needs.
-    const installed = this.#installed.flatMap((p) => (p.entry.manifest ? [{ id: p.id, p, all: p.entry.manifest.needs, needs: p.entry.manifest.needs.filter((n) => this.#active.has(n.id)) }] : []));
+    const installed = this.#installed.flatMap((p) =>
+      p.entry.manifest ? [{ id: p.id, p, all: p.entry.manifest.needs, needs: p.entry.manifest.needs.filter((n) => this.#active.has(n.id)) }] : [],
+    );
     for (const { p, all: needs } of startOrder(installed)) {
       // Every restart of a needed package, so a dependent retries in a tab where it, or a package
       // under it, failed. Needs never loop, and the order puts needs first, so this settles.
@@ -944,9 +1033,15 @@ ${code}
       else problems.push({ file: this.#file.name, line: lineOf(node.offset), message: 'Each entry is a package id in quotes, such as "acme.views".' });
     }
     const outside = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'outside')?.children?.[1] : undefined;
-    if (outside !== undefined && outside.type !== 'array') problems.push({ file: this.#file.name, line: lineOf(outside.offset), message: '"outside" is a list of package ids. No package\'s functions can be called from outside.' });
+    if (outside !== undefined && outside.type !== 'array')
+      problems.push({
+        file: this.#file.name,
+        line: lineOf(outside.offset),
+        message: '"outside" is a list of package ids. No package\'s functions can be called from outside.',
+      });
     const folders = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'folders')?.children?.[1] : undefined;
-    if (folders !== undefined && folders.type !== 'array') problems.push({ file: this.#file.name, line: lineOf(folders.offset), message: '"folders" is a list of full paths to package folders. None is loaded.' });
+    if (folders !== undefined && folders.type !== 'array')
+      problems.push({ file: this.#file.name, line: lineOf(folders.offset), message: '"folders" is a list of full paths to package folders. None is loaded.' });
     const foldersAt = (folders?.type === 'array' ? (folders.children ?? []) : []).flatMap((node, at) => {
       // Only a full path: a relative one would load whatever folder cadflow happened to start in.
       if (node.type === 'string' && isAbsolute(node.value as string)) return [{ path: node.value as string, at }];
@@ -958,7 +1053,9 @@ ${code}
       foldersAt,
       foldersLength: folders?.type === 'array' ? (folders.children ?? []).length : null,
       // Each id with its place in the file's list, which may hold other values a hand edit put there.
-      outsideAt: (outside?.type === 'array' ? (outside.children ?? []) : []).flatMap((node, at) => (node.type === 'string' ? [{ id: node.value as string, at }] : [])),
+      outsideAt: (outside?.type === 'array' ? (outside.children ?? []) : []).flatMap((node, at) =>
+        node.type === 'string' ? [{ id: node.value as string, at }] : [],
+      ),
       // The length of the file's "outside" list, or null when it has none.
       outsideLength: outside?.type === 'array' ? (outside.children ?? []).length : null,
       problems,
@@ -1024,7 +1121,12 @@ ${code}
         // Settings are defined one package at a time, so until then a package is not running.
         try {
           p.removeSettings = this.#settings.define(
-            m.settings.map((s) => ({ ...s, group: m.name, package: p.id, ...(s.type === 'folder' ? { check: (path: string) => chosenFolderProblem(path, this.#guarded) === null } : {}) })),
+            m.settings.map((s) => ({
+              ...s,
+              group: m.name,
+              package: p.id,
+              ...(s.type === 'folder' ? { check: (path: string) => chosenFolderProblem(path, this.#guarded) === null } : {}),
+            })),
           );
         } catch (error) {
           p.problem = { file: `${p.entry.where}/manifest.json`, message: String((error as Error).message) };
@@ -1044,7 +1146,12 @@ ${code}
     this.#restartDependents();
     this.proposals.sync();
     for (const id of this.#on) {
-      if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `No folder in packages can be used for ${id}.` });
+      if (!this.#find(id))
+        this.#fileProblems.push({
+          file: this.#file.name,
+          ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}),
+          message: `No folder in packages can be used for ${id}.`,
+        });
     }
     this.hosts.sync(this.#hostSpecs());
     // The commands of the packages that are off, so a line in keys.json that takes away one of
@@ -1057,7 +1164,11 @@ ${code}
       ),
       new Map(
         next.flatMap(({ entry: { manifest: m }, removeCommands }) =>
-          !m || removeCommands ? [] : declaredCommands(m).flatMap((c) => (c.args ? [[c.id, { title: c.title, args: c.args, ...(c.defaults ? { defaults: c.defaults } : {}) }] as const] : [])),
+          !m || removeCommands
+            ? []
+            : declaredCommands(m).flatMap((c) =>
+                c.args ? [[c.id, { title: c.title, args: c.args, ...(c.defaults ? { defaults: c.defaults } : {}) }] as const] : [],
+              ),
         ),
       ),
     );
@@ -1108,11 +1219,15 @@ ${code}
    * with the checks every call between packages gets.
    */
   async #callHost(caller: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
-    const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
+    const owner = ownerOf(
+      id,
+      this.#installed.filter((p) => p.entry.manifest),
+    );
     const m = owner?.entry.manifest;
     const declared = m?.functions.find((f) => f.id === id);
     if (!owner || !m || !declared?.host) return failure('function-not-found', `No package offers a host function named ${id}.`);
-    if (caller !== 'outside' && !mayReach(this.#reacher(caller), owner.id)) return failure('not-needed', `${caller} does not list ${owner.id} in its manifest's needs, so it cannot call ${id}.`);
+    if (caller !== 'outside' && !mayReach(this.#reacher(caller), owner.id))
+      return failure('not-needed', `${caller} does not list ${owner.id} in its manifest's needs, so it cannot call ${id}.`);
     if (!this.#active.has(owner.id)) return failure('package-off', `${m.name} is not running, so ${id} cannot be called.`);
     const wrong = problemWith(declared.args ?? { type: 'object' }, args);
     if (wrong) return failure('invalid-args', `${id} cannot take these arguments: ${wrong}.`);
@@ -1170,7 +1285,8 @@ ${code}
     }
     if (!callee?.package) return failure('package-off', `No package in your packages folder offers ${id}, so ${m.name} cannot run it.`);
     // The person agreed to the package the manifest names, not to another whose id starts the same.
-    if (!own && !lists.some((n) => n.id === callee.package!.id)) return failure('not-needed', `${id} is ${callee.package.name}'s, not ${lists[0]!.id}'s as ${m.name}'s manifest says, so it cannot run it.`);
+    if (!own && !lists.some((n) => n.id === callee.package!.id))
+      return failure('not-needed', `${id} is ${callee.package.name}'s, not ${lists[0]!.id}'s as ${m.name}'s manifest says, so it cannot run it.`);
     if (callee.unavailable?.code === 'package-off') return failure('package-off', callee.unavailable.message);
     const inTab = this.#commands.inTab(id);
     const tab = 'page' in at ? (inTab ? this.#tabOf(at.page) : undefined) : at.tab;
@@ -1182,9 +1298,17 @@ ${code}
     // calls cannot be traced back to the handler that made them, so it cannot tell the two apart.
     // No handler runs in a package's own tab, so commands running each other never pass through it: it has no key.
     // With the caller's revision, so a call left running by code since turned off or reloaded holds back none of its new code's.
-    const running = 'page' in at ? `${id} ${caller} ${revision} page ${at.page}` : at.from === 'host' ? `${id} ${caller} ${revision} host ${at.tab ?? 'on screen'}` : undefined;
+    const running =
+      'page' in at
+        ? `${id} ${caller} ${revision} page ${at.page}`
+        : at.from === 'host'
+          ? `${id} ${caller} ${revision} host ${at.tab ?? 'on screen'}`
+          : undefined;
     if (running !== undefined && this.#packageRuns.has(running)) {
-      return failure('cycle', `${callee.title} is already running for ${m.name}'s call from there. A package runs a command once at a time from each Onshape tab, and from its host for each tab, so commands that run each other cannot loop.`);
+      return failure(
+        'cycle',
+        `${callee.title} is already running for ${m.name}'s call from there. A package runs a command once at a time from each Onshape tab, and from its host for each tab, so commands that run each other cannot loop.`,
+      );
     }
     if (running !== undefined) this.#packageRuns.add(running);
     // A handler in its chain may catch the refusal and answer; the caller still hears it.
@@ -1198,7 +1322,8 @@ ${code}
         ...(tab === undefined ? {} : { tab }),
         // The caller may run it only while it runs as the person saw it: turned off or reloaded since, it does not.
         starting: () => {
-          if (this.#find(caller) !== p || p.revision !== revision || !this.#active.has(caller)) throw (revoked = new OperationError('revoked', `${m.name} was turned off or reloaded while ${callee.title} waited to run, so it did not run.`));
+          if (this.#find(caller) !== p || p.revision !== revision || !this.#active.has(caller))
+            throw (revoked = new OperationError('revoked', `${m.name} was turned off or reloaded while ${callee.title} waited to run, so it did not run.`));
         },
       });
       if (revoked) return { error: failureOf(revoked, id) };
@@ -1207,7 +1332,8 @@ ${code}
       // The command never ran, whatever a handler that caught the refusal answered.
       if (revoked) return { error: failureOf(revoked, id) };
       // Its package went off, or no longer offers it, while it waited.
-      if (error instanceof OperationError && error.code === 'command-not-found') return failure('package-off', `${callee.title} cannot run: its package went off or no longer offers it.`);
+      if (error instanceof OperationError && error.code === 'command-not-found')
+        return failure('package-off', `${callee.title} cannot run: its package went off or no longer offers it.`);
       return { error: failureOf(error, id) };
     } finally {
       if (running !== undefined) this.#packageRuns.delete(running);
@@ -1221,8 +1347,12 @@ ${code}
 
   async #callOutNow(from: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
     if (id.startsWith('cadflow.')) return failure('not-available', `${id} works in page code, in a document tab, not in the host.`);
-    const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
-    if (!owner || !mayReach(this.#reacher(from), owner.id)) return failure('not-needed', `${id} belongs to no package that ${from} lists in its manifest's needs.`);
+    const owner = ownerOf(
+      id,
+      this.#installed.filter((p) => p.entry.manifest),
+    );
+    if (!owner || !mayReach(this.#reacher(from), owner.id))
+      return failure('not-needed', `${id} belongs to no package that ${from} lists in its manifest's needs.`);
     const declared = owner.entry.manifest!.functions.find((f) => f.id === id);
     if (!declared) return failure('function-not-found', `${owner.entry.manifest!.name} offers no function named ${id}.`);
     if (declared.host) return this.#callHost(from, id, args);
@@ -1255,7 +1385,8 @@ ${code}
           const setting = declared(request.id);
           if (!setting) return failure('setting-not-found', `${id} has no setting named ${request.id}.`);
           // A folder setting gives the package's host that folder, so only the person chooses one.
-          if (setting.type === 'folder') return failure('not-allowed', `${request.id} is a folder setting, which only the person chooses, since it gives your host that folder.`);
+          if (setting.type === 'folder')
+            return failure('not-allowed', `${request.id} is a folder setting, which only the person chooses, since it gives your host that folder.`);
           if (setting.type === 'secret') return failure('not-allowed', `${request.id} is a secret: set it with cadflow.secrets.set.`);
           return { value: this.#settings.set(request.id, request.value).value };
         }
@@ -1264,7 +1395,8 @@ ${code}
           if (declared(request.id)?.type !== 'secret') return failure('setting-not-found', `${id} has no secret setting named ${request.id}.`);
           if (request.name === 'secrets.set') {
             // Anything typed in a tab, Onshape's code and every other package's can hear, so page code only clears one.
-            if (from === 'page' && request.value !== null) return failure('not-allowed', `Page code can only clear ${request.id}: the person sets a secret on the Settings screen, or your host code does.`);
+            if (from === 'page' && request.value !== null)
+              return failure('not-allowed', `Page code can only clear ${request.id}: the person sets a secret on the Settings screen, or your host code does.`);
             this.#settings.set(request.id, request.value ?? '');
             return { value: null };
           }
@@ -1273,10 +1405,18 @@ ${code}
           return { value: this.#settings.secret(request.id) };
         }
         case 'proposals.fillet': {
-          if (from === 'host' || page === undefined) return failure('not-available', 'cadflow.propose works in page code, in a Part Studio tab, not in the host.');
+          if (from === 'host' || page === undefined)
+            return failure('not-available', 'cadflow.propose works in page code, in a Part Studio tab, not in the host.');
           if (!this.#find(id)?.entry.manifest?.proposes.includes('fillet')) return failure('not-allowed', `${id}'s manifest does not list fillet in proposes.`);
           const { edges, radius, observation } = request;
-          return { value: await this.proposals.fillet({ package: id, page, programs: programsNow(), asked: { edges, radius, ...(observation ? { observation } : {}) } }) };
+          return {
+            value: await this.proposals.fillet({
+              package: id,
+              page,
+              programs: programsNow(),
+              asked: { edges, radius, ...(observation ? { observation } : {}) },
+            }),
+          };
         }
         case 'tabs.open': {
           let url: URL;
@@ -1291,7 +1431,8 @@ ${code}
           this.#tabsOpened.set(id, mine);
           const open = new Set(this.#desktop.tabs());
           for (const tab of mine) if (typeof tab === 'number' && !open.has(tab)) mine.delete(tab);
-          if (mine.size >= mostTabsOpen) return failure('not-allowed', `${id} has ${mostTabsOpen} tabs it opened still open. Close one to let it open another.`);
+          if (mine.size >= mostTabsOpen)
+            return failure('not-allowed', `${id} has ${mostTabsOpen} tabs it opened still open. Close one to let it open another.`);
           const opening = Symbol(url.href);
           mine.add(opening);
           try {
@@ -1321,9 +1462,11 @@ ${code}
   // A command in a tab waits for its package to start there and for Onshape to open the document,
   // which says the place it can run in. A command answers only the errors commands.run lists.
   #commandReady(pkg: string, page: number | undefined): Promise<void> | null {
-    return this.pages.ready(pkg, true, page)?.catch((error: unknown) => {
-      throw error instanceof OperationError && error.code !== 'failed' ? new OperationError('not-available', error.message) : error;
-    }) ?? null;
+    return (
+      this.pages.ready(pkg, true, page)?.catch((error: unknown) => {
+        throw error instanceof OperationError && error.code !== 'failed' ? new OperationError('not-available', error.message) : error;
+      }) ?? null
+    );
   }
 
   #addCommands(p: Installed): void {
@@ -1346,7 +1489,11 @@ ${code}
             ...(c.places.includes('app')
               ? {
                   available: () => this.#active.has(p.id) && this.hosts.usable(p.id),
-                  unavailable: () => this.#notRunning(p, c.title) ?? { code: 'not-available', message: `${c.title} cannot run: ${this.hosts.state(p.id)?.problem ?? `${m.name}'s host is off.`}` },
+                  unavailable: () =>
+                    this.#notRunning(p, c.title) ?? {
+                      code: 'not-available',
+                      message: `${c.title} cannot run: ${this.hosts.state(p.id)?.problem ?? `${m.name}'s host is off.`}`,
+                    },
                   run: (args: JsonObject, _at: unknown, from: string | undefined) => this.#forHost(p.id, () => this.hosts.run(p.id, c.id, args, from)),
                 }
               : {
@@ -1369,9 +1516,14 @@ ${code}
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
             inTab: true,
-            available: ({ tab }: Asked) => this.pages.canRun(p.id, ['onshape'], this.#pageOf(tab)) && this.pages.panelOpen(p.id, c.panel, this.#pageOf(tab)) === c.open,
+            available: ({ tab }: Asked) =>
+              this.pages.canRun(p.id, ['onshape'], this.#pageOf(tab)) && this.pages.panelOpen(p.id, c.panel, this.#pageOf(tab)) === c.open,
             unavailable: ({ tab }: Asked) =>
-              this.#notRunning(p, c.title) ?? this.pages.whyNot(p.id, c.title, ['onshape'], this.#pageOf(tab)) ?? { code: 'not-available', message: `${c.title} cannot run: the panel is ${c.open ? 'not open' : 'open already'}.` },
+              this.#notRunning(p, c.title) ??
+              this.pages.whyNot(p.id, c.title, ['onshape'], this.#pageOf(tab)) ?? {
+                code: 'not-available',
+                message: `${c.title} cannot run: the panel is ${c.open ? 'not open' : 'open already'}.`,
+              },
             ready: ({ tab }: Asked) => this.#commandReady(p.id, this.#pageOf(tab)),
             capture: (asked: Asked) => this.#aim(asked),
             run: (args: JsonObject, at: unknown, from: string | undefined) => this.pages.run(p.id, c.id, args, at as PageTarget | null, from),
@@ -1384,8 +1536,23 @@ ${code}
         const url = packageTabUrl(p.id, page);
         removes.push(
           open
-            ? this.#commands.register({ id, title, package: p.id, available: () => on() && this.ownTabs.isOpen(url), unavailable: () => this.#notRunning(p, title) ?? { code: 'not-available', message: `${title} cannot run: the tab is not open.` }, run: () => this.ownTabs.close(url) })
-            : this.#commands.register({ id, title, package: p.id, ...(keys ? { keys } : {}), available: on, unavailable: () => this.#notRunning(p, title), run: () => this.ownTabs.show(url) }),
+            ? this.#commands.register({
+                id,
+                title,
+                package: p.id,
+                available: () => on() && this.ownTabs.isOpen(url),
+                unavailable: () => this.#notRunning(p, title) ?? { code: 'not-available', message: `${title} cannot run: the tab is not open.` },
+                run: () => this.ownTabs.close(url),
+              })
+            : this.#commands.register({
+                id,
+                title,
+                package: p.id,
+                ...(keys ? { keys } : {}),
+                available: on,
+                unavailable: () => this.#notRunning(p, title),
+                run: () => this.ownTabs.show(url),
+              }),
         );
       }
       p.removeCommands = removes;
@@ -1450,10 +1617,12 @@ ${code}
   // The packages that are on and can be used: those a loop of needs is looked for among, since a
   // package that is off runs nothing and cannot stop another.
   #usableOn(on: readonly string[] = this.#on): Set<string> {
-    return new Set(on.filter((id) => {
-      const p = this.#find(id);
-      return p?.entry.manifest && !p.problem && p.removeSettings;
-    }));
+    return new Set(
+      on.filter((id) => {
+        const p = this.#find(id);
+        return p?.entry.manifest && !p.problem && p.removeSettings;
+      }),
+    );
   }
 
   #loopMessage(id: string, back: string): string {
@@ -1470,7 +1639,13 @@ ${code}
     if (!need) return null;
     const found = this.#find(need.id);
     const name = found?.entry.manifest?.name ?? need.id;
-    const why = !found ? 'which is not in the packages folder' : !found.entry.manifest || found.problem ? 'which cannot be used' : !this.#on.includes(need.id) ? 'which is off' : 'which is waiting for another package';
+    const why = !found
+      ? 'which is not in the packages folder'
+      : !found.entry.manifest || found.problem
+        ? 'which cannot be used'
+        : !this.#on.includes(need.id)
+          ? 'which is off'
+          : 'which is waiting for another package';
     return `It needs ${name}, ${why}. It runs once ${name} does.`;
   }
 
@@ -1489,7 +1664,10 @@ ${code}
   #notRunning(p: Installed, title: string): { code: string; message: string } | undefined {
     const state = this.#stateOf(p);
     if (state === 'on' || state === 'failed') return undefined;
-    return { code: state === 'waiting' ? 'not-available' : 'package-off', message: `${title} cannot run: ${p.entry.manifest?.name ?? p.id} ${offWords[state]}.` };
+    return {
+      code: state === 'waiting' ? 'not-available' : 'package-off',
+      message: `${title} cannot run: ${p.entry.manifest?.name ?? p.id} ${offWords[state]}.`,
+    };
   }
 
   #info(p: Installed): PackageInfo {
@@ -1497,7 +1675,9 @@ ${code}
     const on = this.#on.includes(p.id);
     const failed = m ? this.pages.failure(p.id) : undefined;
     const waiting = m && on && !p.problem && !this.#active.has(p.id) ? this.#waitingFor(p.id, m.needs) : null;
-    const problem = p.problem ?? (failed ? { file: failed.file ?? `${p.entry.where}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
+    const problem =
+      p.problem ??
+      (failed ? { file: failed.file ?? `${p.entry.where}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
     const keysOf = (command: string) => this.#keymap.bindings.filter((b) => b.command === command && b.runs && !b.args).map((b) => b.keys);
     return {
       id: p.id,
@@ -1548,7 +1728,15 @@ const takes = (c: Manifest['commands'][number]): string | undefined => {
 };
 
 /** Every command a manifest adds: its own, and the show and close commands of its panels and tabs, each with where it works. */
-function declaredCommands(m: Manifest): { id: string; title: string; places: Place[]; args?: ValueType; defaults?: Record<string, string | number | boolean>; result?: ValueType; picks?: Record<string, 'edges'> }[] {
+function declaredCommands(m: Manifest): {
+  id: string;
+  title: string;
+  places: Place[];
+  args?: ValueType;
+  defaults?: Record<string, string | number | boolean>;
+  result?: ValueType;
+  picks?: Record<string, 'edges'>;
+}[] {
   return [
     ...m.commands,
     ...panelCommandsOf(m).map((c) => ({ id: c.id, title: c.title, places: ['onshape' as const] })),

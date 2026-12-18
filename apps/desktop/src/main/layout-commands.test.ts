@@ -35,7 +35,11 @@ function setUp(layout: Layout = twoPanes(), more: { hidden?: boolean; shellKeybo
     arrange: (action: LayoutAction) => {
       did.push(action);
       // A zoom is the one action whose result a command reads.
-      if (action.type === 'zoom') tabs.layout = { ...tabs.layout, spaces: tabs.layout.spaces.map((space) => (space.id === tabs.layout.current ? { ...space, zoom: space.focus } : space)) };
+      if (action.type === 'zoom')
+        tabs.layout = {
+          ...tabs.layout,
+          spaces: tabs.layout.spaces.map((space) => (space.id === tabs.layout.current ? { ...space, zoom: space.focus } : space)),
+        };
     },
     activeContents: () => ({ focus: () => void did.push('focus page') }),
     open: async (url: string, options: { background?: boolean }) => {
@@ -47,10 +51,17 @@ function setUp(layout: Layout = twoPanes(), more: { hidden?: boolean; shellKeybo
     move: (id: number, index: number) => void did.push(`move ${id} to ${index}`),
     step: (by: number) => void did.push(`step ${by}`),
   };
-  const shell = { tabs, hidden: more.hidden ?? false, focusAddress: () => void did.push('focus address'), renameSpace: () => void did.push('name box'), window: { webContents: { isFocused: () => more.shellKeyboard ?? false } } };
+  const shell = {
+    tabs,
+    hidden: more.hidden ?? false,
+    focusAddress: () => void did.push('focus address'),
+    renameSpace: () => void did.push('name box'),
+    window: { webContents: { isFocused: () => more.shellKeyboard ?? false } },
+  };
   const settings = { get: (id: string) => (id === 'tabs.home' ? 'https://cad.onshape.com/documents' : undefined) };
   registerBrowserCommands(commands, { shell: () => shell, settings } as unknown as Browser);
-  const run = async (id: string, args: Record<string, unknown> = {}, source: 'key' | 'outside' = 'key') => (await commands.run(id, { args: args as never, source })).value;
+  const run = async (id: string, args: Record<string, unknown> = {}, source: 'key' | 'outside' = 'key') =>
+    (await commands.run(id, { args: args as never, source })).value;
   return { commands, tabs, did, run };
 }
 
@@ -86,7 +97,9 @@ describe('layout commands', () => {
     for (const type of ['create', 'nextSpace', 'previousSpace', 'sidebar', 'merge', 'nextPane', 'previousPane', 'zoom', 'reset', 'balance'] as const) {
       expect(await run(`layout.${type}`)).toBe(tabs.layout);
     }
-    expect(did).toEqual(['create', 'nextSpace', 'previousSpace', 'sidebar', 'merge', 'nextPane', 'previousPane', 'zoom', 'reset', 'balance'].map((type) => ({ type })));
+    expect(did).toEqual(
+      ['create', 'nextSpace', 'previousSpace', 'sidebar', 'merge', 'nextPane', 'previousPane', 'zoom', 'reset', 'balance'].map((type) => ({ type })),
+    );
   });
 
   it("gives the keyboard to the zoomed pane's page when the shell had it, since the sidebar goes", async () => {
@@ -108,7 +121,10 @@ describe('layout commands', () => {
       { type: 'resize', split: 12, ratio: 0.3 },
       { type: 'create', name: 'Drawings' },
     ]);
-    await expect(run('layout.resize', { split: 12, ratio: 2 }, 'outside')).rejects.toMatchObject({ code: 'invalid-args', message: expect.stringContaining('from 0.1 to 0.9, as ratio') });
+    await expect(run('layout.resize', { split: 12, ratio: 2 }, 'outside')).rejects.toMatchObject({
+      code: 'invalid-args',
+      message: expect.stringContaining('from 0.1 to 0.9, as ratio'),
+    });
     await expect(run('layout.dock', { tab: 3, target: 10, edge: 'middle' }, 'outside')).rejects.toMatchObject({ code: 'invalid-args' });
     await expect(run('layout.zoom', { pane: 11 }, 'outside')).rejects.toMatchObject({ code: 'invalid-args' });
     await expect(run('layout.create', { name: '' }, 'outside')).rejects.toMatchObject({ code: 'invalid-args', message: expect.stringMatching(/^name: /) });
@@ -118,7 +134,24 @@ describe('layout commands', () => {
   it('offers the palette only the actions it can give everything to', () => {
     const { commands } = setUp();
     const offered = types.filter((type) => !commands.takes(`layout.${type}`));
-    expect(offered.toSorted()).toEqual(['balance', 'create', 'merge', 'nextPane', 'nextSpace', 'out', 'previousPane', 'previousSpace', 'remove', 'rename', 'reset', 'send', 'sidebar', 'splitDown', 'splitRight', 'zoom']);
+    expect(offered.toSorted()).toEqual([
+      'balance',
+      'create',
+      'merge',
+      'nextPane',
+      'nextSpace',
+      'out',
+      'previousPane',
+      'previousSpace',
+      'remove',
+      'rename',
+      'reset',
+      'send',
+      'sidebar',
+      'splitDown',
+      'splitRight',
+      'zoom',
+    ]);
   });
 
   it('suggests keys for the sidebar and zooming that Onshape does not use', () => {
@@ -142,10 +175,20 @@ describe('layout commands', () => {
     const { did, run, tabs } = setUp();
     tabs.layout.spaces[0]!.focus = 11;
     await run('layout.splitRight');
-    expect(did).toEqual(['open https://cad.onshape.com/documents in the background', { type: 'dock', tab: 4, target: 11, edge: 'right' }, 'switch 4', 'focus address']);
+    expect(did).toEqual([
+      'open https://cad.onshape.com/documents in the background',
+      { type: 'dock', tab: 4, target: 11, edge: 'right' },
+      'switch 4',
+      'focus address',
+    ]);
     did.length = 0;
     await run('layout.splitDown');
-    expect(did).toEqual(['open https://cad.onshape.com/documents in the background', { type: 'dock', tab: 5, target: 11, edge: 'bottom' }, 'switch 5', 'focus address']);
+    expect(did).toEqual([
+      'open https://cad.onshape.com/documents in the background',
+      { type: 'dock', tab: 5, target: 11, edge: 'bottom' },
+      'switch 5',
+      'focus address',
+    ]);
   });
 
   it('leaves the address bar alone after a split while the bars are hidden', async () => {
@@ -277,7 +320,9 @@ describe('layout commands', () => {
     const commands = new Commands();
     registerLayoutCommands(commands, { shell: () => ({ tabs: { layoutState: twoPanes() }, hidden: false }) } as unknown as Browser);
     const listed = new Map(commands.list([]).map((command) => [command.id, command]));
-    const optional = layoutAction.options.filter((option) => Object.entries(option.shape).some(([field, schema]) => field !== 'type' && schema.safeParse(undefined).success));
+    const optional = layoutAction.options.filter((option) =>
+      Object.entries(option.shape).some(([field, schema]) => field !== 'type' && schema.safeParse(undefined).success),
+    );
     expect(optional.map((option) => option.shape.type.value).toSorted()).toEqual(['create', 'remove', 'rename', 'send']);
     for (const option of optional) expect(listed.get(`layout.${option.shape.type.value}`)?.accepts).toBeDefined();
     expect([listed.get('layout.rename')?.takes, listed.get('layout.send')?.takes]).toEqual([undefined, undefined]);

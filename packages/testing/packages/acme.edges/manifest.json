@@ -38,7 +38,11 @@
           "edges": {
             "type": "array",
             "description": "The edges to measure, as an earlier answer gave them. Left out, the selected ones",
-            "items": { "type": "object", "properties": { "id": { "type": "string" }, "path": { "type": "array", "items": { "type": "string" } } }, "required": ["id"] }
+            "items": {
+              "type": "object",
+              "properties": { "id": { "type": "string" }, "path": { "type": "array", "items": { "type": "string" } } },
+              "required": ["id"]
+            }
           },
           "observation": {
             "type": "object",

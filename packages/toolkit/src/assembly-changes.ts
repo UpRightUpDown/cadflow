@@ -1,5 +1,17 @@
 import { z } from 'zod';
-import { configuration, configurationValue, insertFrom, parameters, parseChange, planParameters, planStep, Unplannable, type ConfigurationValue, type OtherDocumentTab, type PlannedValue } from './part-studio-changes.ts';
+import {
+  configuration,
+  configurationValue,
+  insertFrom,
+  parameters,
+  parseChange,
+  planParameters,
+  planStep,
+  Unplannable,
+  type ConfigurationValue,
+  type OtherDocumentTab,
+  type PlannedValue,
+} from './part-studio-changes.ts';
 
 // The changes a package asks for with `cadflow.assembly.change`, as packages write them (the types
 // are in packages/api/cadflow.d.ts), checked where they enter and planned in Onshape's terms for
@@ -128,7 +140,10 @@ const mateSettings = {
   reorient: reorient.optional(),
   offset: point.optional(),
   rotation: rotation.nullable().optional(),
-  limits: z.strictObject({ x: limit.optional(), y: limit.optional(), z: limit.optional(), angle: limit.optional(), cone: amount.min(0).max(180).optional() }).nullable().optional(),
+  limits: z
+    .strictObject({ x: limit.optional(), y: limit.optional(), z: limit.optional(), angle: limit.optional(), cone: amount.min(0).max(180).optional() })
+    .nullable()
+    .optional(),
 };
 const tangentSettings = { flip: z.boolean().optional(), propagate: z.boolean().optional() };
 const connectorSettings = {
@@ -164,9 +179,21 @@ const kinds = {
   mirror: z.strictObject({ mirror: z.strictObject({ seeds: instances, plane: entity, ref: id.optional() }) }),
   mate: z.strictObject({
     mate: z.discriminatedUnion('type', [
-      z.strictObject({ type: z.enum(Object.keys(mateTypes) as [keyof typeof mateTypes]), between: z.tuple([connector, connector]), name: name.optional(), ref: id.optional(), ...mateSettings }),
+      z.strictObject({
+        type: z.enum(Object.keys(mateTypes) as [keyof typeof mateTypes]),
+        between: z.tuple([connector, connector]),
+        name: name.optional(),
+        ref: id.optional(),
+        ...mateSettings,
+      }),
       z.strictObject({ type: z.literal('tangent'), between: z.tuple([entity, entity]), name: name.optional(), ref: id.optional(), ...tangentSettings }),
-      z.strictObject({ type: z.literal('width'), tab: z.tuple([connector, connector]), width: z.tuple([connector, connector]), name: name.optional(), ref: id.optional() }),
+      z.strictObject({
+        type: z.literal('width'),
+        tab: z.tuple([connector, connector]),
+        width: z.tuple([connector, connector]),
+        name: name.optional(),
+        ref: id.optional(),
+      }),
     ]),
   }),
   relation: z.strictObject({
@@ -184,7 +211,12 @@ const kinds = {
   drive: z.strictObject({
     drive: id,
     to: z
-      .strictObject({ x: z.number().finite().optional(), y: z.number().finite().optional(), z: z.number().finite().optional(), angle: z.number().finite().optional() })
+      .strictObject({
+        x: z.number().finite().optional(),
+        y: z.number().finite().optional(),
+        z: z.number().finite().optional(),
+        angle: z.number().finite().optional(),
+      })
       .refine((v) => Object.values(v).some((value) => value !== undefined), 'give at least one of x, y, z or angle.'),
   }),
   connector: z.strictObject({ connector: z.strictObject({ on: z.union([id, connector]), name: name.optional(), ref: id.optional(), ...connectorSettings }) }),
@@ -193,7 +225,12 @@ const kinds = {
     z.strictObject({
       edit: id,
       settings: z
-        .strictObject({ type: z.enum(Object.keys(mateTypes) as [keyof typeof mateTypes]).optional(), ...mateSettings, ...tangentSettings, ...connectorSettings })
+        .strictObject({
+          type: z.enum(Object.keys(mateTypes) as [keyof typeof mateTypes]).optional(),
+          ...mateSettings,
+          ...tangentSettings,
+          ...connectorSettings,
+        })
         .refine((v) => Object.values(v).some((value) => value !== undefined), 'give at least one setting.'),
     }),
   ]),
@@ -206,7 +243,10 @@ const kinds = {
   delete: z.strictObject({ delete: id }),
   folder: z.strictObject({ folder: z.strictObject({ name, holds: z.array(id).min(1).max(500), ref: id.optional() }) }),
   unpack: z.strictObject({ unpack: id }),
-  configure: z.strictObject({ configure: id, values: z.record(id, configurationValue).refine((v) => Object.keys(v).length > 0, 'give at least one input and the value to set it to.') }),
+  configure: z.strictObject({
+    configure: id,
+    values: z.record(id, configurationValue).refine((v) => Object.keys(v).length > 0, 'give at least one input and the value to set it to.'),
+  }),
   update: z.strictObject({ update: id }),
 };
 /** The keys that name a kind of change, one of which each change has. */
@@ -222,8 +262,10 @@ function planPlace(given: z.infer<typeof place>): PlannedPlace {
     // Onshape finds a loop's center and a rounded corner's virtual sharp from the flat face and one
     // edge, and nothing else from two.
     if (at === 'loopCenter' && rest.second === undefined) throw new Unplannable(': a loopCenter takes the face as id and one edge of the loop as second.');
-    if (at === 'virtualSharp' && rest.second === undefined) throw new Unplannable(': a virtualSharp takes the flat face as id and the rounded edge of the corner as second.');
-    if (at !== 'loopCenter' && at !== 'virtualSharp' && rest.second !== undefined) throw new Unplannable(`: only a loopCenter or a virtualSharp takes a second id, not a ${at}.`);
+    if (at === 'virtualSharp' && rest.second === undefined)
+      throw new Unplannable(': a virtualSharp takes the flat face as id and the rounded edge of the corner as second.');
+    if (at !== 'loopCenter' && at !== 'virtualSharp' && rest.second !== undefined)
+      throw new Unplannable(`: only a loopCenter or a virtualSharp takes a second id, not a ${at}.`);
     return { ...rest, inference: inferences[at] };
   }
   if ('assemblyOrigin' in given) return { assemblyOrigin: `ORIGIN_${given.assemblyOrigin.toUpperCase()}` as 'ORIGIN_X' | 'ORIGIN_Y' | 'ORIGIN_Z' };
@@ -232,7 +274,11 @@ function planPlace(given: z.infer<typeof place>): PlannedPlace {
 const planConnector = (given: z.infer<typeof connector>): PlannedConnector => ('connector' in given ? given : planPlace(given));
 
 // Settings as packages give them, in millimeters and degrees, as Onshape's expressions with units.
-function planSettings(given: { type?: keyof typeof mateTypes } & Partial<Record<keyof typeof mateSettings | keyof typeof tangentSettings | keyof typeof connectorSettings, unknown>>): PlannedSettings {
+function planSettings(
+  given: { type?: keyof typeof mateTypes } & Partial<
+    Record<keyof typeof mateSettings | keyof typeof tangentSettings | keyof typeof connectorSettings, unknown>
+  >,
+): PlannedSettings {
   const s = given as z.infer<z.ZodObject<typeof mateSettings & typeof tangentSettings & typeof connectorSettings>> & { type?: keyof typeof mateTypes };
   const planned: PlannedSettings = {};
   if (s.type !== undefined) planned.type = mateTypes[s.type];
@@ -243,7 +289,8 @@ function planSettings(given: { type?: keyof typeof mateTypes } & Partial<Record<
   if (s.limits !== undefined) {
     const each = (l: z.infer<typeof limit> | undefined, unit: (value: number) => string): PlannedLimit | undefined => {
       if (l === undefined) return undefined;
-      if (typeof l.min === 'number' && typeof l.max === 'number' && l.min > l.max) throw new Unplannable(`: a limit's min, ${l.min}, is more than its max, ${l.max}.`);
+      if (typeof l.min === 'number' && typeof l.max === 'number' && l.min > l.max)
+        throw new Unplannable(`: a limit's min, ${l.min}, is more than its max, ${l.max}.`);
       const out: PlannedLimit = {};
       if (l.min !== undefined) out.min = l.min === null ? null : unit(l.min);
       if (l.max !== undefined) out.max = l.max === null ? null : unit(l.max);
@@ -273,17 +320,21 @@ function planOne(change: unknown): PlannedAssemblyChange {
   if ('insert' in c) {
     const { at, onto, ...rest } = c.insert;
     if (at && onto) throw new Unplannable(': give an insert at or onto, not both.');
-    if (typeof rest.from === 'object' && 'standard' in rest.from && rest.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
+    if (typeof rest.from === 'object' && 'standard' in rest.from && rest.part !== undefined)
+      throw new Unplannable(': standard content is inserted whole, with no part.');
     return { insert: { ...rest, at: meters(at ?? [0, 0, 0]), ...(onto ? { onto: planConnector(onto) } : {}) } };
   }
-  if ('replace' in c && typeof c.with.from === 'object' && 'standard' in c.with.from && c.with.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
+  if ('replace' in c && typeof c.with.from === 'object' && 'standard' in c.with.from && c.with.part !== undefined)
+    throw new Unplannable(': standard content is inserted whole, with no part.');
   if ('mate' in c) {
     const m = c.mate;
     const { name: mateName, ref } = m;
     const named = { ...(mateName ? { name: mateName } : {}), ...(ref ? { ref } : {}) };
     if (m.type === 'width') {
       const { tab, width } = m;
-      return { mate: { type: 'WIDTH', tab: [planConnector(tab[0]), planConnector(tab[1])], width: [planConnector(width[0]), planConnector(width[1])], ...named } };
+      return {
+        mate: { type: 'WIDTH', tab: [planConnector(tab[0]), planConnector(tab[1])], width: [planConnector(width[0]), planConnector(width[1])], ...named },
+      };
     }
     const [first, second] = m.between;
     if (JSON.stringify(first) === JSON.stringify(second)) throw new Unplannable(': a mate joins two different connectors.');
@@ -316,7 +367,12 @@ function planOne(change: unknown): PlannedAssemblyChange {
   if ('connector' in c) {
     const { on, name: connectorName, ref, ...settings } = c.connector;
     return {
-      connector: { on: typeof on === 'string' ? { origin: on } : planConnector(on), ...(connectorName ? { name: connectorName } : {}), ...(ref ? { ref } : {}), settings: planSettings(settings) },
+      connector: {
+        on: typeof on === 'string' ? { origin: on } : planConnector(on),
+        ...(connectorName ? { name: connectorName } : {}),
+        ...(ref ? { ref } : {}),
+        settings: planSettings(settings),
+      },
     };
   }
   if ('edit' in c && 'settings' in c) return { edit: c.edit, settings: planSettings(c.settings) };

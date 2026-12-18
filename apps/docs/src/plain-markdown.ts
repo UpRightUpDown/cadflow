@@ -73,5 +73,9 @@ export function plainMarkdown(page: string, link: (path: string) => string): str
     push(pictured.replaceAll(/\]\((\/[^)\s]*)\)/g, (_, path: string) => `](${target(path)})`));
   }
   // A dropped tag leaves its blank lines behind; one blank line is enough.
-  return `${out.join('\n').replaceAll(/\n{3,}/g, '\n\n').replaceAll(/\n>\n(?=\n|$)/g, '\n').trim()}\n`;
+  return `${out
+    .join('\n')
+    .replaceAll(/\n{3,}/g, '\n\n')
+    .replaceAll(/\n>\n(?=\n|$)/g, '\n')
+    .trim()}\n`;
 }

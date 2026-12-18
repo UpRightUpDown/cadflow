@@ -20,11 +20,16 @@ export interface ValueType {
   format?: 'positive-length' | undefined;
 }
 
-export const fieldName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Name a field with letters, digits and _, such as view or maxLength').max(60);
+export const fieldName = z
+  .string()
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Name a field with letters, digits and _, such as view or maxLength')
+  .max(60);
 
 export const valueType: z.ZodType<ValueType> = z
   .object({
-    type: z.enum(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object']).describe('What kind of value: string, number, integer, boolean, null, array or object'),
+    type: z
+      .enum(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object'])
+      .describe('What kind of value: string, number, integer, boolean, null, array or object'),
     description: z.string().max(300).optional().describe('What it means, for the docs and the types made from them'),
     enum: z
       .array(z.union([z.string(), z.number()]))
@@ -48,7 +53,12 @@ export const valueType: z.ZodType<ValueType> = z
   })
   .strict()
   .refine(
-    (type) => !type.enum || (type.type === 'string' ? type.enum.every((v) => typeof v === 'string') : (type.type === 'number' || type.type === 'integer') && type.enum.every((v) => typeof v === 'number' && (type.type === 'number' || Number.isInteger(v)))),
+    (type) =>
+      !type.enum ||
+      (type.type === 'string'
+        ? type.enum.every((v) => typeof v === 'string')
+        : (type.type === 'number' || type.type === 'integer') &&
+          type.enum.every((v) => typeof v === 'number' && (type.type === 'number' || Number.isInteger(v)))),
     { message: 'Give enum only to a string, with strings, or to a number, with numbers', path: ['enum'] },
   )
   .refine((type) => !type.format || type.type === 'string', { message: 'Give format only to a string', path: ['format'] })
@@ -64,10 +74,11 @@ function validatorOf(type: ValueType): z.ZodType {
   switch (type.type) {
     case 'string': {
       schema = type.enum ? z.enum(type.enum.map(String) as [string, ...string[]]) : z.string();
-      if (type.format) schema = schema.superRefine((text, context) => {
-        const problem = positiveLengthProblem(text as string);
-        if (problem) context.addIssue({ code: 'custom', message: problem });
-      });
+      if (type.format)
+        schema = schema.superRefine((text, context) => {
+          const problem = positiveLengthProblem(text as string);
+          if (problem) context.addIssue({ code: 'custom', message: problem });
+        });
       break;
     }
     case 'number':
@@ -90,7 +101,9 @@ function validatorOf(type: ValueType): z.ZodType {
       break;
     case 'object': {
       const required = new Set(type.required ?? []);
-      const shape = Object.fromEntries(Object.entries(type.properties ?? {}).map(([name, field]) => [name, required.has(name) ? validatorOf(field) : validatorOf(field).optional()]));
+      const shape = Object.fromEntries(
+        Object.entries(type.properties ?? {}).map(([name, field]) => [name, required.has(name) ? validatorOf(field) : validatorOf(field).optional()]),
+      );
       schema = z.object(shape).strict();
       break;
     }
@@ -110,7 +123,9 @@ export function problemsWith(type: ValueType, value: unknown): FieldProblem[] {
   if (checked.success) return [];
   // A field it does not take is a problem of that field, so a form can point at it.
   return checked.error.issues.flatMap((issue) =>
-    issue.code === 'unrecognized_keys' ? issue.keys.map((key) => ({ path: [...issue.path, key].join('.'), message: 'It takes no field of this name' })) : [{ path: issue.path.join('.'), message: issue.message }],
+    issue.code === 'unrecognized_keys'
+      ? issue.keys.map((key) => ({ path: [...issue.path, key].join('.'), message: 'It takes no field of this name' }))
+      : [{ path: issue.path.join('.'), message: issue.message }],
   );
 }
 
@@ -124,7 +139,8 @@ export function sameShape(a: ValueType, b: ValueType): boolean {
           .filter(([key, value]) => key !== 'description' && value !== undefined)
           .map(([key, value]): [string, unknown] => {
             if (key === 'items') return [key, bare(value as ValueType)];
-            if (key === 'properties') return [key, Object.fromEntries(sorted(Object.entries(value as Record<string, ValueType>).map(([name, field]) => [name, bare(field)])))];
+            if (key === 'properties')
+              return [key, Object.fromEntries(sorted(Object.entries(value as Record<string, ValueType>).map(([name, field]) => [name, bare(field)])))];
             // A set of names or values, whatever order a manifest lists them in.
             if (key === 'required' || key === 'enum') return [key, (value as (string | number)[]).map((v) => JSON.stringify(v)).toSorted()];
             return [key, value];
@@ -154,7 +170,8 @@ export function filledArgs(
   for (const [name, value] of Object.entries(defaults ?? {})) if (left(name)) args[name] = value;
   const missing: FieldProblem[] = (type.required ?? []).filter(left).map((name) => ({ path: name, message: 'Give a value for it' }));
   // Only the caller leaves a field out; a package in its chain that drops one passed on arguments that do not fit.
-  if (missing.length > 0 && !chained) return { error: { code: 'missing-args', message: `${title} needs ${missing.map((m) => m.path).join(', ')}.`, fields: missing } };
+  if (missing.length > 0 && !chained)
+    return { error: { code: 'missing-args', message: `${title} needs ${missing.map((m) => m.path).join(', ')}.`, fields: missing } };
   const wrong = [...missing, ...problemsWith(type, args).filter((p) => !missing.some((m) => m.path === p.path))];
   const which = chained ? 'the arguments a package in its chain passed on' : 'these arguments';
   if (wrong.length > 0) return { error: { code: 'invalid-args', message: `${title} cannot take ${which}: ${fieldsText(wrong)}.`, fields: wrong } };

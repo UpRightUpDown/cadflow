@@ -5,7 +5,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eventsRead } from '@cadflow/contracts/events';
-import { docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
+import {
+  docsRead,
+  logsRead,
+  tabsClose,
+  tabsList,
+  tabsMove,
+  tabsNavigate,
+  tabsOpen,
+  tabsReopen,
+  tabsScreenshot,
+  tabsSwitch,
+} from '@cadflow/contracts/operations';
 import { type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog } from '@cadflow/contracts/package-dev';
 import { packagesDev, packagesInstall } from '@cadflow/contracts/package-install';
@@ -39,7 +50,12 @@ async function running() {
     throw new OperationError('tab-not-found', 'No open tab has that id.');
   });
   operations.handle(tabsNavigate, ({ id, to }) => ({ tab: { ...page, id: id ?? 1, url: `https://${to}/` } }));
-  operations.handle(tabsMove, ({ id, index }) => ({ tabs: [{ ...page, id: id + 1 }, { ...page, id: index + 10 }] }));
+  operations.handle(tabsMove, ({ id, index }) => ({
+    tabs: [
+      { ...page, id: id + 1 },
+      { ...page, id: index + 10 },
+    ],
+  }));
   operations.handle(tabsReopen, () => ({ tab: { ...page, id: 3 } }));
   operations.handle(tabsClose, () => ({}));
   operations.handle(tabsScreenshot, () => ({ png: Buffer.from('png').toString('base64'), width: 1, height: 1 }));
@@ -117,7 +133,12 @@ describe('the cadflow command line', () => {
     events.close();
     const followed = await following;
     expect(followed.code).toBe(0);
-    expect(followed.out.trim().split('\n').map((line) => (JSON.parse(line) as { name: string }).name)).toEqual(['tab.opened', 'command.finished', 'tab.closed']);
+    expect(
+      followed.out
+        .trim()
+        .split('\n')
+        .map((line) => (JSON.parse(line) as { name: string }).name),
+    ).toEqual(['tab.opened', 'command.finished', 'tab.closed']);
   });
 
   it('exits with a failing code and the error when an operation fails', async () => {
@@ -131,7 +152,14 @@ describe('the cadflow command line', () => {
     const folder = await running();
     expect((await cli('tabs', 'navigate', 'example.org', '--user-folder', folder)).out).toBe('* 1\tExample Domain\thttps://example.org/\n');
     expect(JSON.parse((await cli('tabs', 'navigate', 'example.net', '--tab', '2', '--user-folder', folder, '--json')).out).tab.id).toBe(2);
-    expect((await cli('tabs', 'move', '1', '0', '--user-folder', folder, '--json')).out).toBe(`${JSON.stringify({ tabs: [{ ...page, id: 2 }, { ...page, id: 10 }] })}\n`);
+    expect((await cli('tabs', 'move', '1', '0', '--user-folder', folder, '--json')).out).toBe(
+      `${JSON.stringify({
+        tabs: [
+          { ...page, id: 2 },
+          { ...page, id: 10 },
+        ],
+      })}\n`,
+    );
     expect(await cli('tabs', 'close', '1', '--user-folder', folder)).toEqual({ code: 0, out: 'Closed.\n', err: '' });
     expect((await cli('tabs', 'reopen', '--user-folder', folder)).out).toBe('* 3\tExample Domain\thttps://example.com/\n');
     expect((await cli('tabs', 'navigate', 'onshape', 'gears', '--user-folder', folder)).out).toContain('https://onshape gears/');
@@ -189,7 +217,10 @@ describe('the cadflow command line', () => {
 
   it('packs a package folder into an archive and the cadflow-package.json that names its SHA-512', async () => {
     const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
-    writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: 'page.js' }));
+    writeFileSync(
+      join(source, 'manifest.json'),
+      JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: 'page.js' }),
+    );
     mkdirSync(join(source, 'lib'));
     writeFileSync(join(source, 'page.js'), 'cadflow.log("hi");');
     writeFileSync(join(source, 'lib', 'data.json'), '[]');
@@ -202,7 +233,11 @@ describe('the cadflow command line', () => {
     expect(release.archive).toBe('acme.notes-2.0.0.zip');
     const archive = readFileSync(join(out, release.archive));
     expect(release.sha512).toBe(createHash('sha512').update(archive).digest('hex'));
-    expect(readZip(archive).map((f) => f.path).toSorted()).toEqual(['lib/data.json', 'manifest.json', 'page.js']);
+    expect(
+      readZip(archive)
+        .map((f) => f.path)
+        .toSorted(),
+    ).toEqual(['lib/data.json', 'manifest.json', 'page.js']);
     expect(printed).toContain('gh release create');
   });
 
@@ -216,7 +251,10 @@ describe('the cadflow command line', () => {
 
   it('refuses to pack a release that would leave out its page code', async () => {
     const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
-    writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: '.built.js' }));
+    writeFileSync(
+      join(source, 'manifest.json'),
+      JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: '.built.js' }),
+    );
     writeFileSync(join(source, '.built.js'), 'cadflow.log(1);');
     const { code, err } = await cli('pack', source, '--out', join(source, 'out'));
     expect([code, err]).toEqual([1, expect.stringContaining('.built.js')]);
@@ -225,7 +263,10 @@ describe('the cadflow command line', () => {
   it('packs a page named with a doubled slash, as the loader reads it', async () => {
     const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
     mkdirSync(join(source, 'dist'));
-    writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: 'dist//page.js' }));
+    writeFileSync(
+      join(source, 'manifest.json'),
+      JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: 'dist//page.js' }),
+    );
     writeFileSync(join(source, 'dist', 'page.js'), 'cadflow.log(1);');
     const { code, err } = await cli('pack', source, '--out', `${source}-out`);
     expect([code, err]).toEqual([0, '']);
@@ -233,7 +274,10 @@ describe('the cadflow command line', () => {
 
   it('packs a page named from the folder root with a leading slash, as the loader reads it', async () => {
     const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
-    writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: '/page.js' }));
+    writeFileSync(
+      join(source, 'manifest.json'),
+      JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: '/page.js' }),
+    );
     writeFileSync(join(source, 'page.js'), 'cadflow.log(1);');
     const { code, err } = await cli('pack', source, '--out', `${source}-out`);
     expect([code, err]).toEqual([0, '']);
@@ -244,7 +288,24 @@ describe('the cadflow command line', () => {
     const working = mkdtempSync(join(tmpdir(), 'cadflow-acme-'));
     const operations = new Operations();
     const asked: string[] = [];
-    const acme: PackageInfo = { id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', description: '', folder: working, on: true, state: 'on', commands: [], settings: [], functions: [], events: [], needs: [], outside: false, reaches: [], source: { type: 'folder', path: working } };
+    const acme: PackageInfo = {
+      id: 'acme',
+      name: 'Acme',
+      version: '1.0.0',
+      developer: 'Acme',
+      description: '',
+      folder: working,
+      on: true,
+      state: 'on',
+      commands: [],
+      settings: [],
+      functions: [],
+      events: [],
+      needs: [],
+      outside: false,
+      reaches: [],
+      source: { type: 'folder', path: working },
+    };
     operations.handle(packagesDev, ({ folder }) => {
       asked.push(folder);
       return { package: acme, logAfter: -1 };
@@ -252,7 +313,24 @@ describe('the cadflow command line', () => {
     let reads = 0;
     operations.handle(packagesLog, ({ after }) => {
       if (++reads === 2) throw new OperationError('internal', 'closed');
-      return { entries: after === -1 ? [{ seq: 1, time: '2026-12-07T10:00:00.123Z', package: 'acme', kind: 'command' as const, name: 'acme.count', ms: 2.5, error: { message: 'Cannot count 3 parts.', at: 'src/helper.ts:3:11' }, values: { parts: 3 } }] : [], next: 1 };
+      return {
+        entries:
+          after === -1
+            ? [
+                {
+                  seq: 1,
+                  time: '2026-12-07T10:00:00.123Z',
+                  package: 'acme',
+                  kind: 'command' as const,
+                  name: 'acme.count',
+                  ms: 2.5,
+                  error: { message: 'Cannot count 3 parts.', at: 'src/helper.ts:3:11' },
+                  values: { parts: 3 },
+                },
+              ]
+            : [],
+        next: 1,
+      };
     });
     servers.push(await startControlServer({ operations, userFolder, log: () => {} }));
     const first = await cli('dev', working, '--user-folder', userFolder);
@@ -289,7 +367,11 @@ describe('the cadflow command line', () => {
       expect(await cli('build', folder)).toEqual({ code: 0, out: 'Built shop 0.1.0: shop.under\n', err: '' });
       expect((await cli('pack', folder, '--out', out)).code).toBe(0);
       const archive = readFileSync(join(out, 'shop-0.1.0.zip'));
-      expect(readZip(archive).map((f) => f.path).toSorted()).toEqual(['host.js', 'host.js.map', 'manifest.json']);
+      expect(
+        readZip(archive)
+          .map((f) => f.path)
+          .toSorted(),
+      ).toEqual(['host.js', 'host.js.map', 'manifest.json']);
       // A source saved after the build would ship old code under the same version, so pack refuses.
       writeFileSync(join(folder, 'src', 'limits.ts'), 'export const enum Limit { Under = 3 }\n');
       expect(await cli('pack', folder, '--out', out)).toMatchObject({ code: 1, err: expect.stringContaining('src/limits.ts changed after the last build') });
@@ -331,7 +413,24 @@ describe('the cadflow command line', () => {
       const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));
       const operations = new Operations();
       const asked: string[] = [];
-      const shop: PackageInfo = { id: 'shop', name: 'Shop', version: '0.1.0', developer: 'Shop', description: '', folder, on: true, state: 'on', commands: [], settings: [], functions: [], events: [], needs: [], outside: false, reaches: [], source: { type: 'folder', path: folder } };
+      const shop: PackageInfo = {
+        id: 'shop',
+        name: 'Shop',
+        version: '0.1.0',
+        developer: 'Shop',
+        description: '',
+        folder,
+        on: true,
+        state: 'on',
+        commands: [],
+        settings: [],
+        functions: [],
+        events: [],
+        needs: [],
+        outside: false,
+        reaches: [],
+        source: { type: 'folder', path: folder },
+      };
       operations.handle(packagesDev, ({ folder: loaded }) => {
         asked.push(loaded);
         return { package: shop, logAfter: -1 };
@@ -395,7 +494,10 @@ describe('the cadflow command line', () => {
 function sourceProject(): string {
   const folder = mkdtempSync(join(tmpdir(), 'cadflow-source-'));
   mkdirSync(join(folder, 'src'));
-  writeFileSync(join(folder, 'package.json'), `${JSON.stringify({ name: 'acme', version: '1.0.0', author: 'Acme', cadflow: { source: 'src/index.ts' } }, null, 2)}\n`);
+  writeFileSync(
+    join(folder, 'package.json'),
+    `${JSON.stringify({ name: 'acme', version: '1.0.0', author: 'Acme', cadflow: { source: 'src/index.ts' } }, null, 2)}\n`,
+  );
   writeFileSync(join(folder, 'src/index.ts'), 'export const limit = 2\n');
   return folder;
 }

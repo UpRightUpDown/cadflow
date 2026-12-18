@@ -64,7 +64,9 @@ export function pair(port: number, ask: PairAsk): Promise<{ token: string; acces
       answered = true;
       resolve({ token: answer.token, access: answer.access });
     });
-    socket.once('unexpected-response', (_request, response) => fail(new CadflowError('refused', `cadflow refused the request to pair (HTTP ${response.statusCode}).`)));
+    socket.once('unexpected-response', (_request, response) =>
+      fail(new CadflowError('refused', `cadflow refused the request to pair (HTTP ${response.statusCode}).`)),
+    );
     socket.once('error', () => fail(new CadflowError('not-running', `Nothing answers on port ${port}.`)));
     socket.once('close', () => fail(new CadflowError('lost', 'cadflow closed the connection before answering.')));
   });
@@ -84,7 +86,8 @@ export class Connection {
     this.closed = new Promise((resolve) =>
       socket.once('close', (code) => {
         // Contact ended before these answered, so what they did is not known: never an answer.
-        for (const { reject } of this.#pending.values()) reject(new CadflowError('lost', 'Contact with cadflow ended before it answered. What the call did is not known.'));
+        for (const { reject } of this.#pending.values())
+          reject(new CadflowError('lost', 'Contact with cadflow ended before it answered. What the call did is not known.'));
         this.#pending.clear();
         resolve(this.#closedHere ? 'closed-here' : code === goingAway ? 'cadflow-closed' : 'lost');
       }),
@@ -107,7 +110,8 @@ export class Connection {
   /** Runs an operation and answers what it gave back, checked against the operation's schema. */
   async call<D extends OperationDefinition>(definition: D, args: ArgsOf<D>): Promise<ResultOf<D>> {
     const answer = definition.result.safeParse(await this.#send(definition.name, args));
-    if (!answer.success) throw new CadflowError('invalid-answer', `${definition.name} answered something this client does not understand. Is cadflow a different version?`);
+    if (!answer.success)
+      throw new CadflowError('invalid-answer', `${definition.name} answered something this client does not understand. Is cadflow a different version?`);
     return answer.data as ResultOf<D>;
   }
 

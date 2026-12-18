@@ -13,7 +13,10 @@ const ask = window.station.request;
 /** The chosen tool: what it takes, the button that runs it, and how its last run went. */
 export function ToolPanel({ state }: { state: StationState }) {
   const tool = state.tools?.find((t) => t.description.id === state.tool);
-  if (state.target === null) return <Empty heading="Choose what to inspect" line="The station runs tools only in the target you choose, never in the tab that happens to be on screen." />;
+  if (state.target === null)
+    return (
+      <Empty heading="Choose what to inspect" line="The station runs tools only in the target you choose, never in the tab that happens to be on screen." />
+    );
   if (!tool) return <Empty heading="Choose a tool" line="Pick one of the tools to see what it takes and run it." />;
   const { description } = tool;
   // A run lost with contact shows apart from the tools, so it is never taken for this tool's run here.
@@ -27,7 +30,13 @@ export function ToolPanel({ state }: { state: StationState }) {
           <span className="font-mono">{description.id}</span>
         </p>
       </div>
-      <ArgsForm key={`${description.id}@${state.target}`} tool={tool} target={state.target} run={run} elsewhere={run === null && state.run && going(state.run) ? state.run : null} />
+      <ArgsForm
+        key={`${description.id}@${state.target}`}
+        tool={tool}
+        target={state.target}
+        run={run}
+        elsewhere={run === null && state.run && going(state.run) ? state.run : null}
+      />
       {run && <RunStatus run={run} />}
     </div>
   );
@@ -72,14 +81,27 @@ function ArgsForm({ tool, target, run, elsewhere }: { tool: Tool; target: Target
           <p id="args-help" className="text-xs text-muted-foreground">
             This tool does not describe what it takes, so give its arguments as JSON.
           </p>
-          <Textarea id="args" aria-describedby="args-help" aria-invalid={mistake !== null} className="font-mono" value={text} onChange={(event) => setText(event.target.value)} />
+          <Textarea
+            id="args"
+            aria-describedby="args-help"
+            aria-invalid={mistake !== null}
+            className="font-mono"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
           {mistake && <Notice tone="error">{mistake}</Notice>}
         </div>
       ) : fields.length === 0 ? (
         <p className="text-xs text-muted-foreground">It takes no arguments.</p>
       ) : (
         fields.map((field) => (
-          <ArgField key={field.name} field={field} entry={entries[field.name]} problems={problems.get(field.name)} onChange={(entry) => setEntries((now) => ({ ...now, [field.name]: entry }))} />
+          <ArgField
+            key={field.name}
+            field={field}
+            entry={entries[field.name]}
+            problems={problems.get(field.name)}
+            onChange={(entry) => setEntries((now) => ({ ...now, [field.name]: entry }))}
+          />
         ))
       )}
       <div className="flex gap-2">
@@ -126,7 +148,8 @@ export function RunStatus({ run }: { run: RunView }) {
       </p>
       {run.status === 'unknown' && (
         <Notice tone="warning">
-          {run.error ? 'The station lost track of this run' : 'Contact with cadflow ended while it ran'}, so it cannot say what the run did. Check the model in cadflow before you run it again.
+          {run.error ? 'The station lost track of this run' : 'Contact with cadflow ended while it ran'}, so it cannot say what the run did. Check the model in
+          cadflow before you run it again.
         </Notice>
       )}
       {run.error && (

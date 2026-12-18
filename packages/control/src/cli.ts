@@ -3,7 +3,21 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { eventsRead, outsideEventName, packageEventName, type OutsideEvent } from '@cadflow/contracts/events';
-import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
+import {
+  appQuit,
+  docsRead,
+  logsRead,
+  tabsClose,
+  tabsList,
+  tabsMove,
+  tabsNavigate,
+  tabsOpen,
+  tabsReopen,
+  tabsScreenshot,
+  tabsSwitch,
+  type LogLine,
+  type Tab,
+} from '@cadflow/contracts/operations';
 import { type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-dev';
 import { packagesDev, packagesInstall } from '@cadflow/contracts/package-install';
@@ -117,14 +131,18 @@ function eventNames(text: string | undefined) {
   if (text === undefined) return undefined;
   return text.split(',').map((name) => {
     const parsed = outsideEventName.or(packageEventName).safeParse(name.trim());
-    if (!parsed.success) throw new UsageError(`"${name}" is not an event. The events are ${outsideEventName.options.join(', ')}, and a package's by its id, such as acme.views.turned.`);
+    if (!parsed.success)
+      throw new UsageError(
+        `"${name}" is not an event. The events are ${outsideEventName.options.join(', ')}, and a package's by its id, such as acme.views.turned.`,
+      );
     return parsed.data;
   });
 }
 
 // What a person reads before agreeing to install a package.
 function review(item: PackageInfo): string {
-  const from = item.source.type === 'github' ? `, from ${item.source.repo} ${item.source.tag}` : item.source.type === 'folder' ? `, from ${item.source.path}` : '';
+  const from =
+    item.source.type === 'github' ? `, from ${item.source.repo} ${item.source.tag}` : item.source.type === 'folder' ? `, from ${item.source.path}` : '';
   const adds = [
     ...item.commands.map((c) => `${c.title}${c.keys[0] ? ` (${c.keys[0]})` : ''}`),
     ...(item.settings.length > 0 ? [item.settings.length === 1 ? '1 setting' : `${item.settings.length} settings`] : []),
@@ -142,7 +160,9 @@ function review(item: PackageInfo): string {
 // One entry of a package's log, as dev --follow prints it.
 function entryLine(entry: PackageLogEntry): string {
   const ms = entry.ms === undefined ? '' : ` ${entry.ms} ms`;
-  const failed = entry.error ? ` failed: ${entry.error.message}${entry.error.at ? ` at ${entry.error.at}` : ''}${entry.values === undefined ? '' : ` given ${JSON.stringify(entry.values)}`}` : '';
+  const failed = entry.error
+    ? ` failed: ${entry.error.message}${entry.error.at ? ` at ${entry.error.at}` : ''}${entry.values === undefined ? '' : ` given ${JSON.stringify(entry.values)}`}`
+    : '';
   return `${entry.time.slice(11, 23)} ${entry.kind} ${entry.name}${ms}${failed}\n`;
 }
 
@@ -156,11 +176,15 @@ function copied(answer: CopyAnswer): string {
     'It is not built, installed or on, and nothing in it ran. The original is as it was.',
     `${answer.files.length} files copied.${answer.skipped.length > 0 ? ' Left behind:' : ''}`,
     ...indented(answer.skipped.map((s) => `${s.path} (${s.why})`)),
-    ...(answer.commands ? ["Its commands, as the original's last build has them, are now:", ...indented(answer.commands.map((c) => `${c.from} -> ${c.to}  ${c.title}`))] : []),
+    ...(answer.commands
+      ? ["Its commands, as the original's last build has them, are now:", ...indented(answer.commands.map((c) => `${c.from} -> ${c.to}  ${c.title}`))]
+      : []),
     `Asks for: ${answer.asks.join(' ') || 'nothing beyond its own code'}. It gets none of the original's settings, secrets or access.`,
     'Suggested keys are left out of a copy, so the original keeps its keys. Bind the copy on the Keys screen.',
     from.license ? `License: ${from.license}.` : 'License: none given. Copy only source you own or may change and share.',
-    ...(answer.names.length > 0 ? ['These lines still name the original, so they reach it, not the copy:', ...indented(answer.names.map((n) => `${n.file}:${n.line}  ${n.text}`))] : []),
+    ...(answer.names.length > 0
+      ? ['These lines still name the original, so they reach it, not the copy:', ...indented(answer.names.map((n) => `${n.file}:${n.line}  ${n.text}`))]
+      : []),
     'Read the source before you build it. Building runs it, and npm install runs the scripts in its package.json:',
     `  cd "${to.folder}" && npm install && cadflow build . && cadflow dev .`,
     '',
@@ -178,7 +202,8 @@ const kinds = {
 function kindOf(c: MergeReview['changes'][number]): string {
   if (c.kind !== 'conflict') return kinds[c.kind];
   if (c.why === 'case') return 'another file has this name in another case, which is one file on Windows and macOS: it stays as it is';
-  if (c.why === 'in-the-way') return `the original ${c.original === 'added' ? 'added' : 'changed'} it, and something not part of your source is there: it stays as it is`;
+  if (c.why === 'in-the-way')
+    return `the original ${c.original === 'added' ? 'added' : 'changed'} it, and something not part of your source is there: it stays as it is`;
   if (c.why === 'you-deleted') return 'you deleted it, and the original changed it: it stays deleted';
   if (c.original === 'deleted') return 'the original deleted it, and you changed it: it stays yours';
   if (c.theirs === null) return 'not text, so it cannot be shown or merged: it stays yours';
@@ -200,7 +225,9 @@ function mergeReview(shown: MergeReview, copy: string, from: string | undefined)
     `Changes in the original at ${shown.from}${version.copied === version.now ? '' : `, ${version.copied} -> ${version.now}`}:`,
     ...(asks.added.length > 0 ? [`It asks for more: ${asks.added.join(' ')}`] : []),
     ...(asks.removed.length > 0 ? [`It asks for less: ${asks.removed.join(' ')}`] : []),
-    ...(shown.changes.length === 0 ? ['  Only its version changed. Your version stays yours.'] : shown.changes.map((c) => `  ${c.kind.padEnd(8)} ${c.path}  ${kindOf(c)}`)),
+    ...(shown.changes.length === 0
+      ? ['  Only its version changed. Your version stays yours.']
+      : shown.changes.map((c) => `  ${c.kind.padEnd(8)} ${c.path}  ${kindOf(c)}`)),
     ...(shown.yoursOnly.length > 0 ? [`Only you changed these, so they stay as they are: ${shown.yoursOnly.join(', ')}`] : []),
   ];
   for (const c of shown.changes) {
@@ -208,19 +235,29 @@ function mergeReview(shown: MergeReview, copy: string, from: string | undefined)
     if (c.yours) lines.push('', `--- ${c.path}, your change`, c.yours.trimEnd());
     lines.push('', `--- ${c.path}, the original's change`, theirsOf(c));
   }
-  lines.push('', `Review ${shown.review}. To take these changes: cadflow merge "${copy}"${from === undefined ? '' : ` --from "${from}"`} --apply ${shown.review}`, '');
+  lines.push(
+    '',
+    `Review ${shown.review}. To take these changes: cadflow merge "${copy}"${from === undefined ? '' : ` --from "${from}"`} --apply ${shown.review}`,
+    '',
+  );
   return lines.join('\n');
 }
 
 function merged(answer: MergeAnswer, copy: string): string {
   const changed = answer.conflicts.filter((path) => !answer.deleted.includes(path) && !answer.notText.includes(path));
   return [
-    answer.taken.length === 0 ? 'Took no files.' : `Took ${answer.taken.length === 1 ? '1 file' : `${answer.taken.length} files`}: ${answer.taken.join(', ')}.${answer.before ? ` As they were before: ${answer.before}` : ''}`,
+    answer.taken.length === 0
+      ? 'Took no files.'
+      : `Took ${answer.taken.length === 1 ? '1 file' : `${answer.taken.length} files`}: ${answer.taken.join(', ')}.${answer.before ? ` As they were before: ${answer.before}` : ''}`,
     ...(answer.resolved.length > 0 ? [`Kept as yours, with the original's change counted as taken: ${answer.resolved.join(', ')}`] : []),
     ...(answer.version ? [`Recorded the original's version, ${answer.version}, in cadflow.copiedFrom.`] : []),
-    ...(changed.length > 0 ? [`Left as they are, in conflict: ${changed.join(', ')}. The review says why. The original's versions are in ${answer.incoming}.`] : []),
+    ...(changed.length > 0
+      ? [`Left as they are, in conflict: ${changed.join(', ')}. The review says why. The original's versions are in ${answer.incoming}.`]
+      : []),
     ...(answer.deleted.length > 0 ? [`Kept as yours, though the original deleted them: ${answer.deleted.join(', ')}.`] : []),
-    ...(answer.notText.length > 0 ? [`Not taken, because they are not text: ${answer.notText.join(', ')}. The original's versions are in ${answer.incoming}.`] : []),
+    ...(answer.notText.length > 0
+      ? [`Not taken, because they are not text: ${answer.notText.join(', ')}. The original's versions are in ${answer.incoming}.`]
+      : []),
     ...(answer.conflicts.length > 0 ? ['Make each as you want it, then merge again with --resolved <file>.'] : []),
     `Read the result, then build it again to try it: cadflow build "${copy}"`,
     '',
@@ -249,7 +286,8 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { first: Prom
   let building = Promise.resolve(true);
   let seen: string | undefined;
   const { promise: failed, resolve: ended } = Promise.withResolvers<void>();
-  const say = (error: unknown, after: string) => io.err(json ? `${JSON.stringify({ error: { code: 'failed', message: String(error) } })}\n` : `${String(error)}\n${after}\n`);
+  const say = (error: unknown, after: string) =>
+    io.err(json ? `${JSON.stringify({ error: { code: 'failed', message: String(error) } })}\n` : `${String(error)}\n${after}\n`);
   const end = (error: unknown) => {
     stop();
     say(error, 'Stopped building on save.');
@@ -298,12 +336,23 @@ function rebuildOnSave(folder: string, io: Output, json: boolean): { first: Prom
 async function built(build: Promise<Built>, io: Output, json: boolean): Promise<boolean> {
   try {
     const { manifest, files, keysLeftOut } = await build;
-    const leftOut = keysLeftOut.length > 0 ? `Left out the suggested keys of ${keysLeftOut.join(', ')}: a copy suggests none, so it never takes its original's. Bind them on the Keys screen.\n` : '';
-    io.out(json ? `${JSON.stringify({ manifest, files, keysLeftOut })}\n` : `Built ${manifest.id} ${manifest.version}: ${manifest.commands.map((c) => c.id).join(', ')}\n${leftOut}`);
+    const leftOut =
+      keysLeftOut.length > 0
+        ? `Left out the suggested keys of ${keysLeftOut.join(', ')}: a copy suggests none, so it never takes its original's. Bind them on the Keys screen.\n`
+        : '';
+    io.out(
+      json
+        ? `${JSON.stringify({ manifest, files, keysLeftOut })}\n`
+        : `Built ${manifest.id} ${manifest.version}: ${manifest.commands.map((c) => c.id).join(', ')}\n${leftOut}`,
+    );
     return true;
   } catch (error) {
     if (!(error instanceof BuildError)) throw error;
-    io.err(json ? `${JSON.stringify({ error: { code: 'invalid', message: error.message, problems: error.problems } })}\n` : `${printable(error.message)}\nThe build stopped. dist keeps the last build that worked.\n`);
+    io.err(
+      json
+        ? `${JSON.stringify({ error: { code: 'invalid', message: error.message, problems: error.problems } })}\n`
+        : `${printable(error.message)}\nThe build stopped. dist keeps the last build that worked.\n`,
+    );
     return false;
   }
 }
@@ -437,7 +486,10 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
         const connected = await connect();
         const { package: item, logAfter } = await connected.call(packagesDev, { folder: path });
         let after = logAfter;
-        print(item, `${item.name} ${item.version} runs from ${path}: ${item.state}${item.problem ? `. ${item.problem}` : ''}\ncadflow reads it again each time you build it.\n`);
+        print(
+          item,
+          `${item.name} ${item.version} runs from ${path}: ${item.state}${item.problem ? `. ${item.problem}` : ''}\ncadflow reads it again each time you build it.\n`,
+        );
         // As logs --follow: the server waits for the next entries, so nothing here sleeps.
         while (values.follow) {
           const read = await connected.call(packagesLog, { id: item.id, after, wait: true });
@@ -496,7 +548,12 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       io.err(`${error.message}\n\n${usage}`);
       return 2;
     }
-    const code = error instanceof ControlError ? error.code : error instanceof PackError || error instanceof BuildError || error instanceof CopyError ? 'invalid' : 'failed';
+    const code =
+      error instanceof ControlError
+        ? error.code
+        : error instanceof PackError || error instanceof BuildError || error instanceof CopyError
+          ? 'invalid'
+          : 'failed';
     const message = error instanceof Error ? error.message : String(error);
     if (code === 'closed' && argv.includes('--follow')) return 0;
     const fields = error instanceof ControlError ? error.fields : undefined;

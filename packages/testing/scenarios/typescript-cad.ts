@@ -36,7 +36,9 @@ mkdirSync(join(folder, 'node_modules'));
 symlinkSync(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), join(folder, 'node_modules', 'typescript'), 'junction');
 const built = await buildPackage(folder);
 const files = Object.fromEntries(built.files.map((name) => [`packages/shop/${name}`, readFileSync(join(folder, 'dist', name), 'utf8')]));
-console.log(`  built shop: ${built.manifest.commands.map((c) => c.id).join(', ')}; panels ${built.manifest.panels.map((p) => p.id).join(', ')}; proposes ${built.manifest.proposes.join(', ')}`);
+console.log(
+  `  built shop: ${built.manifest.commands.map((c) => c.id).join(', ')}; panels ${built.manifest.panels.map((p) => p.id).join(', ')}; proposes ${built.manifest.proposes.join(', ')}`,
+);
 
 type Ref = { id: string; path?: string[] };
 type Observation = { documentId: string; workspaceId: string; elementId: string; place: string; configuration: string; microversion: string };
@@ -44,7 +46,12 @@ type Read = { observation: Observation; edges: { edge: Ref; length?: { value: nu
 type Measured = { id: string; length: { value: number; unit: string } };
 
 // A refusal's code, the fields it names and its message, or null when it answered.
-const refused = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? { code: error.code, fields: error.fields?.map((f) => f.path), message: error.message } : { code: String(error) }));
+const refused = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) =>
+      error instanceof ControlError ? { code: error.code, fields: error.fields?.map((f) => f.path), message: error.message } : { code: String(error) },
+  );
 
 async function pair(userFolder: string, overlay: Page, client: ControlClient): Promise<string> {
   const out: string[] = [];
@@ -77,7 +84,9 @@ try {
   ]);`);
   const made = ((await evaluate('return await cadflow.partStudio.parts();')) as { id: string }[]).filter((p) => !before.has(p.id));
   type Edge = { id: string; curve: string; length?: number };
-  const geometry = await Promise.all(made.map(async (p) => (await call('cadflow.partStudio.partGeometry', { part: p.id })) as { edges: Edge[]; faces: { id: string }[] }));
+  const geometry = await Promise.all(
+    made.map(async (p) => (await call('cadflow.partStudio.partGeometry', { part: p.id })) as { edges: Edge[]; faces: { id: string }[] }),
+  );
   // One edge of each length, found by the view's lengths; only this setup reads them.
   const edgeOf = (mm: number) => geometry.flatMap((g) => g.edges).find((e) => e.curve === 'line' && Math.abs((e.length ?? 0) - mm) < 0.01)!;
   const [e031, e05, e19, e2] = [0.31, 0.5, 1.9, 2].map(edgeOf) as [Edge, Edge, Edge, Edge];
@@ -91,7 +100,8 @@ try {
   const read = (await call('cadflow.selection.edgeLengths')) as Read;
   const edges = read.edges.map((e) => e.edge);
   const seen = read.observation;
-  const report = async (args: Record<string, unknown>) => ((await program!.call(commandsRun, { id: 'shop.short-edges', args: args as never })).result as Measured[]).map((e) => e.length.value);
+  const report = async (args: Record<string, unknown>) =>
+    ((await program!.call(commandsRun, { id: 'shop.short-edges', args: args as never })).result as Measured[]).map((e) => e.length.value);
   const shortEdges = (args: Record<string, unknown>) => refused(program!.call(commandsRun, { id: 'shop.short-edges', args: args as never }));
 
   assert.deepEqual(await report({ edges, observation: seen }), [0.31, 0.5, 1.9]);
@@ -121,7 +131,9 @@ try {
   const hosts = async () => {
     const { root } = (await page.send('DOM.getDocument', { depth: 0 })) as { root: { nodeId: number } };
     const { nodeIds } = (await page.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[data-cadflow-screen]' })) as { nodeIds: number[] };
-    return (await Promise.all(nodeIds.map(async (nodeId) => ((await page.send('DOM.describeNode', { nodeId, depth: -1, pierce: true })) as { node: DomNode }).node))).map(textOf);
+    return (
+      await Promise.all(nodeIds.map(async (nodeId) => ((await page.send('DOM.describeNode', { nodeId, depth: -1, pierce: true })) as { node: DomNode }).node))
+    ).map(textOf);
   };
   const screens = async () => (await hosts()).join('\n');
   const panelSays = (text: string) => poll(`the panel to say "${text}"`, async () => (await screens()).includes(text), 20_000);
@@ -137,7 +149,15 @@ try {
   // and this changes only this page, never the account's choice.
   const theme = await page.read<string>('document.body.dataset.osTheme');
   const other = theme === 'dark' ? 'light' : 'dark';
-  const themed = (name: string) => poll(`the panel to take the ${name} theme`, () => page.read<boolean>(`[...document.querySelectorAll('[data-cadflow-screen]')].every((host) => host.getAttribute('data-theme') === ${JSON.stringify(name)})`), 10_000);
+  const themed = (name: string) =>
+    poll(
+      `the panel to take the ${name} theme`,
+      () =>
+        page.read<boolean>(
+          `[...document.querySelectorAll('[data-cadflow-screen]')].every((host) => host.getAttribute('data-theme') === ${JSON.stringify(name)})`,
+        ),
+      10_000,
+    );
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(other)}`);
   await themed(other);
   await app.drawn('shop');
@@ -158,7 +178,9 @@ try {
     for (;;) {
       const answer = await client.call(eventsRead, { after, names: ['command.finished'], wait: true });
       after = answer.next;
-      const mine = answer.events.map((e) => e.data as { command: string; source: string; error?: { code: string; message: string } }).find((e) => e.command === command);
+      const mine = answer.events
+        .map((e) => e.data as { command: string; source: string; error?: { code: string; message: string } })
+        .find((e) => e.command === command);
       if (mine) return mine;
     }
   };
@@ -194,7 +216,8 @@ try {
   // The fillet proposal is the program's, against its observation, and changes nothing.
   const features = async () => ((await evaluate('return (await cadflow.partStudio.features()).map((f) => f.name);')) as string[]).join(', ');
   const start = await features();
-  const proposed = (await program.call(commandsRun, { id: 'shop.round-edges', args: { edges: [{ id: e05.id }, { id: e19.id }], observation: seen } as never })).result as { proposal: string; title: string };
+  const proposed = (await program.call(commandsRun, { id: 'shop.round-edges', args: { edges: [{ id: e05.id }, { id: e19.id }], observation: seen } as never }))
+    .result as { proposal: string; title: string };
   assert.equal(proposed.title, 'Fillet 2 edges at 1 mm');
   const { proposal } = await program.call(proposalsGet, { id: proposed.proposal });
   assert.deepEqual([proposal.state, proposal.target.microversion], ['proposed', seen.microversion]);
@@ -217,7 +240,10 @@ try {
   // An edit since the observation makes it stale, for a read and a proposal alike.
   await evaluate("return await cadflow.partStudio.change([{ sketch: { on: { plane: 'front' }, entities: [{ point: 'p', at: [300, 0] }] } }]);");
   assert.equal((await shortEdges({ edges, observation: seen }))?.code, 'stale');
-  assert.equal((await refused(program.call(commandsRun, { id: 'shop.round-edges', args: { edges: [{ id: e05.id }], observation: seen } as never })))?.code, 'stale');
+  assert.equal(
+    (await refused(program.call(commandsRun, { id: 'shop.round-edges', args: { edges: [{ id: e05.id }], observation: seen } as never })))?.code,
+    'stale',
+  );
   const now = (await call('cadflow.selection.edgeLengths')) as Read;
   assert.deepEqual(await report({ edges, observation: now.observation }), [0.31, 0.5, 1.9]);
   await panelSays('3 of 4 edges are shorter than 2 mm.');
@@ -229,10 +255,14 @@ try {
   await logLine(client, 'shop: Started in a tab', opening);
   // Until cadflow has the Assembly's place, the command answers that it cannot run here yet.
   let last: Awaited<ReturnType<typeof shortEdges>> = null;
-  const elsewhere = await poll(() => `the Assembly to answer, which last said ${last?.code}: ${last?.message}`, async () => {
-    last = await shortEdges({ edges, observation: now.observation });
-    return last?.code === 'not-available' || last?.code === 'wrong-place' ? undefined : last;
-  }, 30_000);
+  const elsewhere = await poll(
+    () => `the Assembly to answer, which last said ${last?.code}: ${last?.message}`,
+    async () => {
+      last = await shortEdges({ edges, observation: now.observation });
+      return last?.code === 'not-available' || last?.code === 'wrong-place' ? undefined : last;
+    },
+    30_000,
+  );
   assert.equal(elsewhere?.code, 'wrong-target', elsewhere?.message);
   console.log(`  in the Assembly tab: ${elsewhere.code}: ${elsewhere.message}`);
   await client.call(tabsSwitch, { id: partStudio.id });

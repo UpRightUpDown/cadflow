@@ -18,7 +18,15 @@ const onshapeShapes = (root: unknown, off: string[] = [], drawn: (what: string, 
 // rules: what is drawn where, who owns it, and that it all goes. Whether Onshape's page has these
 // shapes is checked against the real page by the shapes scenario.
 function page(elementType = 0) {
-  type Mesh = { primitiveType: number; points: Float32Array; indices: Int32Array; normals?: Float32Array; colors?: Uint8Array; primitiveSizes?: Float32Array; vertexCount(): number };
+  type Mesh = {
+    primitiveType: number;
+    points: Float32Array;
+    indices: Int32Array;
+    normals?: Float32Array;
+    colors?: Uint8Array;
+    primitiveSizes?: Float32Array;
+    vertexCount(): number;
+  };
   const P = { POINTS: 0, LINES: 1, TRIANGLES: 3, TRIANGLE_STRIP: 4, SILHOUETTES: 5 };
   const elements = new Set<UIElement>();
   const occurrences = new Map<number, { transform: Float64Array | null; isolated: boolean; isHiddenFromPick: boolean; visibility?: number }>();
@@ -49,7 +57,10 @@ function page(elementType = 0) {
       getOccurrenceData: (id: number) => occurrences.get(id),
       destroyOccurrenceData: (id: number) => occurrences.delete(id),
     }),
-    getEventDispatcher: () => ({ on: (name: string, fn: () => void) => listeners.add([name, fn]), off: (name: string, fn: () => void) => listeners.forEach((l) => l[1] === fn && listeners.delete(l)) }),
+    getEventDispatcher: () => ({
+      on: (name: string, fn: () => void) => listeners.add([name, fn]),
+      off: (name: string, fn: () => void) => listeners.forEach((l) => l[1] === fn && listeners.delete(l)),
+    }),
     getModelViewManagers: () => ({ getManager: () => manager }),
   };
   const listeners = new Set<[string, () => void]>();
@@ -105,7 +116,19 @@ function page(elementType = 0) {
       this.attributeSettings.map.set(key, value);
     }
   }
-  type Node = { id: string; children: Node[]; parent?: Node; properties?: NodeProperties; added: unknown[][]; nodeOccurrences?: { map: Map<number, { styledRanges: { style: Style; meshRanges: unknown }[] }> }; addChild(node: Node): void; remove(): void; addOccurrenceGeometryToNode(...args: unknown[]): void; getPrimitiveType(): number; isFaces(): boolean };
+  type Node = {
+    id: string;
+    children: Node[];
+    parent?: Node;
+    properties?: NodeProperties;
+    added: unknown[][];
+    nodeOccurrences?: { map: Map<number, { styledRanges: { style: Style; meshRanges: unknown }[] }> };
+    addChild(node: Node): void;
+    remove(): void;
+    addOccurrenceGeometryToNode(...args: unknown[]): void;
+    getPrimitiveType(): number;
+    isFaces(): boolean;
+  };
   const node = (id: string, primitiveType = -1): Node => {
     const made: Node = {
       id,
@@ -146,7 +169,15 @@ function page(elementType = 0) {
   const element = { get: (key: string) => ({ elementId, elementType })[key] };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: (key: string) => (key === 'workspaceId' ? workspaceId : undefined), getActiveElement: () => element }) } } } },
+      ui: {
+        model: {
+          document: {
+            Model: {
+              getOpenDocumentModel: () => ({ get: (key: string) => (key === 'workspaceId' ? workspaceId : undefined), getActiveElement: () => element }),
+            },
+          },
+        },
+      },
       graphics: {
         viewer: { getActiveViewer: () => viewer },
         camera: { UIElement, MeshIncrement, NodeProperties, Node: class {}, PrimitiveType: P },
@@ -158,7 +189,22 @@ function page(elementType = 0) {
     return node(id);
   } as unknown as typeof root.btTs.graphics.camera.Node;
   const fire = (name: string) => [...listeners].filter(([n]) => n === name).forEach(([, fn]) => fn());
-  return { root, elements, occurrences, names, shared, bodies, leaf, P, color, fire, listeners, showTab: (id: string) => (elementId = id), showWorkspace: (id: string) => (workspaceId = id), draws: () => draws };
+  return {
+    root,
+    elements,
+    occurrences,
+    names,
+    shared,
+    bodies,
+    leaf,
+    P,
+    color,
+    fire,
+    listeners,
+    showTab: (id: string) => (elementId = id),
+    showWorkspace: (id: string) => (workspaceId = id),
+    draws: () => draws,
+  };
 }
 
 const first = <T>(set: Set<T>) => [...set][0]!;
@@ -169,7 +215,23 @@ describe('onshapeShapes', () => {
     const kit = onshapeShapes(p.root);
     const answer = kit.call('view.addShapes', {
       owner: 'acme.bolt',
-      shapes: [{ triangles: [[0, 0, 0], [10, 0, 0], [0, 10, 0]], lines: [[0, 0, 0], [0, 0, 20]], points: [[5, 5, 5]], color: '#ff0000', opacity: 0.5, width: 4 }],
+      shapes: [
+        {
+          triangles: [
+            [0, 0, 0],
+            [10, 0, 0],
+            [0, 10, 0],
+          ],
+          lines: [
+            [0, 0, 0],
+            [0, 0, 20],
+          ],
+          points: [[5, 5, 5]],
+          color: '#ff0000',
+          opacity: 0.5,
+          width: 4,
+        },
+      ],
     });
     expect(answer).toEqual({ value: { id: expect.any(String) } });
     expect(p.elements.size).toBe(1);
@@ -190,7 +252,13 @@ describe('onshapeShapes', () => {
   it('places shapes by their frame, moves them without drawing them again, and updates them in place', () => {
     const p = page();
     const kit = onshapeShapes(p.root);
-    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } }, frame: { origin: [10, 20, 30], z: [1, 0, 0] } }) as { value: { id: string } }).value;
+    const { id } = (
+      kit.call('view.addShapes', {
+        owner: 'acme.bolt',
+        shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } },
+        frame: { origin: [10, 20, 30], z: [1, 0, 0] },
+      }) as { value: { id: string } }
+    ).value;
     const element = first(p.elements);
     // Columns x, y, z and the origin, in meters: z along the model's x.
     expect(Array.from(element.transform!).slice(8, 11)).toEqual([1, 0, 0]);
@@ -200,13 +268,41 @@ describe('onshapeShapes', () => {
     expect(Array.from(element.transform!).slice(12)).toEqual([0, 0, 0.005, 1]);
     expect(element.meshes.get('shape0-lines')!.mesh).toBe(meshes);
     expect(kit.call('view.moveShapes', { owner: 'acme.bolt', id })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ triangles: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], color: '#00ff00' }] })).toEqual({ value: undefined });
+    expect(
+      kit.call('view.updateShapes', {
+        owner: 'acme.bolt',
+        id,
+        shapes: [
+          {
+            triangles: [
+              [0, 0, 0],
+              [1, 0, 0],
+              [0, 1, 0],
+            ],
+            color: '#00ff00',
+          },
+        ],
+      }),
+    ).toEqual({ value: undefined });
     expect(p.elements.size).toBe(1);
     expect([...element.meshes.keys()]).toEqual(['shape0-triangles']);
     expect(Array.from(element.meshes.get('shape0-triangles')!.mesh.colors!.slice(0, 4))).toEqual([0, 255, 0, 255]);
     // An update with no frame leaves the shapes where they are, and one with a frame moves it.
     expect(Array.from(element.transform!).slice(12)).toEqual([0, 0, 0.005, 1]);
-    kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ triangles: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] }], frame: { origin: [1, 0, 0] } });
+    kit.call('view.updateShapes', {
+      owner: 'acme.bolt',
+      id,
+      shapes: [
+        {
+          triangles: [
+            [0, 0, 0],
+            [1, 0, 0],
+            [0, 1, 0],
+          ],
+        },
+      ],
+      frame: { origin: [1, 0, 0] },
+    });
     expect(Array.from(element.transform!).slice(12)).toEqual([0.001, 0, 0, 1]);
   });
 
@@ -252,13 +348,21 @@ describe('onshapeShapes', () => {
   it('draws a copy of a part from its own ranges at an occurrence of its own, see-through in a color, and fills it again after a rebuild', () => {
     const p = page();
     const kit = onshapeShapes(p.root);
-    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: [{ copy: 'JID', opacity: 0.4 }], frame: { origin: [50, 0, 0] } }) as { value: { id: string } }).value;
+    const { id } = (
+      kit.call('view.addShapes', { owner: 'acme.bolt', shapes: [{ copy: 'JID', opacity: 0.4 }], frame: { origin: [50, 0, 0] } }) as { value: { id: string } }
+    ).value;
     // Copies draw no interface element of their own.
     expect(p.elements.size).toBe(0);
     const [occurrence] = [...p.occurrences.values()];
     expect(occurrence).toMatchObject({ isolated: true, isHiddenFromPick: true });
     expect(Array.from(occurrence!.transform!).slice(12)).toEqual([0.05, 0, 0, 1]);
-    const copied = () => p.shared.children[0]!.children[0]!.added as [{ isPickable: boolean; primitivesHaveTransparency?: boolean }, unknown, { attributeSettings: { map: Map<unknown, unknown> } } | null, string][];
+    const copied = () =>
+      p.shared.children[0]!.children[0]!.added as [
+        { isPickable: boolean; primitivesHaveTransparency?: boolean },
+        unknown,
+        { attributeSettings: { map: Map<unknown, unknown> } } | null,
+        string,
+      ][];
     expect(copied().map(([, , , ranges]) => ranges)).toEqual(['ranges4', 'ranges1']);
     const [faces, edges] = copied() as [NonNullable<ReturnType<typeof copied>[number]>, NonNullable<ReturnType<typeof copied>[number]>];
     expect(faces[0]).toMatchObject({ isPickable: false, primitivesHaveTransparency: true });
@@ -299,7 +403,9 @@ describe('onshapeShapes', () => {
   it('refuses a mesh over the point limit before building it', () => {
     const kit = onshapeShapes(page().root);
     const triangles = Array.from({ length: 1_000_002 }, () => [0, 0, 0]);
-    expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { triangles } })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringMatching(/at most 1000000 points/) } });
+    expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { triangles } })).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringMatching(/at most 1000000 points/) },
+    });
   });
 
   it('never hands out again a copy whose drawing could not be cleared', () => {
@@ -323,7 +429,8 @@ describe('onshapeShapes', () => {
     const kit = onshapeShapes(p.root);
     const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } }) as { value: { id: string } }).value;
     const used = new Set(p.names.keys());
-    for (let i = 0; i < 5; i++) kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ copy: 'JID', opacity: 0.5 }, { line: { from: [0, 0, 0], to: [i + 1, 0, 0] } }] });
+    for (let i = 0; i < 5; i++)
+      kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ copy: 'JID', opacity: 0.5 }, { line: { from: [0, 0, 0], to: [i + 1, 0, 0] } }] });
     kit.call('view.removeShapes', { owner: 'acme.bolt', id });
     kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
     expect(new Set(p.names.keys())).toEqual(used);
@@ -367,7 +474,8 @@ describe('onshapeShapes', () => {
   it("draws a copy of an Assembly's instance where the instance is, moved by the frame", () => {
     const p = page(1);
     const kit = onshapeShapes(p.root);
-    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'inst1' }, frame: { origin: [0, 0, 10] } }) as { value: { id: string } }).value;
+    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'inst1' }, frame: { origin: [0, 0, 10] } }) as { value: { id: string } })
+      .value;
     const copy = () => [...p.occurrences].find(([key]) => key >= 100)![1];
     expect(Array.from(copy().transform!).slice(12)).toEqual([0.1, 0, 0.01, 1]);
     // Moving it moves the copy alone, without filling it again.
@@ -381,7 +489,10 @@ describe('onshapeShapes', () => {
     let draw = () => {};
     const p = page(1);
     p.occurrences.get(17)!.visibility = 0;
-    const answer = onshapeShapes(p.root, [], () => new Promise((resolve) => (draw = resolve))).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'sub1' } });
+    const answer = onshapeShapes(p.root, [], () => new Promise((resolve) => (draw = resolve))).call('view.addShapes', {
+      owner: 'acme.bolt',
+      shapes: { copy: 'sub1' },
+    });
     p.occurrences.get(17)!.visibility = 1;
     draw();
     expect(await answer).toMatchObject({ value: { id: expect.any(String) } });
@@ -392,7 +503,11 @@ describe('onshapeShapes', () => {
     const owners: (string | undefined)[] = [];
     const p = page(1);
     p.occurrences.get(17)!.visibility = 0;
-    const kit = onshapeShapes(p.root, [], (_what, owner) => new Promise((_resolve, reject) => ((stop = () => reject(new Error('stopped'))), owners.push(owner))));
+    const kit = onshapeShapes(
+      p.root,
+      [],
+      (_what, owner) => new Promise((_resolve, reject) => ((stop = () => reject(new Error('stopped'))), owners.push(owner))),
+    );
     const answer = kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'sub1' } });
     expect(owners).toEqual(['acme.bolt']);
     p.occurrences.get(17)!.visibility = 1;
@@ -404,10 +519,25 @@ describe('onshapeShapes', () => {
     let draw = () => {};
     const p = page(1);
     const kit = onshapeShapes(p.root, [], () => new Promise((resolve) => (draw = resolve)));
-    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } } }) as { value: { id: string } }).value;
+    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } } }) as { value: { id: string } })
+      .value;
     const element = first(p.elements);
     p.occurrences.get(17)!.visibility = 0;
-    const waited = kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ copy: 'sub1' }, { triangles: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] }], frame: { origin: [0, 0, 5] } });
+    const waited = kit.call('view.updateShapes', {
+      owner: 'acme.bolt',
+      id,
+      shapes: [
+        { copy: 'sub1' },
+        {
+          triangles: [
+            [0, 0, 0],
+            [1, 0, 0],
+            [0, 1, 0],
+          ],
+        },
+      ],
+      frame: { origin: [0, 0, 5] },
+    });
     expect(kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(kit.call('view.moveShapes', { owner: 'acme.bolt', id, frame: { origin: [0, 3, 0] } })).toEqual({ value: undefined });
     p.occurrences.get(17)!.visibility = 1;
@@ -421,11 +551,26 @@ describe('onshapeShapes', () => {
     let draw = () => {};
     const p = page(1);
     const kit = onshapeShapes(p.root, [], () => new Promise((resolve) => (draw = resolve)));
-    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } } }) as { value: { id: string } }).value;
+    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } } }) as { value: { id: string } })
+      .value;
     const element = first(p.elements);
     p.occurrences.get(17)!.visibility = 0;
     const waited = kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ copy: 'sub1' }], frame: { origin: [0, 0, 5] } });
-    expect(kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ triangles: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] }] })).toEqual({ value: undefined });
+    expect(
+      kit.call('view.updateShapes', {
+        owner: 'acme.bolt',
+        id,
+        shapes: [
+          {
+            triangles: [
+              [0, 0, 0],
+              [1, 0, 0],
+              [0, 1, 0],
+            ],
+          },
+        ],
+      }),
+    ).toEqual({ value: undefined });
     p.occurrences.get(17)!.visibility = 1;
     draw();
     expect(await waited).toEqual({ value: undefined });
@@ -436,13 +581,22 @@ describe('onshapeShapes', () => {
   it('refuses a copy of something the tab on screen does not show once it shows the model as it is', async () => {
     let draw = () => {};
     const waited: string[] = [];
-    const answer = onshapeShapes(page().root, [], (what) => new Promise((resolve) => ((draw = resolve), waited.push(what)))).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'NOPE' } });
+    const answer = onshapeShapes(page().root, [], (what) => new Promise((resolve) => ((draw = resolve), waited.push(what)))).call('view.addShapes', {
+      owner: 'acme.bolt',
+      shapes: { copy: 'NOPE' },
+    });
     expect(waited).toEqual(['view.addShapes']);
     draw();
     expect(await answer).toMatchObject({ error: { code: 'not-found' } });
-    expect(await onshapeShapes(page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-found' } });
-    expect(onshapeShapes(page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ value: { id: expect.any(String) } });
-    expect(onshapeShapes(page(3).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await onshapeShapes(page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({
+      error: { code: 'not-found' },
+    });
+    expect(onshapeShapes(page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({
+      value: { id: expect.any(String) },
+    });
+    expect(onshapeShapes(page(3).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({
+      error: { code: 'wrong-place' },
+    });
   });
 
   it('says what is wrong with a shape and draws nothing of the call', () => {
@@ -451,13 +605,33 @@ describe('onshapeShapes', () => {
     const refused = (shapes: unknown, frame?: unknown) => kit.call('view.addShapes', { owner: 'acme.bolt', shapes, frame });
     expect(refused([])).toMatchObject({ error: { code: 'invalid-args' } });
     expect(refused({ line: { from: [0, 0, 0], to: [0, 0, 'up'] } })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(refused({ triangles: [[0, 0, 0], [1, 0, 0]] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('give 3 for each') } });
-    expect(refused({ line: { from: [0, 0, 0], to: [1, 1, 1] }, triangles: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('one shape') } });
+    expect(
+      refused({
+        triangles: [
+          [0, 0, 0],
+          [1, 0, 0],
+        ],
+      }),
+    ).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('give 3 for each') } });
+    expect(
+      refused({
+        line: { from: [0, 0, 0], to: [1, 1, 1] },
+        triangles: [
+          [0, 0, 0],
+          [1, 0, 0],
+          [0, 1, 0],
+        ],
+      }),
+    ).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('one shape') } });
     expect(refused({ teapot: {} })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('teapot') } });
     expect(refused({ line: { from: [0, 0, 0], to: [1, 0, 0] }, color: 'red' })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(refused({ line: { from: [0, 0, 0], to: [1, 0, 0] } }, { origin: [0, 0, 0], z: [0, 0, 1], x: [0, 0, 2] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(refused({ line: { from: [0, 0, 0], to: [1, 0, 0] } }, { origin: [0, 0, 0], z: [0, 0, 1], x: [0, 0, 2] })).toMatchObject({
+      error: { code: 'invalid-args' },
+    });
     // A mesh too big is refused before it is built.
-    expect(refused({ points: Array.from<number[]>({ length: 1_000_001 }).fill([0, 0, 0]) })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('at most') } });
+    expect(refused({ points: Array.from<number[]>({ length: 1_000_001 }).fill([0, 0, 0]) })).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('at most') },
+    });
     expect(p.elements.size).toBe(0);
     expect(kit.call('view.addShapes', { shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'invalid-args' } });
   });
@@ -466,10 +640,14 @@ describe('onshapeShapes', () => {
     const p = page();
     const kit = onshapeShapes(p.root, ['scene']);
     expect(kit.selfTest()).toEqual([expect.objectContaining({ piece: 'scene', ok: false }), expect.objectContaining({ piece: 'copies', ok: false })]);
-    expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'not-available' } });
+    expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({
+      error: { code: 'not-available' },
+    });
     expect(kit.call('view.removeShapes', { owner: 'acme.bolt', id: 'shapes1' })).toEqual({ value: undefined });
     const copiesOff = onshapeShapes(page().root, ['copies']);
     expect(copiesOff.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-available' } });
-    expect(copiesOff.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ value: { id: expect.any(String) } });
+    expect(copiesOff.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({
+      value: { id: expect.any(String) },
+    });
   });
 });

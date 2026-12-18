@@ -13,7 +13,12 @@ function Panel() {
     return () => redraws.delete(again);
   }, []);
   if (broken) throw new Error('The Globex panel broke on purpose');
-  return h('div', { className: 'flex flex-col gap-2' }, h('p', null, 'Globex is watching.'), h(ui.Button, { variant: 'outline', onClick: () => breakIt() }, 'Break this panel'));
+  return h(
+    'div',
+    { className: 'flex flex-col gap-2' },
+    h('p', null, 'Globex is watching.'),
+    h(ui.Button, { variant: 'outline', onClick: () => breakIt() }, 'Break this panel'),
+  );
 }
 
 function breakIt() {

@@ -20,7 +20,10 @@ cadflow.commands.handle('acme.finish.spare', async (args) => {
 
 // One step: a material for one part, then a copy of it on another.
 cadflow.commands.handle('acme.finish.match', async (args) => {
-  await cadflow.partStudio.change([{ part: args.from, material: { name: 'Walnut', density: 640 } }, { part: args.to, material: { from: args.from } }]);
+  await cadflow.partStudio.change([
+    { part: args.from, material: { name: 'Walnut', density: 640 } },
+    { part: args.to, material: { from: args.from } },
+  ]);
   return (await cadflow.partStudio.parts()).filter((part) => part.id === args.from || part.id === args.to).map((part) => part.material?.name ?? null);
 });
 
@@ -58,9 +61,13 @@ cadflow.commands.handle('acme.finish.shuffle', async (args) => {
   if (!last) throw Object.assign(new Error('Make a folder first.'), { code: 'no-folder' });
   const inAssembly = last.place === 'assembly';
   const change = inAssembly ? cadflow.assembly.change : cadflow.partStudio.change;
-  const holds = async () => (inAssembly ? (await cadflow.assembly.tree()).folders : await cadflow.partStudio.folders()).find((folder) => folder.id === last.folder)?.holds ?? [];
+  const holds = async () =>
+    (inAssembly ? (await cadflow.assembly.tree()).folders : await cadflow.partStudio.folders()).find((folder) => folder.id === last.folder)?.holds ?? [];
   const item = (await holds()).at(-1);
-  await change([{ rename: last.folder, name: typeof args.name === 'string' ? args.name : 'Renamed' }, { move: item, after: last.folder }]);
+  await change([
+    { rename: last.folder, name: typeof args.name === 'string' ? args.name : 'Renamed' },
+    { move: item, after: last.folder },
+  ]);
   const out = await holds();
   await change([{ move: item, into: last.folder }]);
   const back = await holds();

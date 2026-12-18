@@ -57,7 +57,11 @@
       "id": "acme.views.turning",
       "kind": "before",
       "description": "Acme is about to turn the view. Pass on another view to turn there, or stop the turn.",
-      "data": { "type": "object", "properties": { "view": { "type": "string", "enum": ["isometric", "dimetric", "trimetric", "top", "front", "right"] } }, "required": ["view"] }
+      "data": {
+        "type": "object",
+        "properties": { "view": { "type": "string", "enum": ["isometric", "dimetric", "trimetric", "top", "front", "right"] } },
+        "required": ["view"]
+      }
     },
     {
       "id": "acme.views.turned",

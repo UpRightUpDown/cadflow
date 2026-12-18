@@ -21,7 +21,18 @@ interface Tool {
   hidden?: boolean;
 }
 
-function page(options: { place?: number; editable?: boolean; opens?: 'feature' | 'operation' | 'nothing'; opensIn?: number; disabled?: string[]; specsLoadIn?: number; keepsFeature?: boolean; noLookup?: boolean } = {}) {
+function page(
+  options: {
+    place?: number;
+    editable?: boolean;
+    opens?: 'feature' | 'operation' | 'nothing';
+    opensIn?: number;
+    disabled?: string[];
+    specsLoadIn?: number;
+    keepsFeature?: boolean;
+    noLookup?: boolean;
+  } = {},
+) {
   const log: string[] = [];
   // Onshape loads its feature specs a while after the tab shows. Until then its tool search shows
   // only some commands, and a feature's dialog does not open.
@@ -65,13 +76,19 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
     // As seen live, the choice that holds an Assembly tool's variant is named after its kind.
     const parameters = variant ? [{ getParameterId: () => (type === 'pattern' ? 'patternType' : 'mateType'), gbtParameter: { value: variant } }] : [];
     return {
-      featureModel: { parameters, get: (key: string) => (key === 'featureType' ? type : key === 'featureId' ? featureId : key === 'namespace' ? (namespace ?? '') : undefined) },
+      featureModel: {
+        parameters,
+        get: (key: string) => (key === 'featureType' ? type : key === 'featureId' ? featureId : key === 'namespace' ? (namespace ?? '') : undefined),
+      },
       isSketchFeatureController: () => sketch,
       getIsNewFeature: () => editing === undefined,
     };
   }
   // An operation's dialog names the command that opened it.
-  const operationFor = (command: string) => ({ getDialogOpenCommandKey: () => command, onDialogClosed: (result: number) => (log.push(`operation closed ${result}`), (operation = null)) });
+  const operationFor = (command: string) => ({
+    getDialogOpenCommandKey: () => command,
+    onDialogClosed: (result: number) => (log.push(`operation closed ${result}`), (operation = null)),
+  });
   const toolbar = {
     getSearchableTools: () => tools,
     shouldShowTool: (tool: Tool) => !tool.hidden && (specsLoaded || tool.command === 'newSketch'),
@@ -80,12 +97,16 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
     executeCommand(namespace: string, command: string, details?: string) {
       log.push(`run ${namespace}/${command}${details ? `/${details}` : ''}`);
       if (Object.keys(connections[shownTab]!).length > 0) log.push('ran while a call waited');
-      const opens = options.opens ?? (namespace === '' || namespace === 'START_SKETCH_TOOL' ? 'nothing' : command === 'replaceAssemblyPart' ? 'operation' : 'feature');
+      const opens =
+        options.opens ?? (namespace === '' || namespace === 'START_SKETCH_TOOL' ? 'nothing' : command === 'replaceAssemblyPart' ? 'operation' : 'feature');
       // Onshape asks its server for the feature's settings before its dialog shows.
       setTimeout(() => {
         if (opens === 'feature') {
           // As seen live: an Assembly's patterns open a dialog of the kind pattern.
-          feature = namespace === 'CREATE_FEATURE' ? dialog(command, command === 'newSketch', undefined, details) : dialog(command === 'assemblyLinearPattern' ? 'pattern' : command, false, undefined, undefined, details);
+          feature =
+            namespace === 'CREATE_FEATURE'
+              ? dialog(command, command === 'newSketch', undefined, details)
+              : dialog(command === 'assemblyLinearPattern' ? 'pattern' : command, false, undefined, undefined, details);
           callFor(50);
         }
         if (opens === 'operation') operation = operationFor(command);
@@ -101,7 +122,10 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
   };
   let elementId = 'e1';
   // Another tab, whose feature list holds none of the first tab's features.
-  const other = { get: (key: string) => (key === 'elementType' ? (options.place ?? 0) : key === 'elementId' ? elementId : undefined), getNodeModelFromFeatureId: () => null };
+  const other = {
+    get: (key: string) => (key === 'elementType' ? (options.place ?? 0) : key === 'elementId' ? elementId : undefined),
+    getNodeModelFromFeatureId: () => null,
+  };
   const element = {
     get: (key: string) => (key === 'elementType' ? (options.place ?? 0) : key === 'elementId' ? elementId : undefined),
     ...(options.noLookup ? {} : { getNodeModelFromFeatureId: (id: string) => (inModel.has(id) ? { id } : null) }),
@@ -109,11 +133,28 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
   const root = {
     btTs: {
       injector: { ElementToolbarService: toolbar },
-      elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: {}, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => specsLoaded } } } },
+      elements: {
+        featureSpecs: {
+          FeatureSpecManager: {
+            instance: { partStudioElementIdToFeatureSpecSet: {}, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => specsLoaded },
+          },
+        },
+      },
       ui: {
         controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } },
         // Onshape's Model is a class, with these as its static methods.
-        model: { document: { Model: Object.assign(class Model {}, { getOpenDocumentModel: () => ({ get: () => undefined, getElements: () => [element], getActiveElement: () => (elementId === 'e1' ? element : other) }), getIsInEditableWorkspace: () => options.editable ?? true }) } },
+        model: {
+          document: {
+            Model: Object.assign(class Model {}, {
+              getOpenDocumentModel: () => ({
+                get: () => undefined,
+                getElements: () => [element],
+                getActiveElement: () => (elementId === 'e1' ? element : other),
+              }),
+              getIsInEditableWorkspace: () => options.editable ?? true,
+            }),
+          },
+        },
       },
       getCommandDispatcher: () => ({
         trigger: (name: string, result: unknown) => {
@@ -128,7 +169,18 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       }),
     },
   };
-  return { root, log, inModel, operateAs: (command: string) => (operation = operationFor(command)), waiting: () => Object.keys(connections[shownTab]!).length, pending: callFor, switchTab: (id: string) => ((elementId = id), (shownTab = id)), open: (type: string, sketch = false, editing?: string, namespace?: string, variant?: string) => (feature = dialog(type, sketch, editing, namespace, variant)), shown: () => ({ feature, operation }) };
+  return {
+    root,
+    log,
+    inModel,
+    operateAs: (command: string) => (operation = operationFor(command)),
+    waiting: () => Object.keys(connections[shownTab]!).length,
+    pending: callFor,
+    switchTab: (id: string) => ((elementId = id), (shownTab = id)),
+    open: (type: string, sketch = false, editing?: string, namespace?: string, variant?: string) =>
+      (feature = dialog(type, sketch, editing, namespace, variant)),
+    shown: () => ({ feature, operation }),
+  };
 }
 
 const run = (root: unknown, args: unknown, off: string[] = []) => onshapeCommands(root, off).call('onshape.run', args);
@@ -284,7 +336,9 @@ describe('onshapeCommands', () => {
     closing.open('fillet');
     closing.pending(60);
     setTimeout(() => closing.switchTab('e2'), 30);
-    expect(await onshapeCommands(closing.root).call('onshape.closeDialog', {})).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
+    expect(await onshapeCommands(closing.root).call('onshape.closeDialog', {})).toEqual({
+      error: { code: 'wrong-place', message: expect.stringContaining('changed') },
+    });
     expect(closing.log).toEqual([]);
   });
 
@@ -314,7 +368,7 @@ describe('onshapeCommands', () => {
     await expect(answer).resolves.toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
   });
 
-  it("closes only the dialog it opened, never one that took its place", async () => {
+  it('closes only the dialog it opened, never one that took its place', async () => {
     const swapped = page();
     // The run's Extrude opens, then, while its calls still wait, the person opens Fillet for an edit.
     setTimeout(() => {
@@ -328,7 +382,9 @@ describe('onshapeCommands', () => {
     closing.open('fillet');
     closing.pending(60);
     setTimeout(() => closing.open('extrude', false, 'F1'), 20);
-    expect(await onshapeCommands(closing.root).call('onshape.closeDialog', {})).toEqual({ error: { code: 'busy', message: expect.stringContaining('changed') } });
+    expect(await onshapeCommands(closing.root).call('onshape.closeDialog', {})).toEqual({
+      error: { code: 'busy', message: expect.stringContaining('changed') },
+    });
     expect(closing.log).toEqual([]);
   });
 
@@ -358,8 +414,12 @@ describe('onshapeCommands', () => {
     const pin = commands(moved.root).call('onshape.pin', {}) as { value: { tab: string; dialog: number | null } };
     expect(pin.value).toEqual({ tab: 'e1', dialog: null });
     moved.switchTab('e2');
-    expect(await commands(moved.root).call('onshape.run', { id: 'fillet', pin: pin.value })).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
-    expect(await commands(moved.root).call('onshape.closeDialog', { pin: pin.value })).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
+    expect(await commands(moved.root).call('onshape.run', { id: 'fillet', pin: pin.value })).toEqual({
+      error: { code: 'wrong-place', message: expect.stringContaining('changed') },
+    });
+    expect(await commands(moved.root).call('onshape.closeDialog', { pin: pin.value })).toEqual({
+      error: { code: 'wrong-place', message: expect.stringContaining('changed') },
+    });
     // Nothing was open when the close was asked, so a dialog opened since is left alone.
     const later = page();
     const nothing = (commands(later.root).call('onshape.pin', {}) as { value: unknown }).value;
@@ -371,7 +431,9 @@ describe('onshapeCommands', () => {
     replaced.open('fillet');
     const fillet = (commands(replaced.root).call('onshape.pin', {}) as { value: unknown }).value;
     replaced.open('extrude', false, 'F1');
-    expect(await commands(replaced.root).call('onshape.closeDialog', { pin: fillet })).toEqual({ error: { code: 'busy', message: expect.stringContaining('changed') } });
+    expect(await commands(replaced.root).call('onshape.closeDialog', { pin: fillet })).toEqual({
+      error: { code: 'busy', message: expect.stringContaining('changed') },
+    });
     expect(replaced.log).toEqual([]);
   });
 
@@ -500,7 +562,9 @@ describe('onshapeCommands', () => {
   it("refuses a run without a command's id, or with values to put in its dialog, before running anything", async () => {
     const { root, log } = page();
     expect(await run(root, { id: 7 })).toEqual({ error: { code: 'invalid-args', message: expect.any(String) } });
-    expect(await run(root, { id: 'extrude', values: { depth: '25 mm' } })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('puts no values') } });
+    expect(await run(root, { id: 'extrude', values: { depth: '25 mm' } })).toEqual({
+      error: { code: 'invalid-args', message: expect.stringContaining('puts no values') },
+    });
     expect(log).toEqual([]);
   });
 
@@ -511,7 +575,7 @@ describe('onshapeCommands', () => {
     await expect(answer).resolves.toEqual({ error: { code: 'rejected', message: expect.stringContaining('Onshape did not open Fillet') } });
   });
 
-  it("closes a feature or operation dialog without committing it, as its own cancel does", async () => {
+  it('closes a feature or operation dialog without committing it, as its own cancel does', async () => {
     const { root, log, open, shown, inModel, waiting } = page({ place: 1 });
     const commands = onshapeCommands(root);
     expect(await commands.call('onshape.closeDialog', {})).toEqual({ value: { closed: false } });

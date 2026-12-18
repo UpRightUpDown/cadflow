@@ -79,7 +79,11 @@ function Divider({ seam }: { seam: Seam }) {
         if (clampRatio(next) !== now) resize(clampRatio(next));
       }}
       // The pages cover all but the gap, so focus shows inside it, as a line down its middle.
-      className={cn('group absolute touch-none outline-none hover-fade hover:bg-pressed', axis === 'x' ? 'cursor-col-resize' : 'cursor-row-resize', grab && 'bg-pressed')}
+      className={cn(
+        'group absolute touch-none outline-none hover-fade hover:bg-pressed',
+        axis === 'x' ? 'cursor-col-resize' : 'cursor-row-resize',
+        grab && 'bg-pressed',
+      )}
       style={{ left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height }}
     >
       <span

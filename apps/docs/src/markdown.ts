@@ -10,7 +10,10 @@ export const markdownPath = (id: string) => `${base}/${id}.md`;
 /** Each page as plain Markdown, by its page id (`index` for the home page), with links to the pages on the site. */
 export const markdownPages = new Map(
   Object.entries(sources).map(([path, text]) => [
-    path.slice('./content/docs/'.length).replace(/\.mdoc?$/, '').replace(/\/index$/, ''),
+    path
+      .slice('./content/docs/'.length)
+      .replace(/\.mdoc?$/, '')
+      .replace(/\/index$/, ''),
     plainMarkdown(text, (route) => `${site}${base}${route}`),
   ]),
 );

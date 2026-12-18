@@ -19,13 +19,29 @@ const onshapeHome = 'https://cad.onshape.com/documents';
  * CADFLOW_SHOW_WINDOW=1 in `env`, for a person who wants to watch. `quit` closes it by its windows
  * and answers once its process has ended.
  */
-export async function startWithDevtools(options: { userFolder: string; profile: string; detached?: boolean; show?: boolean; test?: TestRun; env?: NodeJS.ProcessEnv; args?: string[] }) {
+export async function startWithDevtools(options: {
+  userFolder: string;
+  profile: string;
+  detached?: boolean;
+  show?: boolean;
+  test?: TestRun;
+  env?: NodeJS.ProcessEnv;
+  args?: string[];
+}) {
   const { userFolder, profile } = options;
   const env = options.env ?? process.env;
   // A restart on the same profile must read the port this start writes, not the last one's.
   rmSync(join(profile, portFile), { force: true });
   const show = options.show ?? env.CADFLOW_SHOW_WINDOW === '1';
-  const { client, child } = await launch({ userFolder, profile, detached: options.detached ?? false, show, test: options.test, env, args: ['--remote-debugging-port=0', ...(options.args ?? [])] });
+  const { client, child } = await launch({
+    userFolder,
+    profile,
+    detached: options.detached ?? false,
+    show,
+    test: options.test,
+    env,
+    args: ['--remote-debugging-port=0', ...(options.args ?? [])],
+  });
   if (!child) {
     await client.close();
     throw new Error(`cadflow already runs on ${userFolder}. Start on an empty folder.`);
@@ -153,8 +169,12 @@ export class Page {
 
   /** The value of an expression in the page, once any promise it makes has settled. */
   async read<T>(expression: string): Promise<T> {
-    const answer = (await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T }; exceptionDetails?: { text: string; exception?: { description?: string } } };
-    if (answer.exceptionDetails) throw new Error(`The page could not be read: ${answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text}`);
+    const answer = (await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })) as {
+      result: { value: T };
+      exceptionDetails?: { text: string; exception?: { description?: string } };
+    };
+    if (answer.exceptionDetails)
+      throw new Error(`The page could not be read: ${answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text}`);
     return answer.result.value;
   }
 
@@ -168,7 +188,10 @@ export class Page {
  * it has, then of each page that comes or changes address. Its own connection speaks DevTools as a
  * page's does. Every failure names `what` was waited for.
  */
-async function watchPages(profile: string, what: string): Promise<{ open: Map<string, Target>; next: (match: (target: Target) => boolean) => Promise<Page>; close: () => void }> {
+async function watchPages(
+  profile: string,
+  what: string,
+): Promise<{ open: Map<string, Target>; next: (match: (target: Target) => boolean) => Promise<Page>; close: () => void }> {
   const at = devtools(profile);
   if (!at) throw new Error(`cadflow on ${profile} has no DevTools, so ${what} cannot be found. Start it with startWithDevtools.`);
   const gone = (error: unknown) => new Stop(`cadflow closed before ${what} opened.`, { cause: error });

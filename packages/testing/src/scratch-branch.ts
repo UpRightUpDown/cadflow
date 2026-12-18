@@ -33,7 +33,8 @@ async function inTab<T>(client: ControlClient, url: string, use: (call: Call) =>
   try {
     return await use(async (id, args = {}) => {
       const answer = await client.call(functionsCall, { id, args, tab: tab.id });
-      if (answer.error) throw Object.assign(new Error(`${id} on the scratch document failed with ${answer.error.code}: ${answer.error.message}`), { code: answer.error.code });
+      if (answer.error)
+        throw Object.assign(new Error(`${id} on the scratch document failed with ${answer.error.code}: ${answer.error.message}`), { code: answer.error.code });
       return answer.result;
     });
   } finally {
@@ -90,7 +91,8 @@ export async function makeBranch(client: ControlClient, url: string, name: strin
       await call('cadflow.document.deleteWorkspace', { workspace: left.id }).then(
         () => console.log(`  deleted the branch ${left.name}, left by a run that ended`),
         // Another run may have deleted it first.
-        (error: Error & { code?: string }) => error.code === 'not-found' || console.error(`  could not delete the branch ${left.name}, left by a run that ended: ${error.message}`),
+        (error: Error & { code?: string }) =>
+          error.code === 'not-found' || console.error(`  could not delete the branch ${left.name}, left by a run that ended: ${error.message}`),
       );
     }
     return ((await call('cadflow.document.branch', { version: startVersion, name })) as { workspaceId: string }).workspaceId;

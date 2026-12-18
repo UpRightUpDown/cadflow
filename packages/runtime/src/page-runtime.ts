@@ -1,6 +1,21 @@
 import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds, panelCommands } from '@cadflow/contracts/package';
-import { listenerFilter, packageRequest, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
+import {
+  listenerFilter,
+  packageRequest,
+  type CommandEvent,
+  type EventName,
+  type Frame,
+  type HostTaskNote,
+  type JsonObject,
+  type MainToPage,
+  type PackageRequest,
+  type PageMessage,
+  type PagePackage,
+  type PagePlace,
+  type RunningHost,
+  type TraceEntry,
+} from '@cadflow/contracts/page';
 import { sameValue, type SettingValue } from '@cadflow/contracts/shell';
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
 import type { Watch } from '@cadflow/toolkit/onshape-page';
@@ -626,7 +641,12 @@ const copyLimit = 1_000_000;
 const since = (start: number) => Math.round((performance.now() - start) * 10) / 10;
 
 // The events that come from watching Onshape's page, and what each watches.
-const watched: Partial<Record<EventName, Watch>> = { 'selection.changed': 'selection', 'pointer.moved': 'pointer', 'model.changed': 'model', 'dialog.opened': 'dialog' };
+const watched: Partial<Record<EventName, Watch>> = {
+  'selection.changed': 'selection',
+  'pointer.moved': 'pointer',
+  'model.changed': 'model',
+  'dialog.opened': 'dialog',
+};
 
 // A filter the main process takes: a plain object from the package's world, of the values the schema allows.
 const isFilter = (value: unknown) => value === null || (isJsonObject(value) && listenerFilter.safeParse(value).success);
@@ -717,7 +737,11 @@ function changeLine(change: unknown, kinds: readonly string[]): string {
   return typeof named === 'string' ? `${upper(key)} ${cut(named)}` : upper(key);
 }
 // Each step's kinds of change, by the function that sends it.
-const changeKinds: Record<string, readonly string[]> = { 'partStudio.change': partStudioKinds, 'assembly.change': assemblyKinds, 'variableStudio.change': variableStudioKinds };
+const changeKinds: Record<string, readonly string[]> = {
+  'partStudio.change': partStudioKinds,
+  'assembly.change': assemblyKinds,
+  'variableStudio.change': variableStudioKinds,
+};
 function described(name: string, args: unknown): string[] {
   const given = isJsonObject(args) ? args : {};
   const lines = (() => {
@@ -857,11 +881,17 @@ export function startPage(host: PageHost): void {
   // A proposal is data: the main process reads the model and checks the edges in this tab, and
   // keeps it. Checking the manifest and the arguments here first gives the package its error at once.
   const propose = async (pkg: PagePackage, kind: string, asked: unknown): Promise<ToolkitAnswer> => {
-    if (!(pkg.proposes ?? []).includes(kind as ProposalKind)) return { error: { code: 'not-allowed', message: `${pkg.id}'s manifest does not list ${kind} in proposes.` } };
+    if (!(pkg.proposes ?? []).includes(kind as ProposalKind))
+      return { error: { code: 'not-allowed', message: `${pkg.id}'s manifest does not list ${kind} in proposes.` } };
     const given = filletAsked.safeParse(jsonCopy(asked));
     if (!given.success) {
       const issue = given.error.issues[0];
-      return { error: { code: 'invalid-args', message: `propose.fillet: ${issue?.path.join('.') || 'its argument'}: ${issue?.message ?? 'it does not fit'}. Give { edges, radius }.` } };
+      return {
+        error: {
+          code: 'invalid-args',
+          message: `propose.fillet: ${issue?.path.join('.') || 'its argument'}: ${issue?.message ?? 'it does not fit'}. Give { edges, radius }.`,
+        },
+      };
     }
     return askMain(pkg, { name: 'proposals.fillet', ...given.data });
   };
@@ -879,7 +909,15 @@ export function startPage(host: PageHost): void {
       const call = nextHostCall++;
       hostCalls.set(call, { pkg, resolve });
       const programs = atWork();
-      host.send({ type: 'commandCall', call, package: pkg.id, revision: pkg.revision, command: id, args, ...(programs.length > 0 ? { outside: programs } : {}) });
+      host.send({
+        type: 'commandCall',
+        call,
+        package: pkg.id,
+        revision: pkg.revision,
+        command: id,
+        args,
+        ...(programs.length > 0 ? { outside: programs } : {}),
+      });
     });
   // The chains waiting on the main process to run what they are about.
   const proceeding = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>();
@@ -925,7 +963,8 @@ export function startPage(host: PageHost): void {
   }
   function watch(restart = false): void {
     for (const [name, kind] of Object.entries(watched) as [EventName, Watch][]) {
-      const wanted = toolkit !== null && (place === 'partStudio' || place === 'assembly') && (listeners.listens(name) || (outsideReads as EventName[]).includes(name));
+      const wanted =
+        toolkit !== null && (place === 'partStudio' || place === 'assembly') && (listeners.listens(name) || (outsideReads as EventName[]).includes(name));
       const stop = watches.get(kind);
       if (stop && (!wanted || restart)) {
         watches.delete(kind);
@@ -1100,7 +1139,10 @@ export function startPage(host: PageHost): void {
   const offerings = (): Offering[] => [...running.values()].filter((r) => r.alive).map((r) => ({ pkg: r.pkg, functions: r.functions }));
   // The toolkit as a package reaches it, directly or as cadflow's functions. A step of changes to the
   // model goes first through the model.changing chain, which can change or stop it.
-  const planners: Record<string, { place: 'partStudio' | 'assembly' | 'variableStudio'; plan: (changes: unknown) => { plan: unknown } | { error: { code: string; message: string } } }> = {
+  const planners: Record<
+    string,
+    { place: 'partStudio' | 'assembly' | 'variableStudio'; plan: (changes: unknown) => { plan: unknown } | { error: { code: string; message: string } } }
+  > = {
     'partStudio.change': { place: 'partStudio', plan: planChanges },
     'assembly.change': { place: 'assembly', plan: planAssemblyChanges },
     'variableStudio.change': { place: 'variableStudio', plan: planVariableStudioChanges },
@@ -1144,7 +1186,8 @@ export function startPage(host: PageHost): void {
   async function refusal(programs: readonly string[], asked: string[] | Promise<string[]>, onAsked?: (ask: number) => void): Promise<ToolkitAnswer | null> {
     const what = await asked;
     // An ask names at most this many programs; leaving one out could skip its read only, so refuse.
-    if (programs.length > 20) return { error: { code: 'refused', message: 'Too many programs are at work in this tab at once for cadflow to ask about this change.' } };
+    if (programs.length > 20)
+      return { error: { code: 'refused', message: 'Too many programs are at work in this tab at once for cadflow to ask about this change.' } };
     const ask = nextAsk++;
     // The person is asked about the document, by its own name rather than the tab's title.
     const named = toolkit ? await toolkit.call('document.name', {}) : null;
@@ -1170,10 +1213,19 @@ export function startPage(host: PageHost): void {
     });
   // With nobody to ask, the change goes on at once, so it keeps its place in turn.
   // `onAsked` hears the ask's id, for a step that ends while its part waits to take the ask back.
-  const gated = (asking: readonly string[], what: () => string[] | Promise<string[]>, then: () => ToolkitAnswer | Promise<ToolkitAnswer>, onAsked?: (ask: number) => void): ToolkitAnswer | Promise<ToolkitAnswer> =>
-    asking.length === 0 ? then() : refusal(asking, what(), onAsked).then((refused) => refused ?? then());
+  const gated = (
+    asking: readonly string[],
+    what: () => string[] | Promise<string[]>,
+    then: () => ToolkitAnswer | Promise<ToolkitAnswer>,
+    onAsked?: (ask: number) => void,
+  ): ToolkitAnswer | Promise<ToolkitAnswer> => (asking.length === 0 ? then() : refusal(asking, what(), onAsked).then((refused) => refused ?? then()));
 
-  function toolkitCall(pkg: ToolkitCaller, name: string, args: unknown, asking: readonly string[] = leaves(name) ? [] : askingFor(pkg)): ToolkitAnswer | Promise<ToolkitAnswer> {
+  function toolkitCall(
+    pkg: ToolkitCaller,
+    name: string,
+    args: unknown,
+    asking: readonly string[] = leaves(name) ? [] : askingFor(pkg),
+  ): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     // Undo cannot bring a deleted workspace back, so only a package whose manifest asks may delete one.
     // Outside control is the person's own, or a paired program the person is asked about.
@@ -1194,26 +1246,35 @@ export function startPage(host: PageHost): void {
     }
     // A call that waits its turn would wait for the step in parts the package has open, which waits for it.
     const ownTurn = (fn: () => ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> =>
-      inParts.has(pkg.id) ? { error: { code: 'busy', message: `A step in parts of yours is open, so ${name} would wait for it. Call it once the step has ended.` } } : inTurn(fn);
+      inParts.has(pkg.id)
+        ? { error: { code: 'busy', message: `A step in parts of yours is open, so ${name} would wait for it. Call it once the step has ended.` } }
+        : inTurn(fn);
     // A change that would be busy is not asked about first; it is looked at again after the answer.
-    const gatedTurn = (given: unknown, fn: () => ToolkitAnswer | Promise<ToolkitAnswer>, what: () => string[] | Promise<string[]> = () => described(name, given)) =>
-      inParts.has(pkg.id) ? ownTurn(fn) : gated(asking, what, () => ownTurn(fn));
+    const gatedTurn = (
+      given: unknown,
+      fn: () => ToolkitAnswer | Promise<ToolkitAnswer>,
+      what: () => string[] | Promise<string[]> = () => described(name, given),
+    ) => (inParts.has(pkg.id) ? ownTurn(fn) : gated(asking, what, () => ownTurn(fn)));
     // What a caller shows in the view is theirs, taken back when they stop or the tab changes.
     // Whether the person is asked first is the runtime's own list to decide, never a flag.
     if (flags.owner) {
       const given = { ...(isJsonObject(args) ? args : {}), owner: pkg.id };
-      return gated(asking, () => described(name, given), () => {
-        // A caller that stopped while the person decided holds nothing.
-        if (!alive(pkg)) return off(pkg.name);
-        withEffects.add(pkg.id);
-        const answer = toolkit!.call(name, given);
-        if (!(answer instanceof Promise)) return answer;
-        // One that waited for the view may land after the tab's effects ended: what it shows ends with the next tab.
-        return answer.then((done) => {
-          if ('value' in done && alive(pkg)) withEffects.add(pkg.id);
-          return done;
-        });
-      });
+      return gated(
+        asking,
+        () => described(name, given),
+        () => {
+          // A caller that stopped while the person decided holds nothing.
+          if (!alive(pkg)) return off(pkg.name);
+          withEffects.add(pkg.id);
+          const answer = toolkit!.call(name, given);
+          if (!(answer instanceof Promise)) return answer;
+          // One that waited for the view may land after the tab's effects ended: what it shows ends with the next tab.
+          return answer.then((done) => {
+            if ('value' in done && alive(pkg)) withEffects.add(pkg.id);
+            return done;
+          });
+        },
+      );
     }
     if (flags.bound) {
       let given: JsonObject = isJsonObject(args) ? args : {};
@@ -1221,7 +1282,8 @@ export function startPage(host: PageHost): void {
         // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
         const pinned = toolkit.call('onshape.pin', {});
         // What cannot be pinned cannot be acted on safely later. The error names what the package called.
-        if (!(pinned instanceof Promise) && 'error' in pinned) return { error: { ...pinned.error, message: pinned.error.message.replaceAll('onshape.pin', name) } };
+        if (!(pinned instanceof Promise) && 'error' in pinned)
+          return { error: { ...pinned.error, message: pinned.error.message.replaceAll('onshape.pin', name) } };
         const pin = !(pinned instanceof Promise) && 'value' in pinned ? pinned.value : undefined;
         if (pin !== undefined) given = { ...given, pin: pin as JsonObject };
       } else {
@@ -1259,7 +1321,12 @@ export function startPage(host: PageHost): void {
       return flags.inTurn ? gatedTurn(given, send) : gated(asking, () => described(name, given), send);
     }
     const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
-    if (!planner) return gated(asking, () => described(name, args), () => toolkit!.call(name, args));
+    if (!planner)
+      return gated(
+        asking,
+        () => described(name, args),
+        () => toolkit!.call(name, args),
+      );
     const unknown = args && typeof args === 'object' ? Object.keys(args).filter((key) => !['changes', 'tab', 'run'].includes(key)) : [];
     if (unknown.length > 0) return { error: { code: 'invalid-args', message: `${name} takes the changes and a tab, not ${unknown.join(', ')}.` } };
     // A step of its own would wait for the step in parts the package has open, which waits for it.
@@ -1282,7 +1349,15 @@ export function startPage(host: PageHost): void {
       inTurn(async (): Promise<ToolkitAnswer> => {
         if (!alive(pkg)) return off(pkg.name);
         try {
-          return await toolkit!.call(name, { plan: planned, elementId, workspaceId, by: pkg.name, progress, ...(more ? { more } : {}), ...(tab === undefined ? {} : { tab }) });
+          return await toolkit!.call(name, {
+            plan: planned,
+            elementId,
+            workspaceId,
+            by: pkg.name,
+            progress,
+            ...(more ? { more } : {}),
+            ...(tab === undefined ? {} : { tab }),
+          });
         } finally {
           host.send({ type: 'step', step: null });
         }
@@ -1291,20 +1366,36 @@ export function startPage(host: PageHost): void {
     // answer, whatever a handler returns after passing them on.
     // `now` is who the changes are for as they are sent, which for a part of a step is as it is sent.
     // `over` says a part's step has ended, so the person is not asked about a part that cannot be sent.
-    const chained = (given: unknown, final: (planned: unknown) => Promise<ToolkitAnswer>, now: readonly string[] = asking, onAsked?: (ask: number) => void, over?: () => boolean): ToolkitAnswer | Promise<ToolkitAnswer> => {
+    const chained = (
+      given: unknown,
+      final: (planned: unknown) => Promise<ToolkitAnswer>,
+      now: readonly string[] = asking,
+      onAsked?: (ask: number) => void,
+      over?: () => boolean,
+    ): ToolkitAnswer | Promise<ToolkitAnswer> => {
       const changes = jsonCopy(given);
       const first = plan(changes);
       if ('error' in first) return first;
       const accept = (_event: object, changed: unknown) => {
         const passed = (jsonCopy(changed) as { changes?: unknown } | undefined)?.changes;
         const planned = plan(passed);
-        if ('error' in planned) throw Object.assign(new TypeError(`Pass on model.changing with changes ${name} takes. ${planned.error.message}`), { code: 'invalid-args' });
+        if ('error' in planned)
+          throw Object.assign(new TypeError(`Pass on model.changing with changes ${name} takes. ${planned.error.message}`), { code: 'invalid-args' });
         return { changes: passed, package: pkg.id, place: where };
       };
       let done: ToolkitAnswer | undefined;
       // The person is asked last, about the changes as every package passed them on: that is what is sent.
       const send = (event: { changes?: unknown }) =>
-        Promise.resolve(over?.() ? final(undefined) : gated(now, () => described(name, event), () => final((plan(event.changes) as { plan: unknown }).plan), onAsked)).then((answer) => {
+        Promise.resolve(
+          over?.()
+            ? final(undefined)
+            : gated(
+                now,
+                () => described(name, event),
+                () => final((plan(event.changes) as { plan: unknown }).plan),
+                onAsked,
+              ),
+        ).then((answer) => {
           done = answer;
           if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
           return answer.value;
@@ -1379,33 +1470,42 @@ export function startPage(host: PageHost): void {
       const now = [...new Set([...asking, ...askingFor(pkg)])];
       // The hold stays for a part after this one, should the toolkit never get this one.
       const resume = holdToolkit?.();
-      const sent = chained(given, (planned) => {
-        // The step, or the function, may have ended while a handler held this part.
-        if (ended || finished) return Promise.resolve(ended && 'error' in ended ? ended : { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } });
-        return new Promise<ToolkitAnswer>((resolve) => {
-          packageWaits = resolve;
-          if (whole) {
-            const waiting = toolkitWaits;
-            toolkitWaits = undefined;
-            waiting?.({ plan: planned });
-            return;
-          }
-          whole = toToolkit(planned, more).then((answer) => {
-            ended = answer;
-            withdraw();
-            if ('error' in answer) failedWith?.(answer);
-            // A part still waiting gets the step's failure.
-            const waiting = packageWaits;
-            packageWaits = undefined;
-            waiting?.(answer);
-            return answer;
+      const sent = chained(
+        given,
+        (planned) => {
+          // The step, or the function, may have ended while a handler held this part.
+          if (ended || finished)
+            return Promise.resolve(
+              ended && 'error' in ended ? ended : { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } },
+            );
+          return new Promise<ToolkitAnswer>((resolve) => {
+            packageWaits = resolve;
+            if (whole) {
+              const waiting = toolkitWaits;
+              toolkitWaits = undefined;
+              waiting?.({ plan: planned });
+              return;
+            }
+            whole = toToolkit(planned, more).then((answer) => {
+              ended = answer;
+              withdraw();
+              if ('error' in answer) failedWith?.(answer);
+              // A part still waiting gets the step's failure.
+              const waiting = packageWaits;
+              packageWaits = undefined;
+              waiting?.(answer);
+              return answer;
+            });
           });
-        });
-      }, now, (ask) => {
-        openAsk = ask;
-        // The step may have ended while the person's question was made ready.
-        if (ended || finished) withdraw();
-      }, () => Boolean(ended || finished));
+        },
+        now,
+        (ask) => {
+          openAsk = ask;
+          // The step may have ended while the person's question was made ready.
+          if (ended || finished) withdraw();
+        },
+        () => Boolean(ended || finished),
+      );
       return Promise.resolve(sent).finally(() => {
         sending = false;
         openAsk = undefined;
@@ -1438,9 +1538,13 @@ export function startPage(host: PageHost): void {
   // nothing: when it comes on, the listening package starts again.
   function kindOf(pkg: PagePackage, name: string): { kind: 'before' | 'after' } | { quiet: true } | { error: { code: string; message: string } } {
     if (Object.hasOwn(eventKinds, name)) return { kind: eventKinds[name as EventName] };
-    const owner = ownerOf(name, offerings().map((o) => o.pkg));
+    const owner = ownerOf(
+      name,
+      offerings().map((o) => o.pkg),
+    );
     if (owner) {
-      if (!mayReach(pkg, owner.id)) return { error: { code: 'not-needed', message: `${pkg.id} does not list ${owner.id} in its manifest's needs, so it cannot hear ${name}.` } };
+      if (!mayReach(pkg, owner.id))
+        return { error: { code: 'not-needed', message: `${pkg.id} does not list ${owner.id} in its manifest's needs, so it cannot hear ${name}.` } };
       const declared = owner.events.find((e) => e.id === name);
       return declared ? { kind: declared.kind } : { error: { code: 'unknown-event', message: `${owner.name} sends no event named ${name}.` } };
     }
@@ -1462,7 +1566,13 @@ export function startPage(host: PageHost): void {
       tellOutside(pkg, name, event);
       return { value: {} };
     }
-    if (!final) return { error: { code: 'invalid-args', message: `${name} is a before-event: give emit a function that does what it is about, which runs once the chain passes the event on.` } };
+    if (!final)
+      return {
+        error: {
+          code: 'invalid-args',
+          message: `${name} is a before-event: give emit a function that does what it is about, which runs once the chain passes the event on.`,
+        },
+      };
     const accept = (_event: object, changed: unknown) => {
       const copy = jsonCopy(changed);
       const bad = problemWith(shape, copy);
@@ -1506,7 +1616,14 @@ export function startPage(host: PageHost): void {
       const begun = performance.now();
       const answer = make();
       const note = (got: ToolkitAnswer) => {
-        trace({ package: pkg.id, revision: pkg.revision, kind, name, ms: since(begun), ...('error' in got ? { error: { code: got.error.code, message: got.error.message } } : {}) });
+        trace({
+          package: pkg.id,
+          revision: pkg.revision,
+          kind,
+          name,
+          ms: since(begun),
+          ...('error' in got ? { error: { code: got.error.code, message: got.error.message } } : {}),
+        });
         return got;
       };
       return answer instanceof Promise ? answer.then(note) : note(answer);
@@ -1523,7 +1640,8 @@ export function startPage(host: PageHost): void {
       },
       setting(id) {
         if (!run.alive) return off(pkg.name);
-        if (pkg.secrets.includes(id)) return { error: { code: 'not-available', message: `${id} is a secret, which only host code reads, with cadflow.secrets.get.` } };
+        if (pkg.secrets.includes(id))
+          return { error: { code: 'not-available', message: `${id} is a secret, which only host code reads, with cadflow.secrets.get.` } };
         if (!Object.hasOwn(run.settings, id)) return { error: { code: 'setting-not-found', message: `${pkg.id} has no setting named ${id}.` } };
         return { value: run.settings[id] };
       },
@@ -1531,7 +1649,8 @@ export function startPage(host: PageHost): void {
         if (!run.alive) return off(pkg.name);
         const kind = kindOf(pkg, name);
         if ('error' in kind) return kind;
-        if (!isFilter(filter)) return { error: { code: 'invalid-args', message: 'A filter is an object of plain values to match, such as { command: "acme.count" }.' } };
+        if (!isFilter(filter))
+          return { error: { code: 'invalid-args', message: 'A filter is an object of plain values to match, such as { command: "acme.count" }.' } };
         if ('quiet' in kind) return { value: 0 };
         const before = kind.kind === 'before';
         // The handler the chain runs: the package's own answer, turned back into a value, the
@@ -1574,7 +1693,8 @@ export function startPage(host: PageHost): void {
       offer(id, fn) {
         if (!run.alive) return off(pkg.name);
         if (!id.startsWith(`${pkg.id}.`)) return { error: { code: 'not-yours', message: `${id} is not one of ${pkg.id}'s functions.` } };
-        if (!pkg.functions.some((f) => f.id === id)) return { error: { code: 'function-not-found', message: `${pkg.id}'s manifest declares no function named ${id}.` } };
+        if (!pkg.functions.some((f) => f.id === id))
+          return { error: { code: 'function-not-found', message: `${pkg.id}'s manifest declares no function named ${id}.` } };
         run.functions.set(id, async (args, info) => {
           const begun = performance.now();
           const answer = await fn(args, info);
@@ -1583,11 +1703,12 @@ export function startPage(host: PageHost): void {
           const declared = pkg.functions.find((f) => f.id === id);
           const value = 'value' in answer ? jsonCopy(answer.value) : undefined;
           const bad = 'value' in answer && declared?.result ? problemWith(declared.result, value === undefined ? null : value) : null;
-          const failure = 'error' in answer
-            ? failureIn(pkg, { ...answer.error, code: Object.hasOwn(declared?.errors ?? {}, answer.error.code) ? answer.error.code : 'failed' })
-            : bad
-              ? { code: 'failed', message: `It answered with something its manifest does not allow: ${bad}.` }
-              : null;
+          const failure =
+            'error' in answer
+              ? failureIn(pkg, { ...answer.error, code: Object.hasOwn(declared?.errors ?? {}, answer.error.code) ? answer.error.code : 'failed' })
+              : bad
+                ? { code: 'failed', message: `It answered with something its manifest does not allow: ${bad}.` }
+                : null;
           const error = failure ? { error: failure, values: jsonCopy(args) as never } : {};
           trace({ package: pkg.id, revision: pkg.revision, kind: 'function', name: id, ms: since(begun), ...error });
           // The caller gets the value checked here, so the log and the caller cannot disagree.
@@ -1597,7 +1718,17 @@ export function startPage(host: PageHost): void {
       },
       call(id, args) {
         if (!run.alive) return off(pkg.name);
-        return called('call', id, () => callFunction({ id, args, caller: { pkg }, running: offerings, toolkit: (name, a) => toolkitCall(pkg, name, a), hosts: () => hosts, callHost: callHost(pkg) }));
+        return called('call', id, () =>
+          callFunction({
+            id,
+            args,
+            caller: { pkg },
+            running: offerings,
+            toolkit: (name, a) => toolkitCall(pkg, name, a),
+            hosts: () => hosts,
+            callHost: callHost(pkg),
+          }),
+        );
       },
       runCommand(id, args) {
         if (!run.alive) return off(pkg.name);
@@ -1617,7 +1748,8 @@ export function startPage(host: PageHost): void {
       service(request) {
         if (!run.alive) return off(pkg.name);
         const asked = packageRequest.safeParse(jsonCopy(request));
-        if (!asked.success) return { error: { code: 'invalid-args', message: `It cannot take these arguments: ${asked.error.issues[0]?.message ?? 'they do not fit'}.` } };
+        if (!asked.success)
+          return { error: { code: 'invalid-args', message: `It cannot take these arguments: ${asked.error.issues[0]?.message ?? 'they do not fit'}.` } };
         return called('call', `cadflow.${asked.data.name}`, () => askMain(pkg, asked.data));
       },
       propose(kind, asked) {
@@ -1626,7 +1758,8 @@ export function startPage(host: PageHost): void {
       },
       copy(text) {
         if (!run.alive) return off(pkg.name);
-        if (typeof text !== 'string' || text.length > copyLimit) return { error: { code: 'invalid-args', message: `clipboard.writeText takes text of at most ${copyLimit} characters.` } };
+        if (typeof text !== 'string' || text.length > copyLimit)
+          return { error: { code: 'invalid-args', message: `clipboard.writeText takes text of at most ${copyLimit} characters.` } };
         host.send({ type: 'copy', package: pkg.id, text });
         return { value: undefined };
       },
@@ -1639,7 +1772,14 @@ export function startPage(host: PageHost): void {
       uncaught(message, stack, promise) {
         if (!run.alive) return;
         const frames = framesOf(String(stack), url, pkg.code);
-        host.send({ type: 'uncaught', package: pkg.id, revision: pkg.revision, message: String(message), ...(promise === true ? { promise } : {}), ...(frames.length > 0 ? { frames } : {}) });
+        host.send({
+          type: 'uncaught',
+          package: pkg.id,
+          revision: pkg.revision,
+          message: String(message),
+          ...(promise === true ? { promise } : {}),
+          ...(frames.length > 0 ? { frames } : {}),
+        });
       },
       onStop(fn) {
         run.stops.push(fn);
@@ -1665,17 +1805,25 @@ export function startPage(host: PageHost): void {
       const begun = performance.now();
       // The screen library goes first: the bootstrap puts what it makes on cadflow.screen.
       const library = host.screen ? [{ code: host.screen.library, url: 'cadflow-package:///screen.js' }] : [];
-      return host.world(run.world, pkg.id, api, [...library, { code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }], worldPolicy(pkg.asks)).then(
-        () => {
-          const ok = !failed && run.alive;
-          if (ok) host.send({ type: 'started', package: pkg.id, revision: pkg.revision, ms: since(begun) });
-          settle(ok);
-        },
-        (error: unknown) => {
-          api.failed(String(error), '');
-          settle(false);
-        },
-      );
+      return host
+        .world(
+          run.world,
+          pkg.id,
+          api,
+          [...library, { code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }],
+          worldPolicy(pkg.asks),
+        )
+        .then(
+          () => {
+            const ok = !failed && run.alive;
+            if (ok) host.send({ type: 'started', package: pkg.id, revision: pkg.revision, ms: since(begun) });
+            settle(ok);
+          },
+          (error: unknown) => {
+            api.failed(String(error), '');
+            settle(false);
+          },
+        );
     };
     // A needed package this tab was given that is not starting failed here earlier.
     const waits = pkg.needs.flatMap((need) => {
@@ -1689,7 +1837,12 @@ export function startPage(host: PageHost): void {
       if (!missing) return void begin();
       failedHere.add(`${pkg.id}@${pkg.revision}`);
       stop(run);
-      host.send({ type: 'failed', package: pkg.id, revision: pkg.revision, message: `It needs ${given.get(missing.need.id)?.name ?? missing.need.id}, which did not start in this tab.` });
+      host.send({
+        type: 'failed',
+        package: pkg.id,
+        revision: pkg.revision,
+        message: `It needs ${given.get(missing.need.id)?.name ?? missing.need.id}, which did not start in this tab.`,
+      });
       settle(false);
     });
   }
@@ -1702,7 +1855,14 @@ export function startPage(host: PageHost): void {
       run = running.get(pkg) ?? run;
       const begun = performance.now();
       const answer = screen.panelCommand(run.pkg, command) ?? { error: { code: 'no-handler', message: `${command} is not one of ${pkg}'s panels any more.` } };
-      trace({ package: pkg, revision: run.pkg.revision, kind: 'command', name: command, ms: since(begun), ...('error' in answer ? { error: answer.error } : {}) });
+      trace({
+        package: pkg,
+        revision: run.pkg.revision,
+        kind: 'command',
+        name: command,
+        ms: since(begun),
+        ...('error' in answer ? { error: answer.error } : {}),
+      });
       host.send('error' in answer ? { type: 'error', call, ...answer.error } : { type: 'result', call });
       return;
     }
@@ -1734,7 +1894,15 @@ export function startPage(host: PageHost): void {
         (error: unknown): FunctionAnswer => ({ error: thrownFailure(error) }),
       );
     if ('error' in answer) {
-      trace({ package: pkg, revision: run.pkg.revision, kind: 'command', name: command, ms: since(begun), error: failureIn(run.pkg, answer.error), values: args });
+      trace({
+        package: pkg,
+        revision: run.pkg.revision,
+        kind: 'command',
+        name: command,
+        ms: since(begun),
+        error: failureIn(run.pkg, answer.error),
+        values: args,
+      });
       flush();
       host.send({ type: 'error', call, code: answer.error.code, message: answer.error.message });
       return;
@@ -1751,7 +1919,21 @@ export function startPage(host: PageHost): void {
   // What packages' hosts show in this tab runs in a world of cadflow's own, made when one first
   // shows something, as a package named cadflow, an id no package may take. A world that could not
   // be made is tried again the next time.
-  const cadflowScreen: PagePackage = { id: 'cadflow', name: 'cadflow', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [], asks: { network: [], onshape: false, workspaces: false } };
+  const cadflowScreen: PagePackage = {
+    id: 'cadflow',
+    name: 'cadflow',
+    revision: 0,
+    code: '',
+    file: '',
+    settings: {},
+    secrets: [],
+    functions: [],
+    events: [],
+    needs: [],
+    commands: [],
+    panels: [],
+    asks: { network: [], onshape: false, workspaces: false },
+  };
   type Show = (tasks: HostTaskNote[]) => void;
   let cadflowWorld: Promise<Show | null> | null = null;
   // The latest of the hosts' notes, which the world shows once it is made.
@@ -1760,12 +1942,19 @@ export function startPage(host: PageHost): void {
   let failedFor: string | null = null;
   function cadflowShow(library: string): Promise<Show | null> {
     cadflowWorld ??= new Promise<Show | null>((resolve) => {
-      const api: CadflowRaw = { screen: screen.raw(cadflowScreen, () => true), serve: (show) => resolve(show), cancel: (id) => host.send({ type: 'cancelHostTask', id: String(id) }) };
+      const api: CadflowRaw = {
+        screen: screen.raw(cadflowScreen, () => true),
+        serve: (show) => resolve(show),
+        cancel: (id) => host.send({ type: 'cancelHostTask', id: String(id) }),
+      };
       const scripts = [
         { code: library, url: 'cadflow-package:///screen.js' },
         { code: cadflowBootstrap, url: 'cadflow-world:///bootstrap.js' },
       ];
-      host.world(nextWorld++, 'cadflow', api, scripts, worldPolicy(cadflowScreen.asks)).then(() => resolve(null), () => resolve(null));
+      host.world(nextWorld++, 'cadflow', api, scripts, worldPolicy(cadflowScreen.asks)).then(
+        () => resolve(null),
+        () => resolve(null),
+      );
     }).then((show) => {
       if (!show) cadflowWorld = null;
       return show;
@@ -1830,9 +2019,17 @@ export function startPage(host: PageHost): void {
     // The main process gives up on a page that falls silent; a chain still at work says so.
     const alive = setInterval(() => host.send({ type: 'chainAlive', chain }), chainAliveEvery);
     try {
-      const outcome = name === 'command.running' ? await listeners.chain(name, event as CommandEvent, final, acceptCommand) : await listeners.chain(name, event, final, (original) => original);
+      const outcome =
+        name === 'command.running'
+          ? await listeners.chain(name, event as CommandEvent, final, acceptCommand)
+          : await listeners.chain(name, event, final, (original) => original);
       const value = jsonCopy(outcome.value);
-      host.send({ type: 'chained', chain, ...(value === undefined ? {} : { value: value as never }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) });
+      host.send({
+        type: 'chained',
+        chain,
+        ...(value === undefined ? {} : { value: value as never }),
+        ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}),
+      });
     } catch (error) {
       host.send({ type: 'chained', chain, error: thrownFailure(error) });
     } finally {

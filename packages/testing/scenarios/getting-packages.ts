@@ -45,7 +45,15 @@ const side = {
 };
 const page = 'cadflow.commands.handle("acme.notes.add", () => cadflow.notify("A note"));\ncadflow.commands.handle("acme.notes.clear", () => 0);\n';
 const tidy = (version: string, extra: object = {}) =>
-  JSON.stringify({ id: 'acme.tidy', name: 'Acme tidy', version, developer: 'Acme', description: 'Tidies names.', settings: [{ id: 'acme.tidy.prefix', title: 'Prefix', type: 'text', default: 'Part' }], ...extra });
+  JSON.stringify({
+    id: 'acme.tidy',
+    name: 'Acme tidy',
+    version,
+    developer: 'Acme',
+    description: 'Tidies names.',
+    settings: [{ id: 'acme.tidy.prefix', title: 'Prefix', type: 'text', default: 'Part' }],
+    ...extra,
+  });
 
 const releases = await serveReleases();
 releases.set('acme/notes', { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', [side]), 'page.js': page } });
@@ -71,7 +79,10 @@ try {
   console.log(printed.join('').replace(/^/gm, '  | '));
   const listed = await client.call(packagesList, {});
   assert.deepEqual(listed.packages, []);
-  assert.deepEqual(listed.installs.map((p) => [p.id, p.version, p.reaches.length]), [['acme.notes', '1.0.0', 1]]);
+  assert.deepEqual(
+    listed.installs.map((p) => [p.id, p.version, p.reaches.length]),
+    [['acme.notes', '1.0.0', 1]],
+  );
   assert.equal(existsSync(join(packagesFolder, 'acme.notes')), false);
   await app.windowShot('review');
 
@@ -127,7 +138,14 @@ try {
 
   // Search answers from the server.
   const found = await client.call(packagesSearch, { words: 'notes' });
-  assert.deepEqual(found.results.map((r) => [r.repo, r.installed]), [['acme/notes', true], ['acme/tidy', true], ['acme/broken', false]]);
+  assert.deepEqual(
+    found.results.map((r) => [r.repo, r.installed]),
+    [
+      ['acme/notes', true],
+      ['acme/tidy', true],
+      ['acme/broken', false],
+    ],
+  );
 
   // Removing takes the package's settings with it.
   await client.call(packagesRemove, { id: 'acme.notes' });

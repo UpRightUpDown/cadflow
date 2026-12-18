@@ -40,7 +40,8 @@ export const browserSettings: SettingDefinition[] = [
   {
     id: 'updates.automatic',
     title: 'Check for updates automatically',
-    description: 'Look for a new version of cadflow, and of the packages you got from GitHub, soon after start, every hour and when your computer wakes. A new version of cadflow downloads by itself and installs when you restart to update.',
+    description:
+      'Look for a new version of cadflow, and of the packages you got from GitHub, soon after start, every hour and when your computer wakes. A new version of cadflow downloads by itself and installs when you restart to update.',
     group: 'Updates',
     type: 'boolean',
     default: true,

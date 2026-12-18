@@ -48,7 +48,8 @@ export function TourCoach({ state, step }: { state: ShellState; step: TourStep }
     if (!keys) return end;
     return (
       <span className="whitespace-nowrap">
-        {' '}or <Kbd keys={keys} className="align-[1px]" />
+        {' '}
+        or <Kbd keys={keys} className="align-[1px]" />
         {end}
       </span>
     );
@@ -72,7 +73,9 @@ export function TourCoach({ state, step }: { state: ShellState; step: TourStep }
 
   const content = (
     <>
-      <h2 id="tour-title" className="text-md font-semibold tracking-[-0.01em] text-foreground">{says[step].title}</h2>
+      <h2 id="tour-title" className="text-md font-semibold tracking-[-0.01em] text-foreground">
+        {says[step].title}
+      </h2>
       <p className="mt-1.5 text-sm leading-[1.5] text-muted-foreground">{docked && says[step].inScreen ? says[step].inScreen : says[step].body(key)}</p>
       <Footer step={step} docked={docked} />
     </>
@@ -200,7 +203,14 @@ function Footer({ step, docked }: { step: Pointed; docked: boolean }) {
       </span>
       <span aria-hidden className="flex items-center gap-1">
         {pointed.map((each, i) => (
-          <span key={each} className={cn('h-1.5 rounded-full transition-[width,background-color] duration-200 ease-out', i === at ? 'w-4 bg-primary' : 'w-1.5', i < at ? 'bg-muted-foreground/50' : i > at ? 'bg-border' : '')} />
+          <span
+            key={each}
+            className={cn(
+              'h-1.5 rounded-full transition-[width,background-color] duration-200 ease-out',
+              i === at ? 'w-4 bg-primary' : 'w-1.5',
+              i < at ? 'bg-muted-foreground/50' : i > at ? 'bg-border' : '',
+            )}
+          />
         ))}
       </span>
       <span className="flex-1" />

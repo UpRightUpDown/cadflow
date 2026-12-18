@@ -26,7 +26,8 @@ type Entry = [kind: 'value' | 'passed through', input: string, value: string | b
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
 // The tab it runs in: the scenario opens each Part Studio in a tab of its own, and reading opens another.
 let tab: number | undefined;
-const evaluate = (code: string) => app.evaluate('acme.views', code, tab).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
+const evaluate = (code: string) =>
+  app.evaluate('acme.views', code, tab).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const attempt = (changes: unknown[]) => evaluate(`return await cadflow.partStudio.change(${JSON.stringify(changes)});`);
 const change = async (changes: unknown[]) => {
   const answer = (await attempt(changes)) as { code?: string; message?: string };
@@ -52,7 +53,15 @@ const read = `
 `;
 // The reference's entries as Onshape holds them, one per input of the Part Studio it points at.
 const entries = async (featureId: string) => {
-  const answer = await onOnshape(client, profile, (page) => poll('Onshape to show the Derived feature', () => page.read<{ entries: Entry[]; failing: boolean } | null>(`((given) => { ${read} })(${JSON.stringify(featureId)})`)), studio3);
+  const answer = await onOnshape(
+    client,
+    profile,
+    (page) =>
+      poll('Onshape to show the Derived feature', () =>
+        page.read<{ entries: Entry[]; failing: boolean } | null>(`((given) => { ${read} })(${JSON.stringify(featureId)})`),
+      ),
+    studio3,
+  );
   // Closing the reading tab leaves another on screen.
   if (tab !== undefined) await client.call(tabsSwitch, { id: tab });
   return answer;
@@ -71,7 +80,8 @@ try {
   await client.call(tabsClose, { id: tab });
   tab = (await client.call(tabsOpen, { url: at(tabNamed('Part Studio 2')) })).tab.id;
   // Onshape may answer no configuration until the Part Studio has loaded it.
-  const lengthInput = async () => ((await evaluate('return await cadflow.partStudio.configuration();')) as { inputs?: Input[] }).inputs?.find((i) => i.name === 'Length');
+  const lengthInput = async () =>
+    ((await evaluate('return await cadflow.partStudio.configuration();')) as { inputs?: Input[] }).inputs?.find((i) => i.name === 'Length');
   const { id: length, options } = (await poll('Part Studio 2 to show Length', lengthInput, 30_000)) as Required<Input>;
   const short = options.find((o) => o.name === 'Short')!.id;
   const long = options.find((o) => o.name === 'Long')!.id;
@@ -81,14 +91,26 @@ try {
   await client.call(tabsClose, { id: tab });
   tab = (await client.call(tabsOpen, { url: studio3 })).tab.id;
   const features = () => evaluate('return await cadflow.partStudio.features();') as Promise<{ id: string; name: string; state: string }[]>;
-  const derived = (await poll('Part Studio 3 to show Derived 1', async () => (await features()).find((f) => f.name === 'Derived 1' && f.state === 'ok'), 30_000)).id;
-  const start: Entry[] = [['value', length, short, null], ['value', 'Width', '20 mm', null], ['value', 'Hollow', false, null], ['value', 'Mark', 'A', null]];
+  const derived = (
+    await poll('Part Studio 3 to show Derived 1', async () => (await features()).find((f) => f.name === 'Derived 1' && f.state === 'ok'), 30_000)
+  ).id;
+  const start: Entry[] = [
+    ['value', length, short, null],
+    ['value', 'Width', '20 mm', null],
+    ['value', 'Hollow', false, null],
+    ['value', 'Mark', 'A', null],
+  ];
   assert.deepEqual((await entries(derived)).entries, start);
   saw('Derived 1 takes its parts at Short and the defaults');
 
   // The package sets a value of each kind: Long, a width in inches, Hollow and Mark B.
   await change([{ edit: derived, parameters: { partStudio: { [length]: long, Width: '1.5 in', Hollow: true, Mark: 'B' } } }]);
-  const set: Entry[] = [['value', length, long, null], ['value', 'Width', '1.5 in', null], ['value', 'Hollow', true, null], ['value', 'Mark', 'B', null]];
+  const set: Entry[] = [
+    ['value', length, long, null],
+    ['value', 'Width', '1.5 in', null],
+    ['value', 'Hollow', true, null],
+    ['value', 'Mark', 'B', null],
+  ];
   assert.deepEqual(await entries(derived), { failing: false, entries: set });
   // A number is in the input's own units.
   await change([{ edit: derived, parameters: { partStudio: { Width: 30 } } }]);
@@ -98,16 +120,26 @@ try {
   await app.screenshot('long');
 
   // Inputs of Part Studio 3 of each kind, of the same names, passed through to Derived 1.
-  const host = ((await change([
-    { addInput: { name: 'Length', options: ['Short', 'Long'], ref: 'host' } },
-    { addInput: { name: 'Width', type: 'length', default: 40, min: 5, max: 100, ref: 'width' } },
-    { addInput: { name: 'Hollow', type: 'checkbox', ref: 'hollow' } },
-    { addInput: { name: 'Mark', type: 'text', default: 'C', ref: 'mark' } },
-  ])) as { refs: Record<string, string> }).refs;
+  const host = (
+    (await change([
+      { addInput: { name: 'Length', options: ['Short', 'Long'], ref: 'host' } },
+      { addInput: { name: 'Width', type: 'length', default: 40, min: 5, max: 100, ref: 'width' } },
+      { addInput: { name: 'Hollow', type: 'checkbox', ref: 'hollow' } },
+      { addInput: { name: 'Mark', type: 'text', default: 'C', ref: 'mark' } },
+    ])) as { refs: Record<string, string> }
+  ).refs;
   await change(['host', 'width', 'hollow', 'mark'].map((ref) => ({ passThrough: host[ref]!, to: derived })));
   const through = await entries(derived);
   assert.equal(through.failing, false);
-  assert.deepEqual(through.entries.map(([kind, input, , from]) => [kind, input, from]), [['passed through', length, host.host], ['passed through', 'Width', host.width], ['passed through', 'Hollow', host.hollow], ['passed through', 'Mark', host.mark]]);
+  assert.deepEqual(
+    through.entries.map(([kind, input, , from]) => [kind, input, from]),
+    [
+      ['passed through', length, host.host],
+      ['passed through', 'Width', host.width],
+      ['passed through', 'Hollow', host.hollow],
+      ['passed through', 'Mark', host.mark],
+    ],
+  );
   saw(`every input passed through: ${JSON.stringify(through.entries)}`);
   await app.screenshot('passed-through');
 
@@ -129,7 +161,10 @@ try {
 
   // An input whose options the other Part Studio's Length lacks is refused in Onshape's words.
   await change([{ deleteInput: host.host! }]);
-  const refused = (await attempt([{ addInput: { name: 'Length', options: ['Tiny'], ref: 'odd' } }, { passThrough: 'odd', to: derived }])) as { code: string; message: string };
+  const refused = (await attempt([{ addInput: { name: 'Length', options: ['Tiny'], ref: 'odd' } }, { passThrough: 'odd', to: derived }])) as {
+    code: string;
+    message: string;
+  };
   assert.equal(refused.code, 'rejected', JSON.stringify(refused));
   assert.equal((await entries(derived)).entries[0]![0], 'value');
   saw(`refused: ${refused.message}`);

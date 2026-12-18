@@ -123,12 +123,17 @@ describe('encodeGif', () => {
     const height = 30;
     const frame = (seed: number) => {
       const rgba = Buffer.alloc(width * height * 4);
-      for (let i = 0; i < width * height; i++) rgba.set([(i * seed) % 7 * 30, (i >> 3) % 5 * 50, seed * 40, 255], i * 4);
+      for (let i = 0; i < width * height; i++) rgba.set([((i * seed) % 7) * 30, ((i >> 3) % 5) * 50, seed * 40, 255], i * 4);
       return rgba;
     };
     const first = frame(1);
     const second = frame(3);
-    const gif = readGif(encodeGif([{ rgba: first, width, height, delay: 200 }, { rgba: second, width, height, delay: 1000 }]));
+    const gif = readGif(
+      encodeGif([
+        { rgba: first, width, height, delay: 200 },
+        { rgba: second, width, height, delay: 1000 },
+      ]),
+    );
     expect([gif.width, gif.height]).toEqual([width, height]);
     expect(gif.frames.map((f) => f.delay)).toEqual([200, 1000]);
     expect(gif.frames[0]!.rgb).toEqual(rgb(first));

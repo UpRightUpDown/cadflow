@@ -24,16 +24,32 @@ const root = join(import.meta.dirname, '../../..');
 const electron = createRequire(join(root, 'apps/station/package.json'))('electron') as string;
 
 // Built once, as `npm run station` does before it starts.
-const built = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build', '-w', 'apps/station'], { cwd: root, stdio: 'ignore', shell: process.platform === 'win32' });
+const built = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build', '-w', 'apps/station'], {
+  cwd: root,
+  stdio: 'ignore',
+  shell: process.platform === 'win32',
+});
 assert.equal(built.status, 0, 'The station builds.');
 
 function startStation(userFolder: string, theme: 'light' | 'dark') {
   const folder = mkdtempSync(join(tmpdir(), 'cadflow-station-'));
   // Off screen and drawing while covered, as cadflow launch starts cadflow itself.
-  const child = spawn(electron, [join(root, 'apps/station'), '--user-folder', userFolder, '--station-folder', folder, '--remote-debugging-port=0', '--disable-features=CalculateNativeWinOcclusion'], {
-    env: { ...process.env, [testRunVariable]: JSON.stringify({ hidden: true, theme } satisfies TestRun) },
-    stdio: 'ignore',
-  });
+  const child = spawn(
+    electron,
+    [
+      join(root, 'apps/station'),
+      '--user-folder',
+      userFolder,
+      '--station-folder',
+      folder,
+      '--remote-debugging-port=0',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+    {
+      env: { ...process.env, [testRunVariable]: JSON.stringify({ hidden: true, theme } satisfies TestRun) },
+      stdio: 'ignore',
+    },
+  );
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   return { folder, exited, running: () => child.exitCode === null && child.signalCode === null, stop: () => child.kill() };
 }
@@ -53,7 +69,9 @@ async function picture(page: Page, name: string, theme: string) {
 
 // Picks a target the way a person does from the keyboard: focus the list, then a key.
 async function chooseTarget(page: Page, title: string) {
-  const index = await page.read<number>(`[...document.querySelectorAll('#target option')].findIndex((o) => o.textContent.startsWith(${JSON.stringify(title)}))`);
+  const index = await page.read<number>(
+    `[...document.querySelectorAll('#target option')].findIndex((o) => o.textContent.startsWith(${JSON.stringify(title)}))`,
+  );
   assert.ok(index > 0, `The station lists ${title}.`);
   await page.read(`document.getElementById('target').focus()`);
   const from = await page.read<number>(`document.getElementById('target').selectedIndex`);
@@ -114,12 +132,17 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal((await app.client.call(programsList, {})).waiting, null);
 
     // cadflow takes no request for a few seconds after one is turned away; the station says so and asks nothing.
-    await poll('cadflow to take requests again', async () => {
-      if ((await app.client.call(programsList, {})).waiting !== null) return true;
-      // Pressed only while it shows: once the station asks, the button waits for cadflow's answer.
-      if (await page.read<boolean>(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Ask to pair')`)) await press(page, button('Ask to pair'));
-      return undefined;
-    }, 30_000);
+    await poll(
+      'cadflow to take requests again',
+      async () => {
+        if ((await app.client.call(programsList, {})).waiting !== null) return true;
+        // Pressed only while it shows: once the station asks, the button waits for cadflow's answer.
+        if (await page.read<boolean>(`[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Ask to pair')`))
+          await press(page, button('Ask to pair'));
+        return undefined;
+      },
+      30_000,
+    );
     await press(overlay, button('Pair'));
     await shows(page, 'Paired with cadflow, act access');
     const [paired] = (await app.client.call(programsList, {})).programs;
@@ -139,7 +162,11 @@ for (const theme of ['light', 'dark'] as const) {
     await typeInto(page, 'arg-lengths', '0.31, 0.5, 1.9, 2');
     await press(page, button('Run Find short edges'));
     await shows(page, 'Done');
-    assert.deepEqual(await page.read<string[]>(`[...document.querySelectorAll('[aria-label="Result"] li')].map((li) => li.textContent)`), ['0.31', '0.5', '1.9']);
+    assert.deepEqual(await page.read<string[]>(`[...document.querySelectorAll('[aria-label="Result"] li')].map((li) => li.textContent)`), [
+      '0.31',
+      '0.5',
+      '1.9',
+    ]);
     await picture(page, 'station-run-done', theme);
 
     // cadflow fails a run whose arguments do not fit before its command runs, and what it says of
@@ -190,7 +217,9 @@ for (const theme of ['light', 'dark'] as const) {
     void page.read('window.close()').catch(() => {});
     assert.equal(await station.exited, 0);
     await poll('cadflow to unpair the closed station', async () => (await app.client.call(programsList, {})).programs.length === 0);
-    saw(`${theme}: turned away, paired for one connection, ran a typed tool in cadflow, field errors, a refusal in a tab, lost contact on unpair and quit, paired again, unpaired on close`);
+    saw(
+      `${theme}: turned away, paired for one connection, ran a typed tool in cadflow, field errors, a refusal in a tab, lost contact on unpair and quit, paired again, unpaired on close`,
+    );
   } catch (error) {
     // What each side showed when it failed, to read the failure by.
     console.log(`  the station showed: ${JSON.stringify(await text(page).catch(() => '?'))}`);

@@ -11,7 +11,11 @@ import { launchOnshape } from '../src/launcher.ts';
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
 const { client, document } = app;
 // Runs code in Acme views' world and answers what it returns, or the code and message of the error it threw.
-const evaluate = async (code: string) => (await app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }))) as Record<string, unknown>;
+const evaluate = async (code: string) =>
+  (await app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }))) as Record<
+    string,
+    unknown
+  >;
 
 try {
   await client.call(tabsOpen, { url: document });
@@ -48,7 +52,9 @@ try {
   const parameters = before.parameters as Record<string, unknown>;
   assert.equal(typeof parameters.depth, 'string');
   saw(`Extrude 1 reads ${JSON.stringify(parameters)}`);
-  const edited = await evaluate(`return await cadflow.partStudio.change([{ edit: ${JSON.stringify(extrude.id)}, parameters: ${JSON.stringify(parameters)} }]);`);
+  const edited = await evaluate(
+    `return await cadflow.partStudio.change([{ edit: ${JSON.stringify(extrude.id)}, parameters: ${JSON.stringify(parameters)} }]);`,
+  );
   assert.equal(edited.code, undefined, `Setting Extrude 1's parameters back as read failed: ${JSON.stringify(edited)}`);
   assert.deepEqual(await read(), before);
   saw('setting every one back as read leaves Extrude 1 as it was');

@@ -59,7 +59,19 @@ const classes = new Map(
 // Onshape does with an edit it cannot apply. `renames` makes a new row under another name, as Onshape
 // does when the name is taken by the time the row arrives. `pushLag` is how long the table takes to
 // come after a change.
-function studio(options: { lag?: number; buildLag?: number; pushLag?: number; refuses?: 'value' | 'variableType' | 'delete'; listsRefused?: boolean; renames?: boolean; canEdit?: boolean; beforeSend?: (name: string) => void; also?: Variable[] } = {}) {
+function studio(
+  options: {
+    lag?: number;
+    buildLag?: number;
+    pushLag?: number;
+    refuses?: 'value' | 'variableType' | 'delete';
+    listsRefused?: boolean;
+    renames?: boolean;
+    canEdit?: boolean;
+    beforeSend?: (name: string) => void;
+    also?: Variable[];
+  } = {},
+) {
   const sent: string[] = [];
   const base: Variable[] = [{ name: 'width', type: 'LENGTH', expression: '40 mm', id: 'Fwidth' }, ...(options.also ?? [])];
   // Onshape's undo list: each entry with the table after it.
@@ -76,8 +88,15 @@ function studio(options: { lag?: number; buildLag?: number; pushLag?: number; re
   let pushing = 0;
   const push = () => {
     pushing += 1;
-    const rows = now().map((v) => ({ Id: v.name, rowMetadata: { lastWritingFeatureNodeId: v.id }, columnIdToCell: { value: cell('expression', v.expression), variableType: cell('value', v.type) } }));
-    const table = Object.assign(new (classes.get('ui.GBTUiVariableTableData')!)(), { elementId: 'v1', tables: [{ tableId: 'localVariableTable', nodeId: 'NT', tableRows: rows }] });
+    const rows = now().map((v) => ({
+      Id: v.name,
+      rowMetadata: { lastWritingFeatureNodeId: v.id },
+      columnIdToCell: { value: cell('expression', v.expression), variableType: cell('value', v.type) },
+    }));
+    const table = Object.assign(new (classes.get('ui.GBTUiVariableTableData')!)(), {
+      elementId: 'v1',
+      tables: [{ tableId: 'localVariableTable', nodeId: 'NT', tableRows: rows }],
+    });
     setTimeout(() => {
       pushing -= 1;
       tableListeners.forEach((fn) => fn(table));
@@ -87,7 +106,14 @@ function studio(options: { lag?: number; buildLag?: number; pushLag?: number; re
     const to = now();
     if (options.buildLag) setTimeout(() => (built = to), options.buildLag);
     else built = to;
-    const apply = () => Object.assign(lists, { undoStrings: entries.slice(0, at).map((e) => e.description).toReversed(), redoStrings: entries.slice(at).map((e) => e.description) });
+    const apply = () =>
+      Object.assign(lists, {
+        undoStrings: entries
+          .slice(0, at)
+          .map((e) => e.description)
+          .toReversed(),
+        redoStrings: entries.slice(at).map((e) => e.description),
+      });
     if (options.lag) setTimeout(apply, options.lag);
     else apply();
     push();
@@ -128,7 +154,10 @@ function studio(options: { lag?: number; buildLag?: number; pushLag?: number; re
       }
       case 'partstudio.GBTUiVariableTableDeleteVariable':
         if (options.refuses === 'delete') return { message: 'Cannot delete it.', allEditsFailed: true };
-        record(String(message.editDescription), list.filter((v) => v.id !== message.variableFeatureNodeId));
+        record(
+          String(message.editDescription),
+          list.filter((v) => v.id !== message.variableFeatureNodeId),
+        );
         return ok;
       case 'ui.GBTUiUndo':
         at -= Number(message.undoSteps);
@@ -152,7 +181,13 @@ function studio(options: { lag?: number; buildLag?: number; pushLag?: number; re
       featureType: 'assignVariable',
       hasRegenError: v.expression.endsWith('+') || uses.some((name) => !built.some((b) => b.name === name)) ? 3 : 0,
       regenErrorMsg: 'Error regenerating.',
-      featureMsg: { parameters: [{ parameterId: 'name', value: v.name }, { parameterId: 'variableType', value: v.type }, { parameterId: `${v.type.toLowerCase()}Value`, expression: v.expression }] },
+      featureMsg: {
+        parameters: [
+          { parameterId: 'name', value: v.name },
+          { parameterId: 'variableType', value: v.type },
+          { parameterId: `${v.type.toLowerCase()}Value`, expression: v.expression },
+        ],
+      },
     };
     return { get: (key: string) => attributes[key] };
   };
@@ -186,9 +221,13 @@ function studio(options: { lag?: number; buildLag?: number; pushLag?: number; re
       },
       connection: {
         waitingPromises: {},
-        getMessagesToServerObservable: () => ({ subscribe: (watcher: { next: (m: unknown) => void }) => (outgoing.add(watcher), { unsubscribe: () => outgoing.delete(watcher) }) }),
+        getMessagesToServerObservable: () => ({
+          subscribe: (watcher: { next: (m: unknown) => void }) => (outgoing.add(watcher), { unsubscribe: () => outgoing.delete(watcher) }),
+        }),
       },
-      getObservableForMessageType: (type: unknown) => ({ subscribe: (fn: (m: unknown) => void) => (type === classes.get('ui.GBTUiVariableTableData') ? tableListeners.push(fn) : 0) }),
+      getObservableForMessageType: (type: unknown) => ({
+        subscribe: (fn: (m: unknown) => void) => (type === classes.get('ui.GBTUiVariableTableData') ? tableListeners.push(fn) : 0),
+      }),
     },
     // As Onshape's own undo and redo: its document model hears of the message before it goes.
     sendUndoRedo: (message: Message) => {
@@ -199,7 +238,9 @@ function studio(options: { lag?: number; buildLag?: number; pushLag?: number; re
     },
   };
   const exported = Object.fromEntries([...classes].map(([, c], i) => [`x${i}`, c]));
-  const require = Object.assign((id: string) => (id === '7' ? exported : {}), { m: { '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
+  const require = Object.assign((id: string) => (id === '7' ? exported : {}), {
+    m: { '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') },
+  });
   const chunks: unknown[] = [];
   chunks.push = (chunk: unknown) => {
     (chunk as [unknown, unknown, (r: unknown) => void])[2](require);
@@ -207,7 +248,12 @@ function studio(options: { lag?: number; buildLag?: number; pushLag?: number; re
   };
   const root = {
     webpackChunkNewton: chunks,
-    btTs: { ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } }, model: { document: { Model: { getOpenDocumentModel: () => documentModel } } } } },
+    btTs: {
+      ui: {
+        controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } },
+        model: { document: { Model: { getOpenDocumentModel: () => documentModel } } },
+      },
+    },
   };
   const variables = () => now().map((v) => `#${v.name} = ${v.expression}${v.type === 'LENGTH' ? '' : ` (${v.type.toLowerCase()})`}`);
   // Ctrl+Z and Ctrl+Y, as Onshape sends them.
@@ -232,17 +278,25 @@ const kit = (root: unknown) => {
   changesKit(world);
   return world;
 };
-const step = (world: ReturnType<typeof kit>, changes: unknown, extra: Fields = {}) => world.call('variableStudio.change', { elementId: 'v1', workspaceId: 'w1', by: 'Acme', plan: plan(changes), ...extra });
+const step = (world: ReturnType<typeof kit>, changes: unknown, extra: Fields = {}) =>
+  world.call('variableStudio.change', { elementId: 'v1', workspaceId: 'w1', by: 'Acme', plan: plan(changes), ...extra });
 const edits = (sent: string[]) => sent.filter((name) => name !== 'ui.GBTUiVariableTableSubscriptionCall');
 
 describe('variableStudio.change', () => {
   it('adds, sets and deletes variables as one step, which one undo takes back and one redo puts back', async () => {
     const page = studio();
     const changes = kit(page.root);
-    expect(await step(changes, [{ add: { name: 'tilt', expression: '15 deg', type: 'angle' } }, { set: 'width', expression: '60 mm' }])).toEqual({ value: { added: ['tilt'], refs: {} } });
+    expect(await step(changes, [{ add: { name: 'tilt', expression: '15 deg', type: 'angle' } }, { set: 'width', expression: '60 mm' }])).toEqual({
+      value: { added: ['tilt'], refs: {} },
+    });
     expect(page.variables()).toEqual(['#width = 60 mm', '#tilt = 15 deg (angle)']);
     // The table's own edits, each one entry: the new row, its type and its expression, then the set.
-    expect(edits(page.sent)).toEqual(['partstudio.GBTUiVariableTableAddVariables', 'partstudio.GBTUiVariableTableEditCells', 'partstudio.GBTUiVariableTableEditCells', 'partstudio.GBTUiVariableTableEditCells']);
+    expect(edits(page.sent)).toEqual([
+      'partstudio.GBTUiVariableTableAddVariables',
+      'partstudio.GBTUiVariableTableEditCells',
+      'partstudio.GBTUiVariableTableEditCells',
+      'partstudio.GBTUiVariableTableEditCells',
+    ]);
     expect(page.lists.undoStrings).toEqual(['Edit table: Sizes', 'Edit table: Sizes', 'Edit table: Sizes', 'Create variable tilt from variable table']);
     page.undo();
     await settle();
@@ -258,17 +312,25 @@ describe('variableStudio.change', () => {
     const page = studio();
     const changes = kit(page.root);
     await step(changes, [{ add: { name: 'depth', expression: '12 mm' } }, { set: 'width', expression: '50 mm' }]);
-    expect(await changes.call('onshape.undo', { elementId: 'v1', workspaceId: 'w1' })).toEqual({ value: { entries: ['Edit table: Sizes', 'Edit table: Sizes', 'Create variable depth from variable table'] } });
+    expect(await changes.call('onshape.undo', { elementId: 'v1', workspaceId: 'w1' })).toEqual({
+      value: { entries: ['Edit table: Sizes', 'Edit table: Sizes', 'Create variable depth from variable table'] },
+    });
     expect(page.variables()).toEqual(['#width = 40 mm']);
   });
 
   it('refuses a name not there, or there already, as the changes before it leave them, sending nothing', async () => {
     const page = studio();
     const changes = kit(page.root);
-    expect(await step(changes, [{ set: 'depth', expression: '1 mm' }])).toEqual({ error: { code: 'not-found', message: 'Sizes has no variable depth. Its variables are width.' } });
-    expect(await step(changes, [{ add: { name: 'width', expression: '1 mm' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Sizes has a variable width already') } });
+    expect(await step(changes, [{ set: 'depth', expression: '1 mm' }])).toEqual({
+      error: { code: 'not-found', message: 'Sizes has no variable depth. Its variables are width.' },
+    });
+    expect(await step(changes, [{ add: { name: 'width', expression: '1 mm' } }])).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('Sizes has a variable width already') },
+    });
     expect(await step(changes, [{ delete: 'width' }, { set: 'width', expression: '1 mm' }])).toMatchObject({ error: { code: 'not-found' } });
-    expect(await step(changes, [{ add: { name: 'depth', expression: '1 mm' } }, { add: { name: 'depth', expression: '2 mm' } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await step(changes, [{ add: { name: 'depth', expression: '1 mm' } }, { add: { name: 'depth', expression: '2 mm' } }])).toMatchObject({
+      error: { code: 'invalid-args' },
+    });
     expect(edits(page.sent)).toEqual([]);
     // Added earlier in the step, a variable can be set and deleted in it.
     expect(await step(changes, [{ add: { name: 'depth', expression: '1 mm' } }, { set: 'depth', expression: '2 mm' }])).toHaveProperty('value');
@@ -280,7 +342,10 @@ describe('variableStudio.change', () => {
     // counts as taken back once the variable is as the step found it.
     const steps = [
       [{ add: { name: 'depth', expression: '12 mm' } }, { set: 'width', expression: '60 mm +' }],
-      [{ set: 'width', expression: '50 mm' }, { set: 'width', expression: '60 mm +' }],
+      [
+        { set: 'width', expression: '50 mm' },
+        { set: 'width', expression: '60 mm +' },
+      ],
       [{ delete: 'width' }, { add: { name: 'width', expression: '5 deg +', type: 'angle' } }],
     ];
     for (const [buildLag, changes] of [[0, steps[0]!], ...steps.map((each) => [300, each] as const)] as const) {
@@ -296,13 +361,17 @@ describe('variableStudio.change', () => {
 
   it('takes back a delete that leaves a variable using it failing, once Onshape has built the studio', async () => {
     const page = studio({ buildLag: 300, also: [{ name: 'depth', type: 'LENGTH', expression: '#width / 2', id: 'Fdepth' }] });
-    expect(await step(kit(page.root), [{ delete: 'width' }])).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. #depth: Error regenerating.' } });
+    expect(await step(kit(page.root), [{ delete: 'width' }])).toEqual({
+      error: { code: 'rejected', message: 'Onshape could not build the result. #depth: Error regenerating.' },
+    });
     expect(page.variables()).toEqual(['#width = 40 mm', '#depth = #width / 2']);
   });
 
   it('answers only the variables the step added and left there', async () => {
     const page = studio();
-    expect(await step(kit(page.root), [{ add: { name: 'spare', expression: '1 mm' } }, { add: { name: 'depth', expression: '2 mm' } }, { delete: 'spare' }])).toEqual({ value: { added: ['depth'], refs: {} } });
+    expect(
+      await step(kit(page.root), [{ add: { name: 'spare', expression: '1 mm' } }, { add: { name: 'depth', expression: '2 mm' } }, { delete: 'spare' }]),
+    ).toEqual({ value: { added: ['depth'], refs: {} } });
   });
 
   it('takes back what the step made when Onshape refuses a type, an expression or a delete', async () => {
@@ -312,7 +381,9 @@ describe('variableStudio.change', () => {
       ['delete', [{ set: 'width', expression: '45 mm' }, { delete: 'width' }]],
     ] as const) {
       const page = studio({ refuses });
-      expect(await step(kit(page.root), changes)).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Onshape refused it: Cannot') } });
+      expect(await step(kit(page.root), changes)).toMatchObject({
+        error: { code: 'rejected', message: expect.stringContaining('Onshape refused it: Cannot') },
+      });
       expect(page.variables()).toEqual(['#width = 40 mm']);
     }
   });
@@ -320,7 +391,9 @@ describe('variableStudio.change', () => {
   it('answers rejected, at once, for a refused edit Onshape still puts in its undo list, and takes it back', async () => {
     const page = studio({ refuses: 'value', listsRefused: true });
     const started = Date.now();
-    expect(await step(kit(page.root), [{ add: { name: 'tilt', expression: '15 mm' } }])).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Onshape refused it: Cannot change it.') } });
+    expect(await step(kit(page.root), [{ add: { name: 'tilt', expression: '15 mm' } }])).toMatchObject({
+      error: { code: 'rejected', message: expect.stringContaining('Onshape refused it: Cannot change it.') },
+    });
     expect(Date.now() - started).toBeLessThan(3000);
     expect(page.variables()).toEqual(['#width = 40 mm']);
     expect(page.lists.undoStrings).toEqual([]);
@@ -328,7 +401,9 @@ describe('variableStudio.change', () => {
 
   it('answers a new variable Onshape renamed once the table shows it taken back', async () => {
     const page = studio({ renames: true, pushLag: 200 });
-    expect(await step(kit(page.root), [{ add: { name: 'tilt', expression: '15 mm' } }])).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Renamed some new variables') } });
+    expect(await step(kit(page.root), [{ add: { name: 'tilt', expression: '15 mm' } }])).toMatchObject({
+      error: { code: 'rejected', message: expect.stringContaining('Renamed some new variables') },
+    });
     // The tab has the table as the undo left it: no push is still on its way.
     expect(page.pushing()).toBe(0);
     expect(page.variables()).toEqual(['#width = 40 mm']);
@@ -339,7 +414,9 @@ describe('variableStudio.change', () => {
     let switched = false;
     // The person opens another Variable Studio as the step reads its table.
     const page = studio({ beforeSend: (name) => name === 'ui.GBTUiVariableTableSubscriptionCall' && !switched && ((switched = true), page.switchTab('v2')) });
-    expect(await step(kit(page.root), [{ add: { name: 'width', expression: '1 mm' } }])).toMatchObject({ error: { code: 'wrong-place', message: 'The Variable Studio on screen changed before the step was sent, so nothing was changed.' } });
+    expect(await step(kit(page.root), [{ add: { name: 'width', expression: '1 mm' } }])).toMatchObject({
+      error: { code: 'wrong-place', message: 'The Variable Studio on screen changed before the step was sent, so nothing was changed.' },
+    });
     expect(edits(page.sent)).toEqual([]);
   });
 
@@ -352,16 +429,22 @@ describe('variableStudio.change', () => {
   it('takes back nothing when the person edited from this tab during the step, and says so', async () => {
     let edited = false;
     // The person edits the table as the step sends its first expression.
-    const page = studio({ beforeSend: (name) => name === 'partstudio.GBTUiVariableTableEditCells' && !edited && ((edited = true), page.personEdits('Edit table: Sizes')) });
+    const page = studio({
+      beforeSend: (name) => name === 'partstudio.GBTUiVariableTableEditCells' && !edited && ((edited = true), page.personEdits('Edit table: Sizes')),
+    });
     const answer = await step(kit(page.root), [{ add: { name: 'depth', expression: '12 mm' } }, { set: 'width', expression: '60 mm +' }]);
-    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another edit was sent to Onshape from this tab during the step') } });
+    expect(answer).toMatchObject({
+      error: { code: 'failed', message: expect.stringContaining('Another edit was sent to Onshape from this tab during the step') },
+    });
     expect(answer).toMatchObject({ error: { message: expect.stringContaining('Create variable, Edit table or Delete variable') } });
   });
 
   it('changes only the Variable Studio on screen, by the tab given, and refuses one the person can only view', async () => {
     const page = studio();
     const changes = kit(page.root);
-    expect(await step(changes, [{ set: 'width', expression: '1 mm' }], { tab: 'Other sizes' })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Other sizes is not on screen') } });
+    expect(await step(changes, [{ set: 'width', expression: '1 mm' }], { tab: 'Other sizes' })).toMatchObject({
+      error: { code: 'wrong-place', message: expect.stringContaining('Other sizes is not on screen') },
+    });
     expect(await step(changes, [{ set: 'width', expression: '1 mm' }], { workspaceId: 'w2' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await step(kit(studio({ canEdit: false }).root), [{ set: 'width', expression: '1 mm' }])).toMatchObject({ error: { code: 'cannot-edit' } });
     expect(edits(page.sent)).toEqual([]);
@@ -369,9 +452,17 @@ describe('variableStudio.change', () => {
   });
 
   it('refuses a step in the wrong shape before it reaches the page', () => {
-    expect(planVariableStudioChanges([{ add: { name: '#width', expression: '1 mm' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Change 1, add.name') } });
-    expect(planVariableStudioChanges([{ set: 'width', expression: ' ' }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Change 1, expression') } });
-    expect(planVariableStudioChanges([{ edit: 'width' }])).toMatchObject({ error: { code: 'invalid-args', message: 'Change 1 must have one of add, set or delete.' } });
-    expect(planVariableStudioChanges([{ add: { name: 'tilt', expression: ' 5 deg ', type: 'angle' } }])).toEqual({ plan: [{ add: { name: 'tilt', expression: '5 deg', type: 'ANGLE' } }] });
+    expect(planVariableStudioChanges([{ add: { name: '#width', expression: '1 mm' } }])).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('Change 1, add.name') },
+    });
+    expect(planVariableStudioChanges([{ set: 'width', expression: ' ' }])).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('Change 1, expression') },
+    });
+    expect(planVariableStudioChanges([{ edit: 'width' }])).toMatchObject({
+      error: { code: 'invalid-args', message: 'Change 1 must have one of add, set or delete.' },
+    });
+    expect(planVariableStudioChanges([{ add: { name: 'tilt', expression: ' 5 deg ', type: 'angle' } }])).toEqual({
+      plan: [{ add: { name: 'tilt', expression: '5 deg', type: 'ANGLE' } }],
+    });
   });
 });

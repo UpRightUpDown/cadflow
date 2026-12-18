@@ -72,8 +72,5 @@ cadflow.commands.handle('acme.gears.lift', async (args) => {
 
 cadflow.commands.handle('acme.gears.tree', async () => {
   const tree = await cadflow.assembly.tree();
-  return [
-    ...tree.mates.map((m) => `${m.name}: ${m.type}, ${m.state}`),
-    ...tree.relations.map((r) => `${r.name}: ${r.type} of ${r.mates.length}, ${r.state}`),
-  ];
+  return [...tree.mates.map((m) => `${m.name}: ${m.type}, ${m.state}`), ...tree.relations.map((r) => `${r.name}: ${r.type} of ${r.mates.length}, ${r.state}`)];
 });

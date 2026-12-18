@@ -23,12 +23,21 @@ const app = await launchOnshape({
 const { client, call } = app;
 type Ref = { id: string; path?: string[] };
 type Observation = { documentId: string; workspaceId: string; elementId: string; place: string; configuration: string; microversion: string };
-type Read = { observation: Observation; edges: ({ edge: Ref; length: { value: number; unit: string } } | { edge: Ref; error: { code: string } })[]; complete: boolean; skipped?: { id: string; kind: string }[] };
+type Read = {
+  observation: Observation;
+  edges: ({ edge: Ref; length: { value: number; unit: string } } | { edge: Ref; error: { code: string } })[];
+  complete: boolean;
+  skipped?: { id: string; kind: string }[];
+};
 type Found = { short: { edge: Ref; length: { value: number } }[]; edges: number; complete: boolean; observation: Observation };
 type Changed = { added: string[]; refs: Record<string, string> };
 const evaluate = (code: string, tab?: number) => app.evaluate('acme.edges', code, tab);
 // The code a call failed with, or what it answered.
-const codeOf = (asked: Promise<unknown>) => asked.then(() => 'answered', (error: { code?: string }) => error.code);
+const codeOf = (asked: Promise<unknown>) =>
+  asked.then(
+    () => 'answered',
+    (error: { code?: string }) => error.code,
+  );
 const lengthsOf = (read: Read) => read.edges.map((e) => ('length' in e ? e.length.value : e.error.code));
 
 try {
@@ -57,14 +66,19 @@ try {
     const button = await poll(`the ${text} button`, async () => (await screens()).map(buttonOf).find(Boolean), 20_000);
     const { model } = (await page.send('DOM.getBoxModel', { backendNodeId: button.backendNodeId })) as { model: { content: number[] } };
     const [x1, y1, , , x3, y3] = model.content as [number, number, number, number, number, number];
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: (x1 + x3) / 2, y: (y1 + y3) / 2, button: 'left', clickCount: 1 });
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+      await page.send('Input.dispatchMouseEvent', { type, x: (x1 + x3) / 2, y: (y1 + y3) / 2, button: 'left', clickCount: 1 });
   };
   // Onshape fills the part list a moment after the tab opens; the branch has its Part 1 already.
   const before = new Set(
-    await poll("the branch's parts in the Part Studio's list", async () => {
-      const ids = ((await evaluate('return await cadflow.partStudio.parts();')) as { id: string }[]).map((p) => p.id);
-      return ids.length > 0 ? ids : undefined;
-    }, 20_000),
+    await poll(
+      "the branch's parts in the Part Studio's list",
+      async () => {
+        const ids = ((await evaluate('return await cadflow.partStudio.parts();')) as { id: string }[]).map((p) => p.id);
+        return ids.length > 0 ? ids : undefined;
+      },
+      20_000,
+    ),
   );
 
   // A 0.31 x 1.9 mm block 0.5 mm high, a 2 x 5 mm block 3 mm high, and a round boss, away from the box.
@@ -80,7 +94,9 @@ try {
   assert.equal(made.length, 3, `Three new parts: ${JSON.stringify(made)}`);
   type Edge = { id: string; curve: string; length?: number; radius?: number };
   type Face = { id: string };
-  const geometry = await Promise.all(made.map(async (p) => ({ part: p, ...((await call('cadflow.partStudio.partGeometry', { part: p.id })) as { edges: Edge[]; faces: Face[] }) })));
+  const geometry = await Promise.all(
+    made.map(async (p) => ({ part: p, ...((await call('cadflow.partStudio.partGeometry', { part: p.id })) as { edges: Edge[]; faces: Face[] }) })),
+  );
   // One edge of each length, as the view draws it; only the setup reads the view's lengths.
   const near = (edge: Edge, mm: number) => edge.curve === 'line' && Math.abs((edge.length ?? 0) - mm) < 0.01;
   const pick = (mm: number) => geometry.flatMap((g) => g.edges).find((e) => near(e, mm))!;
@@ -141,24 +157,43 @@ try {
   assert.equal(await codeOf(again(seen)), 'stale');
   // The edit's own changes end before the undo's are counted: none new over three checks, half a second.
   const counts: number[] = [];
-  const beforeUndo = await poll('the changes of the edit to end', async () => {
-    counts.push((await changesHeard()).length);
-    const [a, b, c] = counts.slice(-3);
-    return counts.length >= 3 && a === b && b === c ? c : undefined;
-  }, 10_000);
+  const beforeUndo = await poll(
+    'the changes of the edit to end',
+    async () => {
+      counts.push((await changesHeard()).length);
+      const [a, b, c] = counts.slice(-3);
+      return counts.length >= 3 && a === b && b === c ? c : undefined;
+    },
+    10_000,
+  );
   await call('cadflow.onshape.undo');
-  const undone = await poll('the undo to show', async () => {
-    const now = await observe();
-    return now.microversion !== edited.microversion ? now : undefined;
-  }, 10_000);
+  const undone = await poll(
+    'the undo to show',
+    async () => {
+      const now = await observe();
+      return now.microversion !== edited.microversion ? now : undefined;
+    },
+    10_000,
+  );
   console.log(`  microversions: read ${seen.microversion}, edited ${edited.microversion}, undone ${undone.microversion}`);
   assert.equal(await codeOf(again(edited)), 'stale');
-  const afterUndo = await again(seen).then((r) => lengthsOf(r), (error: { code?: string }) => error.code);
-  assert.ok(undone.microversion === seen.microversion ? Array.isArray(afterUndo) && afterUndo.join() === '0.31,0.5,1.9,2' : afterUndo === 'stale', `After the undo, the read before the edit answered ${JSON.stringify(afterUndo)}.`);
+  const afterUndo = await again(seen).then(
+    (r) => lengthsOf(r),
+    (error: { code?: string }) => error.code,
+  );
+  assert.ok(
+    undone.microversion === seen.microversion ? Array.isArray(afterUndo) && afterUndo.join() === '0.31,0.5,1.9,2' : afterUndo === 'stale',
+    `After the undo, the read before the edit answered ${JSON.stringify(afterUndo)}.`,
+  );
   assert.deepEqual(lengthsOf(await again(undone)), [0.31, 0.5, 1.9, 2]);
   const heard = await changesHeard();
   assert.equal(heard.length - beforeUndo, 1, 'An undo is one change.');
-  console.log(`  model.changed: ${beforeUndo} for the edit, at +${heard.slice(0, beforeUndo).map((t) => t - heard[0]!).join(', +')} ms, then 1 for the undo`);
+  console.log(
+    `  model.changed: ${beforeUndo} for the edit, at +${heard
+      .slice(0, beforeUndo)
+      .map((t) => t - heard[0]!)
+      .join(', +')} ms, then 1 for the undo`,
+  );
 
   // A configuration switch shows other geometry with no new microversion. The observation names
   // every input's value, defaults filled in, and a read measures the configuration it observed:
@@ -210,7 +245,10 @@ try {
   await press('Select only these');
   await panelSays('3 of 3 edges are shorter than 2 mm.');
   const selected = (await call('cadflow.selection.edgeLengths')) as Read;
-  assert.deepEqual(lengthsOf(selected), report.short.map((e) => e.length.value));
+  assert.deepEqual(
+    lengthsOf(selected),
+    report.short.map((e) => e.length.value),
+  );
   await app.screenshot('short-edges-selected');
   await call('cadflow.selection.set', { ids: [e031.id, e05.id, e19.id, e2.id, face.id] });
   assert.deepEqual(await app.runCommand('acme.edges.select'), { selected: report.short.length });
@@ -238,7 +276,11 @@ try {
   const partStudio = atDefault;
   const assemblyTab = (await client.call(tabsOpen, { url: app.assembly })).tab.id;
   await logLine(client, 'acme.edges: Started in a tab', mark);
-  await poll('the Assembly on screen', async () => ((await call('cadflow.model.observation').catch(() => null)) as Observation | null)?.place === 'assembly', 20_000);
+  await poll(
+    'the Assembly on screen',
+    async () => ((await call('cadflow.model.observation').catch(() => null)) as Observation | null)?.place === 'assembly',
+    20_000,
+  );
   assert.equal(await codeOf(call('cadflow.model.edgeLengths', { edges, observation: partStudio })), 'wrong-target');
   // The blocks as an instance: the same edges, by the instance's path.
   const wide = made.find((p) => geometry.find((g) => g.part === p)!.edges.some((e) => e.id === e2.id))!;
@@ -259,7 +301,9 @@ try {
   const instanceEdge = [{ id: e2.id, path: [instance.id] }];
   assert.equal(await codeOf(call('cadflow.model.edgeLengths', { edges: instanceEdge, observation: inAssembly.observation })), 'stale');
   assert.deepEqual(lengthsOf((await call('cadflow.model.edgeLengths', { edges: instanceEdge })) as Read), [2]);
-  console.log(`  in the Assembly, ${e2.id} of ${instance.id}: ${lengthsOf(inAssembly)[0]} mm; the Part Studio's observation is the wrong target, and an edit of the Part Studio makes the Assembly's stale`);
+  console.log(
+    `  in the Assembly, ${e2.id} of ${instance.id}: ${lengthsOf(inAssembly)[0]} mm; the Part Studio's observation is the wrong target, and an edit of the Part Studio makes the Assembly's stale`,
+  );
   console.log('edge-lengths: passed');
 } finally {
   await app.quit();

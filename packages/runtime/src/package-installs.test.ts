@@ -63,7 +63,8 @@ async function github(repos: Map<string, Served>) {
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     const old = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(url.pathname);
-    if (old && !repos.has(old[1]!) && moved.has(old[1]!)) return void response.writeHead(301, { location: `${origin}/repositories/${moved.get(old[1]!)}${old[2] ?? ''}` }).end();
+    if (old && !repos.has(old[1]!) && moved.has(old[1]!))
+      return void response.writeHead(301, { location: `${origin}/repositories/${moved.get(old[1]!)}${old[2] ?? ''}` }).end();
     const now = /^\/repositories\/(\d+)(\/.*)?$/.exec(url.pathname);
     if (now) url.pathname = `/repos/${byId(now[1]!) ?? 'none/none'}${now[2] ?? ''}`;
     const repository = /^\/repos\/([^/]+\/[^/]+)$/.exec(url.pathname);
@@ -73,7 +74,11 @@ async function github(repos: Map<string, Served>) {
       return void response.writeHead(200).end(JSON.stringify({ id: idOf(repository[1]!, served), full_name: repository[1] }));
     }
     if (url.pathname === '/search/repositories') {
-      const items = [...repos.keys(), 'acme/other'].map((repo) => ({ full_name: repo === 'acme/notes' ? 'Acme/Notes' : repo, description: null, stargazers_count: 2 }));
+      const items = [...repos.keys(), 'acme/other'].map((repo) => ({
+        full_name: repo === 'acme/notes' ? 'Acme/Notes' : repo,
+        description: null,
+        stargazers_count: 2,
+      }));
       return void response.writeHead(200).end(JSON.stringify({ items }));
     }
     const latest = /^\/repos\/([^/]+\/[^/]+)\/releases\/latest$/.exec(url.pathname);
@@ -94,7 +99,9 @@ async function github(repos: Map<string, Served>) {
     if (request.headers.accept !== 'application/octet-stream') return void response.writeHead(200).end('{"name":"an asset"}');
     const archive = archiveOf(served);
     if (name === 'cadflow-package.json') {
-      const sha512 = createHash('sha512').update(served.fault === 'hash' ? Buffer.from('other') : archive).digest('hex');
+      const sha512 = createHash('sha512')
+        .update(served.fault === 'hash' ? Buffer.from('other') : archive)
+        .digest('hex');
       return void response.writeHead(200).end(JSON.stringify({ archive: 'package.zip', sha512 }));
     }
     downloads.push(`${repo} ${tag}`);
@@ -107,7 +114,16 @@ async function github(repos: Map<string, Served>) {
   return { origin, downloads, moved };
 }
 
-const side = { id: 'acme.notes.side', title: 'Side', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' };
+const side = {
+  id: 'acme.notes.side',
+  title: 'Side',
+  type: 'choice',
+  options: [
+    { value: 'left', label: 'Left' },
+    { value: 'right', label: 'Right' },
+  ],
+  default: 'left',
+};
 const notes = (version: string, extra: object = {}) =>
   JSON.stringify({
     id: 'acme.notes',
@@ -125,7 +141,18 @@ const v11: Served = {
   tag: 'v1.1.0',
   files: {
     'manifest.json': notes('1.1.0', {
-      settings: [{ id: 'acme.notes.edge', title: 'Edge', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' }],
+      settings: [
+        {
+          id: 'acme.notes.edge',
+          title: 'Edge',
+          type: 'choice',
+          options: [
+            { value: 'left', label: 'Left' },
+            { value: 'right', label: 'Right' },
+          ],
+          default: 'left',
+        },
+      ],
     }),
   },
 };
@@ -146,7 +173,14 @@ async function setUp(repos = new Map<string, Served>([['acme/notes', v1]])) {
   const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
   keymap.load();
   const logged: string[] = [];
-  const packages = new Packages({ userFolder: folder, commands, settings, keymap, log: (_l, source, message) => logged.push(`${source}: ${message}`), onChange: () => {} });
+  const packages = new Packages({
+    userFolder: folder,
+    commands,
+    settings,
+    keymap,
+    log: (_l, source, message) => logged.push(`${source}: ${message}`),
+    onChange: () => {},
+  });
   packages.load();
   const server = await github(repos);
   let changes = 0;
@@ -185,7 +219,10 @@ function snapshot(dir: string): Record<string, string> {
 // What the staging folder still holds, which after any install, update or refusal is nothing.
 const leftovers = (folder: string) => (existsSync(join(folder, '.staging')) ? readdirSync(join(folder, '.staging')) : []);
 
-const userFiles = (folder: string) => ({ packages: snapshot(join(folder, 'packages')), json: existsSync(join(folder, 'packages.json')) ? readFileSync(join(folder, 'packages.json'), 'utf8') : null });
+const userFiles = (folder: string) => ({
+  packages: snapshot(join(folder, 'packages')),
+  json: existsSync(join(folder, 'packages.json')) ? readFileSync(join(folder, 'packages.json'), 'utf8') : null,
+});
 
 describe('installing a package from GitHub', () => {
   it('waits for review with what it adds and asks for, and changes nothing until the person agrees', async () => {
@@ -210,7 +247,10 @@ describe('installing a package from GitHub', () => {
     const installed = await installs.agree('acme.notes');
     expect(installed).toMatchObject({ id: 'acme.notes', on: true, version: '2.0.0', source: { type: 'github', repo: 'acme/notes', tag: 'v2.0.0' } });
     expect(installs.waiting).toEqual([]);
-    expect(JSON.parse(readFileSync(join(folder, 'packages', 'acme.notes', 'cadflow-release.json'), 'utf8'))).toMatchObject({ repo: 'acme/notes', tag: 'v2.0.0' });
+    expect(JSON.parse(readFileSync(join(folder, 'packages', 'acme.notes', 'cadflow-release.json'), 'utf8'))).toMatchObject({
+      repo: 'acme/notes',
+      tag: 'v2.0.0',
+    });
     expect(leftovers(folder)).toEqual([]);
   });
 
@@ -303,10 +343,23 @@ describe('updating packages', () => {
     repos.set('acme/notes', v2);
     expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: ['acme.notes'], failed: [] });
     expect(await installs.agree('acme.notes')).toMatchObject({ version: '2.0.0' });
-    const v3: Served = { tag: 'v3.0.0', files: { ...v2.files, 'manifest.json': notes('3.0.0', { page: 'page.js', asks: { workspaces: true }, commands: [{ id: 'acme.notes.add', title: 'Add a note', keys: ['Alt+N'] }] }) } };
+    const v3: Served = {
+      tag: 'v3.0.0',
+      files: {
+        ...v2.files,
+        'manifest.json': notes('3.0.0', {
+          page: 'page.js',
+          asks: { workspaces: true },
+          commands: [{ id: 'acme.notes.add', title: 'Add a note', keys: ['Alt+N'] }],
+        }),
+      },
+    };
     repos.set('acme/notes', v3);
     expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: ['acme.notes'], failed: [] });
-    expect(packages.info('acme.notes')).toMatchObject({ version: '2.0.0', update: { version: '3.0.0', reaches: [expect.stringContaining('Delete workspaces of your documents')] } });
+    expect(packages.info('acme.notes')).toMatchObject({
+      version: '2.0.0',
+      update: { version: '3.0.0', reaches: [expect.stringContaining('Delete workspaces of your documents')] },
+    });
   });
 
   it('asks GitHub with the tag of its last answer, so an unchanged release is not downloaded again', async () => {
@@ -322,7 +375,10 @@ describe('updating packages', () => {
     const before = snapshot(join(folder, 'packages'));
     expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: ['acme.notes'], failed: [] });
     expect(snapshot(join(folder, 'packages'))).toEqual(before);
-    expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0', update: { version: '2.0.0', tag: 'v2.0.0', reaches: [expect.stringContaining('Onshape document tabs')] } });
+    expect(packages.info('acme.notes')).toMatchObject({
+      version: '1.0.0',
+      update: { version: '2.0.0', tag: 'v2.0.0', reaches: [expect.stringContaining('Onshape document tabs')] },
+    });
     // Found again, it still waits, and is not downloaded twice.
     expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: ['acme.notes'], failed: [] });
 
@@ -384,7 +440,14 @@ describe('updating packages', () => {
     const staging = join(folder, '.staging');
     const aside = join(staging, 'acme.notes.0123456789ab.previous');
     renameSync(join(folder, 'packages', 'acme.notes'), aside);
-    const restarted = new PackageInstalls({ userFolder: folder, packages, settings, github: new GitHub({}), log: (_l, s, m) => logged.push(`${s}: ${m}`), onChange: () => {} });
+    const restarted = new PackageInstalls({
+      userFolder: folder,
+      packages,
+      settings,
+      github: new GitHub({}),
+      log: (_l, s, m) => logged.push(`${s}: ${m}`),
+      onChange: () => {},
+    });
     expect(restarted.waiting).toEqual([]);
     expect(existsSync(join(folder, 'packages', 'acme.notes', 'manifest.json'))).toBe(true);
     expect(readdirSync(staging)).toEqual([]);
@@ -426,7 +489,10 @@ describe('removing packages', () => {
   });
 
   it('keeps the package, its folder and its values when its secrets cannot be cleared, so removing it again clears them', async () => {
-    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [side, { id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
+    const vault: Served = {
+      tag: 'v1.0.0',
+      files: { 'manifest.json': notes('1.0.0', { settings: [side, { id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) },
+    };
     const { folder, packages, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
     await installs.install('acme/notes');
     await installs.agree('acme.notes');
@@ -436,7 +502,10 @@ describe('removing packages', () => {
     secrets.forget = () => {
       throw new Error('The key store is locked.');
     };
-    await expect(installs.remove('acme.notes')).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('Acme notes is not removed: The key store is locked. Removing it again tries again.') });
+    await expect(installs.remove('acme.notes')).rejects.toMatchObject({
+      code: 'not-saved',
+      message: expect.stringContaining('Acme notes is not removed: The key store is locked. Removing it again tries again.'),
+    });
     expect(packages.info('acme.notes').on).toBe(true);
     expect(settings.get('acme.notes.side')).toBe('right');
     expect(existsSync(join(folder, 'packages', 'acme.notes', 'manifest.json'))).toBe(true);
@@ -448,7 +517,10 @@ describe('removing packages', () => {
   });
 
   it('keeps the package and its secrets when its values cannot be cleared, so removing it again clears both', async () => {
-    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [side, { id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
+    const vault: Served = {
+      tag: 'v1.0.0',
+      files: { 'manifest.json': notes('1.0.0', { settings: [side, { id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) },
+    };
     const { folder, packages, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
     await installs.install('acme/notes');
     await installs.agree('acme.notes');
@@ -469,14 +541,20 @@ describe('removing packages', () => {
   });
 
   it('keeps the package and its secrets when packages.json cannot be saved, so removing it again finishes', async () => {
-    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [{ id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
+    const vault: Served = {
+      tag: 'v1.0.0',
+      files: { 'manifest.json': notes('1.0.0', { settings: [{ id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) },
+    };
     const { folder, packages, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
     await installs.install('acme/notes');
     await installs.agree('acme.notes');
     settings.set('acme.notes.token', 'tk-1');
     const good = readFileSync(join(folder, 'packages.json'), 'utf8');
     writeFileSync(join(folder, 'packages.json'), '{ "on": [ }');
-    await expect(installs.remove('acme.notes')).rejects.toMatchObject({ code: 'not-saved', message: expect.stringMatching(/^Acme notes is not removed: .* Removing it again tries again\.$/) });
+    await expect(installs.remove('acme.notes')).rejects.toMatchObject({
+      code: 'not-saved',
+      message: expect.stringMatching(/^Acme notes is not removed: .* Removing it again tries again\.$/),
+    });
     expect(packages.entry('acme.notes')).toBeDefined();
     expect([...secrets.kept.keys()]).toEqual(['acme.notes.token']);
     writeFileSync(join(folder, 'packages.json'), good);
@@ -517,7 +595,10 @@ describe('removing packages', () => {
     const good = readFileSync(join(set.folder, 'settings.json'), 'utf8');
     writeFileSync(join(set.folder, 'settings.json'), `${good.trimEnd()} x`);
     set.options.failRename = (from) => from.endsWith('.previous');
-    await expect(set.installs.remove('acme.notes')).rejects.toMatchObject({ code: 'not-saved', message: expect.stringMatching(/puts it back as soon as it can\. Removing it again tries again\.$/) });
+    await expect(set.installs.remove('acme.notes')).rejects.toMatchObject({
+      code: 'not-saved',
+      message: expect.stringMatching(/puts it back as soon as it can\. Removing it again tries again\.$/),
+    });
     // It is on again in packages.json, its folder still set aside.
     expect(set.packages.list().map((p) => p.id)).toEqual(['acme.notes']);
     set.options.failRename = () => false;
@@ -622,7 +703,12 @@ describe('council round 1', () => {
   });
 
   it('refuses a package whose id nests with an installed one', async () => {
-    const { installs, packages } = await setUp(new Map([['acme/notes', v1], ['acme/base', { tag: 'v1', files: { 'manifest.json': JSON.stringify({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme' }) } }]]));
+    const { installs, packages } = await setUp(
+      new Map([
+        ['acme/notes', v1],
+        ['acme/base', { tag: 'v1', files: { 'manifest.json': JSON.stringify({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme' }) } }],
+      ]),
+    );
     await installs.install('acme/base');
     await installs.agree('acme');
     await expect(installs.install('acme/notes')).rejects.toMatchObject({ code: 'installed', message: expect.stringContaining('acme') });
@@ -640,7 +726,25 @@ describe('council round 1', () => {
   });
 
   it('clears a value under its id that no other listed package owns', async () => {
-    const { folder, settings, installs } = await setUp(new Map([['acme/base', { tag: 'v1', files: { 'manifest.json': JSON.stringify({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', settings: [{ id: 'acme.size', title: 'Size', type: 'text', default: 'a' }] }) } }]]));
+    const { folder, settings, installs } = await setUp(
+      new Map([
+        [
+          'acme/base',
+          {
+            tag: 'v1',
+            files: {
+              'manifest.json': JSON.stringify({
+                id: 'acme',
+                name: 'Acme',
+                version: '1.0.0',
+                developer: 'Acme',
+                settings: [{ id: 'acme.size', title: 'Size', type: 'text', default: 'a' }],
+              }),
+            },
+          },
+        ],
+      ]),
+    );
     writeFileSync(join(folder, 'settings.json'), '{ "acme.notes.side": "right" }');
     settings.load();
     await installs.install('acme/base');
@@ -694,13 +798,27 @@ describe('council round 2', () => {
     expect(await set.installs.agree('acme.notes', set.packages.info('acme.notes').update!.review)).toMatchObject({ version: '2.0.0' });
   });
 
-  it("leaves settings.json and packages.json as they were when an install is taken back", async () => {
+  it('leaves settings.json and packages.json as they were when an install is taken back', async () => {
     const { folder, installs } = await setUp();
     writeFileSync(join(folder, 'settings.json'), '{ "acme.notes.side": "right" }\n');
     const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
     writeFileSync(
       join(mine, 'manifest.json'),
-      notes('0.1.0', { needs: [{ id: 'acme.views' }], settings: [{ id: 'acme.notes.edge', title: 'Edge', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' }] }),
+      notes('0.1.0', {
+        needs: [{ id: 'acme.views' }],
+        settings: [
+          {
+            id: 'acme.notes.edge',
+            title: 'Edge',
+            type: 'choice',
+            options: [
+              { value: 'left', label: 'Left' },
+              { value: 'right', label: 'Right' },
+            ],
+            default: 'left',
+          },
+        ],
+      }),
     );
     const settingsBefore = readFileSync(join(folder, 'settings.json'), 'utf8');
     await installs.install(mine);
@@ -747,7 +865,10 @@ describe('council round 2', () => {
     mkdirSync(join(staging, 'acme.notes.0123456789ab.previous'), { recursive: true });
     writeFileSync(join(staging, 'acme.notes.0123456789ab.previous', 'manifest.json'), notes('0.9.0'));
     writeFileSync(join(staging, 'acme.notes.0123456789ab.previous.done'), '');
-    expect(new PackageInstalls({ userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({}), log: () => {}, onChange: () => {} }).waiting).toEqual([]);
+    expect(
+      new PackageInstalls({ userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({}), log: () => {}, onChange: () => {} })
+        .waiting,
+    ).toEqual([]);
     expect(existsSync(join(set.folder, 'packages', 'acme.notes'))).toBe(false);
     expect(leftovers(set.folder)).toEqual([]);
   });
@@ -779,13 +900,20 @@ describe('council round 3', () => {
     // A package packages.json names, though its folder is gone, keeps the values under its id.
     const json = JSON.parse(readFileSync(join(set.folder, 'packages.json'), 'utf8').replace(/^\/\/.*$/m, ''));
     writeFileSync(join(set.folder, 'packages.json'), JSON.stringify({ ...json, on: [...json.on, 'acme.notes.extra'] }));
-    writeFileSync(join(set.folder, 'settings.json'), '{ "acme.notes.side": "right", "acme.notes.gone": 1, "acme.notes.extra.size": 2, "acme.notesy.view": 3, "globex.size": 4 }');
+    writeFileSync(
+      join(set.folder, 'settings.json'),
+      '{ "acme.notes.side": "right", "acme.notes.gone": 1, "acme.notes.extra.size": 2, "acme.notesy.view": 3, "globex.size": 4 }',
+    );
     set.settings.load();
     writeFileSync(join(set.folder, 'packages', 'acme.notes', 'manifest.json'), '{ "id": "acme.notes" }');
     set.packages.load();
     await set.installs.remove('acme.notes');
     expect(existsSync(join(set.folder, 'packages', 'acme.notes'))).toBe(false);
-    expect(Object.keys(JSON.parse(readFileSync(join(set.folder, 'settings.json'), 'utf8')))).toEqual(['acme.notes.extra.size', 'acme.notesy.view', 'globex.size']);
+    expect(Object.keys(JSON.parse(readFileSync(join(set.folder, 'settings.json'), 'utf8')))).toEqual([
+      'acme.notes.extra.size',
+      'acme.notesy.view',
+      'globex.size',
+    ]);
   });
 
   it('keeps a version it could not put back at start, and leaves reading packages to the start', async () => {
@@ -795,8 +923,22 @@ describe('council round 3', () => {
     const aside = join(set.folder, '.staging', 'acme.notes.0123456789ab.previous');
     renameSync(join(set.folder, 'packages', 'acme.notes'), aside);
     let changes = 0;
-    const options = { userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({}), log: () => {}, onChange: () => changes++ };
-    expect(new PackageInstalls({ ...options, rename: () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); } }).waiting).toEqual([]);
+    const options = {
+      userFolder: set.folder,
+      packages: set.packages,
+      settings: set.settings,
+      github: new GitHub({}),
+      log: () => {},
+      onChange: () => changes++,
+    };
+    expect(
+      new PackageInstalls({
+        ...options,
+        rename: () => {
+          throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+        },
+      }).waiting,
+    ).toEqual([]);
     expect(existsSync(aside)).toBe(true);
     expect(new PackageInstalls(options).waiting).toEqual([]);
     expect(existsSync(join(set.folder, 'packages', 'acme.notes', 'manifest.json'))).toBe(true);
@@ -805,7 +947,8 @@ describe('council round 3', () => {
 });
 
 describe('council round 4', () => {
-  const needsBack = (id: string, other: string, optional: boolean) => JSON.stringify({ id, name: id, version: '1.0.0', developer: 'Acme', needs: [{ id: other, optional }] });
+  const needsBack = (id: string, other: string, optional: boolean) =>
+    JSON.stringify({ id, name: id, version: '1.0.0', developer: 'Acme', needs: [{ id: other, optional }] });
 
   it('takes back only its own entry in packages.json when turning on fails after the checks', async () => {
     const { folder, packages, installs } = await setUp();
@@ -861,11 +1004,11 @@ describe('council round 4', () => {
     expect(set.packages.entry('acme.notes')).toBeUndefined();
     expect(readFileSync(join(set.folder, 'settings.json'), 'utf8')).not.toContain('acme.notes.side');
   });
-
 });
 
 describe('council round 5', () => {
-  const needsBack = (id: string, other: string, optional: boolean) => JSON.stringify({ id, name: id, version: '1.0.0', developer: 'Acme', needs: [{ id: other, optional }] });
+  const needsBack = (id: string, other: string, optional: boolean) =>
+    JSON.stringify({ id, name: id, version: '1.0.0', developer: 'Acme', needs: [{ id: other, optional }] });
 
   it('keeps what packages.json says about a package when its install is taken back', async () => {
     const { folder, packages, installs } = await setUp();
@@ -891,7 +1034,10 @@ describe('council round 5', () => {
     writeFileSync(join(set.folder, 'packages.json'), JSON.stringify({ ...json, outside: ['acme.notes'] }));
     set.packages.load();
     set.options.failRename = (_from, to) => to.endsWith('.previous');
-    await expect(set.installs.remove('acme.notes')).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('Removing it again tries again') });
+    await expect(set.installs.remove('acme.notes')).rejects.toMatchObject({
+      code: 'not-saved',
+      message: expect.stringContaining('Removing it again tries again'),
+    });
     expect(set.packages.info('acme.notes')).toMatchObject({ on: true, outside: true });
   });
 });
@@ -907,7 +1053,10 @@ describe('council round 6', () => {
   it('starts a package that needs the one being installed only once that one is there', async () => {
     const { packages, installs } = await setUp();
     const b = mkdtempSync(join(tmpdir(), 'cadflow-b-'));
-    writeFileSync(join(b, 'manifest.json'), JSON.stringify({ id: 'acme.b', name: 'B', version: '1.0.0', developer: 'Acme', page: 'page.js', needs: [{ id: 'acme.a', optional: true }] }));
+    writeFileSync(
+      join(b, 'manifest.json'),
+      JSON.stringify({ id: 'acme.b', name: 'B', version: '1.0.0', developer: 'Acme', page: 'page.js', needs: [{ id: 'acme.a', optional: true }] }),
+    );
     writeFileSync(join(b, 'page.js'), 'cadflow.log(1);');
     await installs.install(b);
     await installs.agree('acme.b');
@@ -935,7 +1084,12 @@ describe('council round 6', () => {
     tab(set.packages, sent);
     set.options.failRename = (_from, to) => to.endsWith('.previous');
     await expect(set.installs.remove('acme.notes')).rejects.toMatchObject({ code: 'not-saved' });
-    expect(sent.filter((m) => m.type === 'packages').at(-1)?.packages?.map((p) => p.id)).toContain('acme.notes');
+    expect(
+      sent
+        .filter((m) => m.type === 'packages')
+        .at(-1)
+        ?.packages?.map((p) => p.id),
+    ).toContain('acme.notes');
   });
 
   it('keeps a waiting update when a removal cannot finish', async () => {
@@ -948,7 +1102,6 @@ describe('council round 6', () => {
     await expect(set.installs.remove('acme.notes')).rejects.toMatchObject({ code: 'not-saved' });
     expect(set.packages.info('acme.notes').update?.version).toBe('2.0.0');
   });
-
 });
 
 describe('council round 7', () => {
@@ -1033,9 +1186,9 @@ describe('council round 7', () => {
   });
 });
 
-
 describe('updates come only from the repository installed from', () => {
-  const recordOf = (folder: string) => JSON.parse(readFileSync(join(folder, 'packages', 'acme.notes', 'cadflow-release.json'), 'utf8')) as Record<string, unknown>;
+  const recordOf = (folder: string) =>
+    JSON.parse(readFileSync(join(folder, 'packages', 'acme.notes', 'cadflow-release.json'), 'utf8')) as Record<string, unknown>;
   async function installed() {
     const set = await setUp(new Map([['acme/notes', { ...v1, repositoryId: 7 }]]));
     await set.installs.install('acme/notes');
@@ -1147,7 +1300,9 @@ describe('updates come only from the repository installed from', () => {
     repos.set('acme/notes', { ...v2, repositoryId: 8 });
     const operations = new Operations();
     operations.handle(packagesAgree, async ({ id, review }) => ({ package: await installs.agree(id, review) }));
-    await expect(operations.call('packages.agree', { id: 'acme.notes' }, { access: 'full', via: 'outside' })).rejects.toMatchObject({ code: 'other-repository' });
+    await expect(operations.call('packages.agree', { id: 'acme.notes' }, { access: 'full', via: 'outside' })).rejects.toMatchObject({
+      code: 'other-repository',
+    });
   });
 
   it('applies nothing when the person declines a waiting update while its address is read', async () => {
@@ -1182,7 +1337,14 @@ describe('starting', () => {
     writeFileSync(join(leftover, 'manifest.json'), notes('0.9.0'));
     held.path = leftover;
     const logged: string[] = [];
-    const options = { userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({ testServer: set.server.origin }), log: (_l: string, _s: string, m: string) => logged.push(m), onChange: () => {} };
+    const options = {
+      userFolder: set.folder,
+      packages: set.packages,
+      settings: set.settings,
+      github: new GitHub({ testServer: set.server.origin }),
+      log: (_l: string, _s: string, m: string) => logged.push(m),
+      onChange: () => {},
+    };
     const installs = new PackageInstalls(options);
     expect(logged).toEqual([expect.stringContaining('when cadflow next starts')]);
     await installs.install('acme/notes');
@@ -1209,7 +1371,14 @@ describe('starting', () => {
       writeFileSync(`${aside}.done`, '');
     }
     held.path = aside;
-    const installs = new PackageInstalls({ userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({ testServer: set.server.origin }), log: () => {}, onChange: () => {} });
+    const installs = new PackageInstalls({
+      userFolder: set.folder,
+      packages: set.packages,
+      settings: set.settings,
+      github: new GitHub({ testServer: set.server.origin }),
+      log: () => {},
+      onChange: () => {},
+    });
     if (!marked) await installs.remove('acme.notes');
     held.path = '';
     await installs.checkUpdates();

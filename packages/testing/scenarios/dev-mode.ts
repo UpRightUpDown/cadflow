@@ -20,12 +20,35 @@ const working = mkdtempSync(join(tmpdir(), 'cadflow-acme-'));
 mkdirSync(join(working, 'src'));
 writeFileSync(
   join(working, 'manifest.json'),
-  JSON.stringify({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', description: 'Counts the parts it is given.', page: 'dist/page.js', commands: [{ id: 'acme.count', title: 'Count the parts', places: ['partStudio'] }] }, null, 2),
+  JSON.stringify(
+    {
+      id: 'acme',
+      name: 'Acme',
+      version: '1.0.0',
+      developer: 'Acme',
+      description: 'Counts the parts it is given.',
+      page: 'dist/page.js',
+      commands: [{ id: 'acme.count', title: 'Count the parts', places: ['partStudio'] }],
+    },
+    null,
+    2,
+  ),
 );
-writeFileSync(join(working, 'src', 'count.ts'), 'export function count(parts: number): number {\n  if (parts > 1) throw new Error(`Cannot count ${parts} parts.`);\n  return parts;\n}\n');
+writeFileSync(
+  join(working, 'src', 'count.ts'),
+  'export function count(parts: number): number {\n  if (parts > 1) throw new Error(`Cannot count ${parts} parts.`);\n  return parts;\n}\n',
+);
 const rebuild = (extra: string) => {
-  writeFileSync(join(working, 'src', 'page.ts'), `import { count } from "./count.ts";\ndeclare const cadflow: { commands: { handle(id: string, fn: (args: { parts: number }) => unknown): void } };\ncadflow.commands.handle("acme.count", (args) => count(args.parts)${extra});\n`);
-  return build({ cwd: working, input: join(working, 'src', 'page.ts'), output: { file: join(working, 'dist', 'page.js'), format: 'iife', sourcemap: true }, logLevel: 'silent' });
+  writeFileSync(
+    join(working, 'src', 'page.ts'),
+    `import { count } from "./count.ts";\ndeclare const cadflow: { commands: { handle(id: string, fn: (args: { parts: number }) => unknown): void } };\ncadflow.commands.handle("acme.count", (args) => count(args.parts)${extra});\n`,
+  );
+  return build({
+    cwd: working,
+    input: join(working, 'src', 'page.ts'),
+    output: { file: join(working, 'dist', 'page.js'), format: 'iife', sourcemap: true },
+    logLevel: 'silent',
+  });
 };
 await rebuild('');
 

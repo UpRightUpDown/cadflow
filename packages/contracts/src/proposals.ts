@@ -58,7 +58,10 @@ const proposal = z.object({
 });
 export type Proposal = z.infer<typeof proposal>;
 
-const notFound = { 'proposal-not-found': 'No proposal you can see has that id. cadflow keeps the latest proposals only, and a program sees only the ones made for its own calls.' };
+const notFound = {
+  'proposal-not-found':
+    'No proposal you can see has that id. cadflow keeps the latest proposals only, and a program sees only the ones made for its own calls.',
+};
 const unread = {
   'not-available':
     "cadflow could not read the proposal's model in its tab, as when the tab shows another document, tab of the document or configuration. The message says which. While Onshape is still opening the document, the check waits for it instead. The proposal is left as it was: show its Part Studio in that tab and check it again.",
@@ -88,7 +91,7 @@ export const proposalsGet = defineOperation({
 export const proposalsCheck = defineOperation({
   name: 'proposals.check',
   description:
-    "Check a proposal against the model in its tab, on screen or not, and answer it. It goes stale, for good, once anything in its document changed, in any tab, its tab closed, or its package went off or changed. While the tab shows something else, it answers not-available and the proposal stays as it was. It only reads.",
+    'Check a proposal against the model in its tab, on screen or not, and answer it. It goes stale, for good, once anything in its document changed, in any tab, its tab closed, or its package went off or changed. While the tab shows something else, it answers not-available and the proposal stays as it was. It only reads.',
   access: 'read',
   args: z.object({ id: z.string().max(100) }),
   result: z.object({ proposal }),

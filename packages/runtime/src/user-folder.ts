@@ -52,7 +52,10 @@ function folded(path: string): string {
  */
 export async function holdUserFolder(folder: string, onAnother: () => void, tell = true): Promise<Server | null> {
   mkdirSync(folder, { recursive: true });
-  const key = createHash('sha256').update(folded(realpathSync.native(folder))).digest('hex').slice(0, 16);
+  const key = createHash('sha256')
+    .update(folded(realpathSync.native(folder)))
+    .digest('hex')
+    .slice(0, 16);
   const name = `cadflow-${key}`;
   // Windows' named pipes and Linux's abstract sockets live only as long as their process. macOS has
   // neither, so its socket is a file, which a cadflow that stopped leaves behind with no one on it.

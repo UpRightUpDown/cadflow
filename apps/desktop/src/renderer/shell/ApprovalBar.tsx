@@ -21,13 +21,17 @@ export function ApprovalBar({ approval, besideWindowButtons }: { approval: Appro
       aria-label={`${who} asks to change ${where}`}
       aria-live="polite"
       // At the top of a Mac window with the rows hidden, the window's own buttons sit at its left.
-      className={cn('flex shrink-0 items-center gap-3 border-b border-border bg-surface px-3', besideWindowButtons && 'pl-[max(12px,env(titlebar-area-x,0px))]')}
+      className={cn(
+        'flex shrink-0 items-center gap-3 border-b border-border bg-surface px-3',
+        besideWindowButtons && 'pl-[max(12px,env(titlebar-area-x,0px))]',
+      )}
       // The main process moves the pages down by this much while it shows.
       style={{ height: approvalHeight }}
     >
       <ShieldQuestion className="size-4 shrink-0 text-warning" strokeWidth={1.75} aria-hidden />
       <p className="min-w-0 flex-1 truncate text-sm text-foreground">
-        <span className="font-medium">{who}</span> wants to change <span className="font-medium">{where}</span>: <span className="text-muted-foreground">{what}</span>
+        <span className="font-medium">{who}</span> wants to change <span className="font-medium">{where}</span>:{' '}
+        <span className="text-muted-foreground">{what}</span>
       </p>
       {approval.unsaved && (
         <Tooltip side="left" label={approval.unsaved}>

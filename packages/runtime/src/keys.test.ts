@@ -24,7 +24,15 @@ describe('parseKeys', () => {
   });
 });
 
-const press = (code: string, key: string, held: Partial<Record<'ctrl' | 'alt' | 'shift' | 'meta', boolean>> = {}) => ({ code, key, ctrl: false, alt: false, shift: false, meta: false, ...held });
+const press = (code: string, key: string, held: Partial<Record<'ctrl' | 'alt' | 'shift' | 'meta', boolean>> = {}) => ({
+  code,
+  key,
+  ctrl: false,
+  alt: false,
+  shift: false,
+  meta: false,
+  ...held,
+});
 const named = (input: ReturnType<typeof press>, layout?: KeyboardLayout) => formatKeys([chordFromInput(input, layout)!], 'win32');
 // What each key types with nothing held, as navigator.keyboard.getLayoutMap() gives it.
 const azerty = { KeyQ: 'a', KeyA: 'q', KeyW: 'z', KeyZ: 'w', KeyE: 'e', Semicolon: 'm', KeyM: ',', Comma: ';', Slash: '!', Digit1: '&' };

@@ -26,7 +26,19 @@ const icon = { className: 'size-4', strokeWidth: 1.75 };
  * system's window buttons sit at its ends. Above the sidebar it shows or hides the sidebar. Above the
  * focused pane sit that pane's back, forward, reload, address and zoom, so they read as its own.
  */
-export function Toolbar({ state, space, tab, left, focused }: { state: ShellState; space: Space; tab: Tab | undefined; left: number; focused: Box | undefined }) {
+export function Toolbar({
+  state,
+  space,
+  tab,
+  left,
+  focused,
+}: {
+  state: ShellState;
+  space: Space;
+  tab: Tab | undefined;
+  left: number;
+  focused: Box | undefined;
+}) {
   const [typed, setTyped] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -66,7 +78,13 @@ export function Toolbar({ state, space, tab, left, focused }: { state: ShellStat
         {/* A zoom shows one pane and no sidebar: Show every pane is the way back. */}
         {!zoomed && (
           <Tooltip side="left" label={sidebarLabel} keys={keysOf(state, 'layout.sidebar')}>
-            <Button variant="ghost" size="icon" aria-label={sidebarLabel} className="app-no-drag text-muted-foreground hover:text-foreground" onClick={() => run('layout.sidebar')}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={sidebarLabel}
+              className="app-no-drag text-muted-foreground hover:text-foreground"
+              onClick={() => run('layout.sidebar')}
+            >
               {state.layout.sidebar ? <PanelLeftClose {...icon} /> : <PanelLeftOpen {...icon} />}
             </Button>
           </Tooltip>

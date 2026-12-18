@@ -48,10 +48,15 @@ describe('resolveBindings', () => {
   });
 
   it('counts a key that starts a longer sequence as a clash: the sequence runs', () => {
-    const { bindings } = resolveBindings([], [
-      { keys: 'Ctrl+K', command: 'palette.open' },
-      { keys: 'Ctrl+K Ctrl+S', command: 'keys.open' },
-    ], 'win32', known);
+    const { bindings } = resolveBindings(
+      [],
+      [
+        { keys: 'Ctrl+K', command: 'palette.open' },
+        { keys: 'Ctrl+K Ctrl+S', command: 'keys.open' },
+      ],
+      'win32',
+      known,
+    );
     expect(bindings.map((b) => [b.command, b.runs, b.clashesWith])).toEqual([
       ['palette.open', false, ['keys.open']],
       ['keys.open', true, ['palette.open']],
@@ -86,10 +91,15 @@ describe('resolveBindings', () => {
   });
 
   it('skips an entry with keys or a command it cannot read, and says which line', () => {
-    const { bindings, problems } = resolveBindings([], [
-      { keys: 'Ctrl+Nope', command: 'tabs.new', line: 3 },
-      { keys: 'Ctrl+J', command: 'no.such', line: 4 },
-    ], 'win32', known);
+    const { bindings, problems } = resolveBindings(
+      [],
+      [
+        { keys: 'Ctrl+Nope', command: 'tabs.new', line: 3 },
+        { keys: 'Ctrl+J', command: 'no.such', line: 4 },
+      ],
+      'win32',
+      known,
+    );
     expect(bindings).toEqual([]);
     expect(problems).toEqual([
       { line: 3, message: '"Ctrl+Nope" is not a key cadflow knows.' },
@@ -98,12 +108,17 @@ describe('resolveBindings', () => {
   });
 
   it('reports a removal whose keys match no suggestion of its command, and the keys it does suggest', () => {
-    const { bindings, problems } = resolveBindings(suggested, [
-      { keys: 'Ctrl+T', command: '-page.reload', line: 2 },
-      { keys: 'Ctrl+R', command: '-keys.open', line: 3 },
-      { keys: 'Ctrl+R', command: '-no.such', line: 4 },
-      { keys: 'Mod+R', command: '-page.reload', line: 5 },
-    ], 'win32', known);
+    const { bindings, problems } = resolveBindings(
+      suggested,
+      [
+        { keys: 'Ctrl+T', command: '-page.reload', line: 2 },
+        { keys: 'Ctrl+R', command: '-keys.open', line: 3 },
+        { keys: 'Ctrl+R', command: '-no.such', line: 4 },
+        { keys: 'Mod+R', command: '-page.reload', line: 5 },
+      ],
+      'win32',
+      known,
+    );
     expect(bindings.map((b) => `${b.keys} ${b.command}`)).toEqual(['Ctrl+T tabs.new', 'F5 page.reload']);
     expect(problems).toEqual([
       { line: 2, message: 'Ctrl+T takes nothing away: page.reload is suggested on Ctrl+R and F5.' },
@@ -114,10 +129,16 @@ describe('resolveBindings', () => {
 
   it("checks a removal for a package that is off against that package's suggestions", () => {
     const off = new Map([['acme.views.turn', ['Alt+V']]]);
-    const { bindings, problems } = resolveBindings(suggested, [
-      { keys: 'Alt+V', command: '-acme.views.turn', line: 2 },
-      { keys: 'Alt+X', command: '-acme.views.turn', line: 3 },
-    ], 'win32', known, off);
+    const { bindings, problems } = resolveBindings(
+      suggested,
+      [
+        { keys: 'Alt+V', command: '-acme.views.turn', line: 2 },
+        { keys: 'Alt+X', command: '-acme.views.turn', line: 3 },
+      ],
+      'win32',
+      known,
+      off,
+    );
     expect(bindings.map((b) => b.command)).toEqual(['tabs.new', 'page.reload', 'page.reload']);
     expect(problems).toEqual([{ line: 3, message: 'Alt+X takes nothing away: acme.views.turn is suggested on Alt+V.' }]);
   });
@@ -151,8 +172,12 @@ describe('KeyDispatcher', () => {
   it("runs the person's own key at once, even where a suggested sequence starts with it", () => {
     const keys = new KeyDispatcher();
     keys.set(
-      resolveBindings([...suggested, { command: 'acme.save', keys: 'Ctrl+K Ctrl+S', package: 'acme' }], [{ keys: 'Ctrl+K', command: 'keys.open' }], 'win32', () => true)
-        .bindings,
+      resolveBindings(
+        [...suggested, { command: 'acme.save', keys: 'Ctrl+K Ctrl+S', package: 'acme' }],
+        [{ keys: 'Ctrl+K', command: 'keys.open' }],
+        'win32',
+        () => true,
+      ).bindings,
     );
     expect(keys.press(chord('Ctrl+K'), false)).toEqual({ kind: 'run', command: 'keys.open' });
   });
@@ -190,7 +215,10 @@ describe('KeyDispatcher', () => {
   });
 
   it('lets a key that types text type it in a text box, unless the binding says it applies there', () => {
-    const keys = dispatcher([{ keys: 'G', command: 'palette.open' }, { keys: 'H', command: 'keys.open', inText: true }]);
+    const keys = dispatcher([
+      { keys: 'G', command: 'palette.open' },
+      { keys: 'H', command: 'keys.open', inText: true },
+    ]);
     expect(keys.press(chord('G'), true)).toEqual({ kind: 'pass' });
     expect(keys.press(chord('G'), false)).toEqual({ kind: 'run', command: 'palette.open' });
     expect(keys.press(chord('H'), true)).toEqual({ kind: 'run', command: 'keys.open' });
@@ -213,10 +241,12 @@ const resolve = (user: { keys: string; command: string; args?: Record<string, nu
   resolveBindings(suggested, user, 'win32', (id) => known(id) || id === 'acme.find', off, fromPackage);
 
 describe('presets', () => {
-
   it("runs a package's command with the arguments its binding saves", () => {
     const keys = new KeyDispatcher();
-    const { bindings, problems } = resolve([{ keys: 'Ctrl+J', command: 'acme.find', args: { under: 0.5 } }, { keys: 'Ctrl+K', command: 'acme.find' }]);
+    const { bindings, problems } = resolve([
+      { keys: 'Ctrl+J', command: 'acme.find', args: { under: 0.5 } },
+      { keys: 'Ctrl+K', command: 'acme.find' },
+    ]);
     keys.set(bindings);
     expect(problems).toEqual([]);
     expect(keys.press(chord('Ctrl+J'), false)).toEqual({ kind: 'run', command: 'acme.find', args: { under: 0.5 } });
@@ -235,8 +265,15 @@ describe('presets', () => {
     ]);
   });
 
-  it("says a binding waits for its package while it is off, preset or not", () => {
-    const { bindings, problems } = resolveBindings(suggested, [{ keys: 'Ctrl+J', command: 'acme.gone', args: { under: 1 } }], 'win32', known, new Map([['acme.gone', []]]), fromPackage);
+  it('says a binding waits for its package while it is off, preset or not', () => {
+    const { bindings, problems } = resolveBindings(
+      suggested,
+      [{ keys: 'Ctrl+J', command: 'acme.gone', args: { under: 1 } }],
+      'win32',
+      known,
+      new Map([['acme.gone', []]]),
+      fromPackage,
+    );
     expect(bindings.some((b) => b.command === 'acme.gone')).toBe(false);
     expect(problems.map((p) => p.message)).toEqual(['acme.gone belongs to a package that is off. Its keys work again when it is on.']);
   });

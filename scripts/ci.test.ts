@@ -5,12 +5,19 @@ import { jobs } from './ci.ts';
 import { root } from './run.ts';
 
 it('runs both halves of the tests on each platform and checks the site for shared or unknown changes', () => {
-  for (const files of [[], ['package-lock.json'], ['new-input'], ['apps/docs/src/content/docs/packages/guides/start.mdoc'], ['apps/docs/src/content/docs/packages/changes.mdoc'], ['packages/contracts/src/package.ts']]) {
+  for (const files of [
+    [],
+    ['package-lock.json'],
+    ['new-input'],
+    ['apps/docs/src/content/docs/packages/guides/start.mdoc'],
+    ['apps/docs/src/content/docs/packages/changes.mdoc'],
+    ['packages/contracts/src/package.ts'],
+  ]) {
     const plan = jobs(files);
     expect(plan).toContainEqual({ task: 'docs', os: 'ubuntu-24.04-arm', docsOnly: false });
-    expect(plan.map(job => job.task)).toContain('static');
+    expect(plan.map((job) => job.task)).toContain('static');
     for (const os of ['ubuntu-latest', 'windows-latest']) {
-      expect(plan.filter(job => job.os === os).map(job => job.shard)).toEqual(['1/2', '2/2']);
+      expect(plan.filter((job) => job.os === os).map((job) => job.shard)).toEqual(['1/2', '2/2']);
     }
   }
 });
@@ -18,7 +25,7 @@ it('runs both halves of the tests on each platform and checks the site for share
 it('skips only the work unrelated to the entire diff', () => {
   const code = 'apps/desktop/src/main/tabs.ts';
   const guide = 'apps/docs/src/content/docs/use/tabs.mdoc';
-  expect(jobs([code])).toEqual(jobs([]).filter(job => job.task !== 'docs'));
+  expect(jobs([code])).toEqual(jobs([]).filter((job) => job.task !== 'docs'));
   for (const docs of [[guide], ['README.md']]) {
     expect(jobs(docs)).toEqual([{ task: 'docs', os: 'ubuntu-24.04-arm', docsOnly: true }]);
   }

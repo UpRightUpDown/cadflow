@@ -20,17 +20,24 @@ const app = await launchOnshape({
 const { document, assembly } = app;
 const { client } = app;
 // Runs code in Acme views' world and answers what it returns, or the code and message of the error it threw.
-const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
-const change = async (place: 'partStudio' | 'assembly', changes: unknown[], options?: unknown) => evaluate(`await cadflow.${place}.change(${JSON.stringify(changes)}${options ? `, ${JSON.stringify(options)}` : ''}); return 'done';`);
+const evaluate = (code: string) =>
+  app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
+const change = async (place: 'partStudio' | 'assembly', changes: unknown[], options?: unknown) =>
+  evaluate(`await cadflow.${place}.change(${JSON.stringify(changes)}${options ? `, ${JSON.stringify(options)}` : ''}); return 'done';`);
 const open = (url: string) => client.call(tabsOpen, { url });
 type Feature = { id: string; name: string; state: string };
 type Part = { id: string; name: string; color: string | null; hidden: boolean };
 type Named = { id: string; name: string; hidden: boolean };
-type Tree = { instances: (Named & { fixed: boolean; suppressed: boolean })[]; mates: (Named & { type: string; state: string })[]; connectors: (Named & { state: string })[] };
+type Tree = {
+  instances: (Named & { fixed: boolean; suppressed: boolean })[];
+  mates: (Named & { type: string; state: string })[];
+  connectors: (Named & { state: string })[];
+};
 const features = async () => (await evaluate('return await cadflow.partStudio.features();')) as Feature[];
 const parts = async () => (await evaluate('return await cadflow.partStudio.parts();')) as Part[];
 const tree = async () => (await evaluate('return await cadflow.assembly.tree();')) as Tree;
-const named = <T extends { name: string }>(list: T[], name: string) => list.find((item) => item.name === name) ?? assert.fail(`Nothing is named ${name}: ${list.map((item) => item.name).join(', ')}`);
+const named = <T extends { name: string }>(list: T[], name: string) =>
+  list.find((item) => item.name === name) ?? assert.fail(`Nothing is named ${name}: ${list.map((item) => item.name).join(', ')}`);
 
 try {
   await open(document);
@@ -110,13 +117,38 @@ try {
     'done',
   );
   let now = await tree();
-  assert.deepEqual([named(now.instances, base!).fixed, named(now.instances, top!).hidden, named(now.connectors, 'Names connector').hidden, named(now.mates, 'Names hinge').hidden], [true, true, true, true]);
+  assert.deepEqual(
+    [
+      named(now.instances, base!).fixed,
+      named(now.instances, top!).hidden,
+      named(now.connectors, 'Names connector').hidden,
+      named(now.mates, 'Names hinge').hidden,
+    ],
+    [true, true, true, true],
+  );
   assert.equal(((await evaluate("return await cadflow.assembly.mate('Names hinge');")) as { type: string }).type, 'revolute');
   await app.screenshot('assembly-hidden-by-name');
-  assert.equal(await change('assembly', [{ show: top }, { show: 'Names connector' }, { show: 'Names hinge' }, { suppress: 'Names hinge' }, { suppress: 'Names connector' }]), 'done');
+  assert.equal(
+    await change('assembly', [
+      { show: top },
+      { show: 'Names connector' },
+      { show: 'Names hinge' },
+      { suppress: 'Names hinge' },
+      { suppress: 'Names connector' },
+    ]),
+    'done',
+  );
   now = await tree();
   await app.screenshot('assembly-suppressed-by-name');
-  assert.deepEqual([named(now.instances, top!).hidden, named(now.connectors, 'Names connector').hidden, named(now.mates, 'Names hinge').state, named(now.connectors, 'Names connector').state], [false, false, 'suppressed', 'suppressed']);
+  assert.deepEqual(
+    [
+      named(now.instances, top!).hidden,
+      named(now.connectors, 'Names connector').hidden,
+      named(now.mates, 'Names hinge').state,
+      named(now.connectors, 'Names connector').state,
+    ],
+    [false, false, 'suppressed', 'suppressed'],
+  );
   assert.equal(((await evaluate("return await cadflow.assembly.mateValues('Names hinge');")) as { code: string }).code, 'rejected');
   assert.equal(await change('assembly', [{ unsuppress: 'Names hinge' }, { unsuppress: 'Names connector' }, { unfix: base }]), 'done');
   now = await tree();
@@ -139,12 +171,20 @@ try {
   // version. The Bill of Materials tells them apart the same way.
   const tabs = (await evaluate('return await cadflow.document.tabs();')) as { elementId: string; name: string; type: string }[];
   const studioTab = named(tabs, studio);
-  assert.deepEqual([studioTab.type, named(tabs, ((await evaluate('return await cadflow.document.info();')) as { elementName: string }).elementName).type], ['partStudio', 'assembly']);
+  assert.deepEqual(
+    [studioTab.type, named(tabs, ((await evaluate('return await cadflow.document.info();')) as { elementName: string }).elementName).type],
+    ['partStudio', 'assembly'],
+  );
   const documentId = documentIdOf(assembly)!;
   const from = { documentId, versionId: app.startVersion, elementId: studioTab.elementId };
-  assert.equal(await change('assembly', [{ insert: { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' }, ref: 'old', at: [0, 0, 120] } }]), 'done');
+  assert.equal(
+    await change('assembly', [{ insert: { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' }, ref: 'old', at: [0, 0, 120] } }]),
+    'done',
+  );
   type Source = { documentId: string; versionId: string; elementId: string; tab: string | null; partId: string };
-  const sources = ((await evaluate('return (await cadflow.assembly.tree()).instances;')) as { name: string; source: Source }[]).map((instance) => instance.source);
+  const sources = ((await evaluate('return (await cadflow.assembly.tree()).instances;')) as { name: string; source: Source }[]).map(
+    (instance) => instance.source,
+  );
   const here = sources[0]!;
   assert.ok(here.partId);
   assert.deepEqual(here, { documentId, versionId: '', elementId: studioTab.elementId, tab: studio, partId: here.partId });
@@ -154,7 +194,9 @@ try {
   // JSON leaves the configuration out, so a row reads as an instance's source.
   const listed = rows.map(({ source }) => JSON.stringify({ ...source, configuration: undefined })).toSorted();
   assert.deepEqual(listed, [JSON.stringify(here), JSON.stringify(old)].toSorted());
-  saw(`${tabs.map((tab) => `${tab.name} (${tab.type})`).join(', ')}; instances from ${JSON.stringify(here)} and ${JSON.stringify(old)}, as the Bill of Materials says`);
+  saw(
+    `${tabs.map((tab) => `${tab.name} (${tab.type})`).join(', ')}; instances from ${JSON.stringify(here)} and ${JSON.stringify(old)}, as the Bill of Materials says`,
+  );
 
   // A step for the Part Studio, by its tab's name, while the Assembly is on screen: refused, and
   // the Part Studio is as it was.

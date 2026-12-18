@@ -3,7 +3,20 @@
 //
 // It runs in the page's own world, as onshape-base.ts says.
 
-import { fail, Failure, has, call, inDocument, Missing, piecesIn, shapeless, tryAgain, type Any, type PageWorld, type ToolkitFunction } from './onshape-base.ts';
+import {
+  fail,
+  Failure,
+  has,
+  call,
+  inDocument,
+  Missing,
+  piecesIn,
+  shapeless,
+  tryAgain,
+  type Any,
+  type PageWorld,
+  type ToolkitFunction,
+} from './onshape-base.ts';
 
 export function exportKit(world: PageWorld): void {
   type Observable = { subscribe(observer: unknown): { unsubscribe(): void } | unknown };
@@ -37,7 +50,13 @@ export function exportKit(world: PageWorld): void {
     exportService: () => {
       const found = injector().ExportService as Any | undefined;
       if (found == null) throw new Missing('Not found.');
-      if (!has(found, 'makePostExportUrl', 'makeDownloadForeignUrl') || !has(found.$http, 'post', 'get') || !has(found.DownloadService, 'downloadFile', 'downloadURL') || !has(found.CapabilitiesService, 'checkUseDocumentExportSecureEndpointCurrentlyEnabled')) throw shapeless();
+      if (
+        !has(found, 'makePostExportUrl', 'makeDownloadForeignUrl') ||
+        !has(found.$http, 'post', 'get') ||
+        !has(found.DownloadService, 'downloadFile', 'downloadURL') ||
+        !has(found.CapabilitiesService, 'checkUseDocumentExportSecureEndpointCurrentlyEnabled')
+      )
+        throw shapeless();
       return found;
     },
     // A translation, as the dialog asks for one, the page's event bus, which hands round each poll
@@ -97,23 +116,29 @@ export function exportKit(world: PageWorld): void {
     for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
     return { name: nameOf(response, fallback), data: btoa(binary) };
   }
-  const plain = (html: unknown) => String(html ?? '').replace(/<[^>]*>/g, '').trim();
+  const plain = (html: unknown) =>
+    String(html ?? '')
+      .replace(/<[^>]*>/g, '')
+      .trim();
 
   async function exportFile(place: 'partStudio' | 'assembly', args: Any): Promise<unknown> {
     const model = use('documentModel') as { get(key: string): unknown; getActiveElement(): { get(key: string): unknown } | null };
     const tab = model.getActiveElement();
-    if (!tab || tab.get('elementType') !== (place === 'partStudio' ? 0 : 1)) throw fail('wrong-place', `${place}.export works only in ${place === 'partStudio' ? 'a Part Studio' : 'an Assembly'}, and the tab on screen is not one.`);
+    if (!tab || tab.get('elementType') !== (place === 'partStudio' ? 0 : 1))
+      throw fail('wrong-place', `${place}.export works only in ${place === 'partStudio' ? 'a Part Studio' : 'an Assembly'}, and the tab on screen is not one.`);
     const format = typeof args.format === 'string' ? formats[args.format] : undefined;
     if (!format) throw new RangeError(`Give export a format: ${Object.keys(formats).join(', ')}.`);
     const parts = args.parts;
     if (parts !== undefined) {
       if (place === 'assembly') throw new RangeError('An Assembly is exported whole: give it no parts.');
-      if (!Array.isArray(parts) || parts.length === 0 || !parts.every((id) => typeof id === 'string' && /^[A-Za-z0-9]{1,40}$/.test(id))) throw new RangeError("Give parts as a list of part ids, as partStudio.parts gives them, or leave it out for every part.");
+      if (!Array.isArray(parts) || parts.length === 0 || !parts.every((id) => typeof id === 'string' && /^[A-Za-z0-9]{1,40}$/.test(id)))
+        throw new RangeError('Give parts as a list of part ids, as partStudio.parts gives them, or leave it out for every part.');
     }
     const { units = 'millimeter', resolution = 'medium' } = args;
     if (format !== 'STL' && (args.units !== undefined || args.resolution !== undefined)) throw new RangeError('Only an STL file takes units and a resolution.');
     if (typeof units !== 'string' || !stlUnits.includes(units)) throw new RangeError(`An STL file's units are ${stlUnits.join(', ')}.`);
-    if (typeof resolution !== 'string' || !Object.hasOwn(tolerances, resolution)) throw new RangeError(`An STL file's resolution is ${Object.keys(tolerances).join(', ')}.`);
+    if (typeof resolution !== 'string' || !Object.hasOwn(tolerances, resolution))
+      throw new RangeError(`An STL file's resolution is ${Object.keys(tolerances).join(', ')}.`);
     if (args.save !== undefined && typeof args.save !== 'boolean') throw new RangeError('Give save as true or false.');
     const service = use('exportService') as Any & { $http: Any; DownloadService: Any };
     const encoding = String(call(use('configurationEncoding'), 'getCurrentConfigurationEncoding', tab.get('elementId')) ?? '');
@@ -130,7 +155,8 @@ export function exportKit(world: PageWorld): void {
     if (format === 'STL') {
       // The dialog's STL is made at once: its address and request, as its own service makes and sends
       // them. Only the address that answers the file itself is known to cadflow.
-      if (call(service.CapabilitiesService, 'checkUseDocumentExportSecureEndpointCurrentlyEnabled') !== true) throw fail('not-available', 'STL export is off: Onshape makes STL files another way, which cadflow does not know. Onshape itself is fine.');
+      if (call(service.CapabilitiesService, 'checkUseDocumentExportSecureEndpointCurrentlyEnabled') !== true)
+        throw fail('not-available', 'STL export is off: Onshape makes STL files another way, which cadflow does not know. Onshape itself is fine.');
       const address = String(call(service, 'makePostExportUrl', ...where, documentId, elementId, workspaceId, format, String(model.get('microversionId'))));
       const [base, query = ''] = address.split('?', 2);
       const asked = Object.fromEntries(new URLSearchParams(query));
@@ -157,7 +183,11 @@ export function exportKit(world: PageWorld): void {
       };
       let response: Response;
       try {
-        response = await bounded(() => call(service.$http, 'post', base, body, { responseType: 'blob' }) as Promise<Response>, makeWithin, 'The file may still download.');
+        response = await bounded(
+          () => call(service.$http, 'post', base, body, { responseType: 'blob' }) as Promise<Response>,
+          makeWithin,
+          'The file may still download.',
+        );
       } catch (error) {
         throw await refusal(error);
       }
@@ -179,9 +209,11 @@ export function exportKit(world: PageWorld): void {
       try {
         for (const n of ((event as { notifications?: unknown[] } | null)?.notifications ?? []) as Any[]) {
           const raw = (n.btNotification ?? {}) as Any;
-          if (raw.eventKey === `Download:${connectionId}` && typeof n.foreignId === 'string') settle({ foreignId: n.foreignId, documentId: String(n.documentId ?? documentId), id: String(n.id) });
+          if (raw.eventKey === `Download:${connectionId}` && typeof n.foreignId === 'string')
+            settle({ foreignId: n.foreignId, documentId: String(n.documentId ?? documentId), id: String(n.id) });
           const stage = (raw.stageResultMap as Any | undefined)?.TRANSLATION;
-          if (translationKey && raw.eventKey === translationKey && typeof stage === 'string' && /FAIL/.test(stage)) settle(fail('rejected', `${plain(raw.messageTitle) || 'Export failed'}: ${plain(raw.message)}`));
+          if (translationKey && raw.eventKey === translationKey && typeof stage === 'string' && /FAIL/.test(stage))
+            settle(fail('rejected', `${plain(raw.messageTitle) || 'Export failed'}: ${plain(raw.message)}`));
         }
       } catch {
         // Not a notification cadflow reads.
@@ -237,7 +269,11 @@ export function exportKit(world: PageWorld): void {
       };
       let accepted: unknown;
       try {
-        accepted = await bounded(() => once(call(resource, 'translateFormatNew', { documentId, wv: 'w', wvId: workspaceId }, body)), acceptWithin, 'Onshape may still make the file.');
+        accepted = await bounded(
+          () => once(call(resource, 'translateFormatNew', { documentId, wv: 'w', wvId: workspaceId }, body)),
+          acceptWithin,
+          'Onshape may still make the file.',
+        );
       } catch (error) {
         throw await refusal(error);
       }

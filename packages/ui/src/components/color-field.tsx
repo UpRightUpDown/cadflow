@@ -32,7 +32,9 @@ export function hsvToHex({ h, s, v }: Hsv): string {
   const channel = (n: number) => {
     const k = (n + h / 60) % 6;
     const value = v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
-    return Math.round(value * 255).toString(16).padStart(2, '0');
+    return Math.round(value * 255)
+      .toString(16)
+      .padStart(2, '0');
   };
   return `#${channel(5)}${channel(3)}${channel(1)}`;
 }
@@ -148,10 +150,7 @@ export function ColorField({
 
   return (
     <div className={cn('inline-flex items-center gap-2', className)}>
-      <PopoverPrimitive.Root
-        open={open}
-        onOpenChange={(next) => act({ type: next ? 'open' : 'close' })}
-      >
+      <PopoverPrimitive.Root open={open} onOpenChange={(next) => act({ type: next ? 'open' : 'close' })}>
         <PopoverPrimitive.Trigger asChild disabled={disabled}>
           <button
             type="button"

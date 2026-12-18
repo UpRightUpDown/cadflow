@@ -39,7 +39,10 @@ try {
       await app.runCommand('layout.splitDown');
       await show(dimensions);
       const before = await get();
-      assert.deepEqual(panes(before.root).map((p) => p.active), [notes, dimensions, list]);
+      assert.deepEqual(
+        panes(before.root).map((p) => p.active),
+        [notes, dimensions, list],
+      );
       await assert.rejects(app.client.call(tabsScreenshot, { id: fits }), { code: 'not-on-screen' });
       const width = async () => (await app.client.call(tabsScreenshot, { id: notes })).width;
       const splitWidth = await width();
@@ -79,15 +82,24 @@ try {
   const again = await launchApp({ run: app.run });
   try {
     const { layout: saved } = await again.client.call(layoutGet, {});
-    assert.deepEqual(saved.spaces.map((s) => s.name), ['Gearbox', 'Fixture']);
+    assert.deepEqual(
+      saved.spaces.map((s) => s.name),
+      ['Gearbox', 'Fixture'],
+    );
     const space = currentSpace(saved);
     assert.equal(space.name, 'Gearbox');
     assert.ok(space.root?.kind === 'split');
     assert.equal(space.root.ratio, 0.65);
     const { tabs } = await again.client.call(tabsList, {});
     const path = (id: number) => new URL(tabs.find((tab) => tab.id === id)!.url).pathname;
-    assert.deepEqual(panes(space.root).map((p) => p.tabs.map(path)), [['/notes'], ['/dimensions', '/fits'], ['/list']]);
-    assert.deepEqual(tabs.filter((t) => t.active).map((t) => path(t.id)), ['/notes']);
+    assert.deepEqual(
+      panes(space.root).map((p) => p.tabs.map(path)),
+      [['/notes'], ['/dimensions', '/fits'], ['/list']],
+    );
+    assert.deepEqual(
+      tabs.filter((t) => t.active).map((t) => path(t.id)),
+      ['/notes'],
+    );
     saw('restarted with the same spaces, split ratio, tab groups and focused page');
   } finally {
     await again.quit();

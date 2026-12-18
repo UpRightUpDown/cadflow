@@ -99,7 +99,8 @@ cadflow.commands.handle('acme.variables.next', async () => {
 
 cadflow.commands.handle('acme.variables.instances', async () => {
   const instances = [];
-  for (const instance of (await cadflow.assembly.tree()).instances) instances.push({ name: instance.name, ...(await cadflow.assembly.configuration(instance.id)).values });
+  for (const instance of (await cadflow.assembly.tree()).instances)
+    instances.push({ name: instance.name, ...(await cadflow.assembly.configuration(instance.id)).values });
   return instances;
 });
 

@@ -25,12 +25,48 @@ const manifest = {
   developer: 'Acme',
   page: 'page.js',
   settings: [
-    { id: 'acme.settings.clearance', title: 'Hole clearance', description: 'Added to every hole the package makes.', type: 'number', default: 0.2, min: 0, max: 5, step: 0.05, unit: 'mm' },
-    { id: 'acme.settings.standards', title: 'Standards to offer', description: 'The palette lists parts from these.', type: 'choices', options: standards, default: ['iso', 'din'] },
+    {
+      id: 'acme.settings.clearance',
+      title: 'Hole clearance',
+      description: 'Added to every hole the package makes.',
+      type: 'number',
+      default: 0.2,
+      min: 0,
+      max: 5,
+      step: 0.05,
+      unit: 'mm',
+    },
+    {
+      id: 'acme.settings.standards',
+      title: 'Standards to offer',
+      description: 'The palette lists parts from these.',
+      type: 'choices',
+      options: standards,
+      default: ['iso', 'din'],
+    },
     { id: 'acme.settings.highlight', title: 'Highlight color', description: 'How a picked part is marked.', type: 'color', default: '#e0792f' },
-    { id: 'acme.settings.insert', title: 'Quick-insert keys', description: 'The panel inserts the part under the pointer on these keys.', type: 'key', default: 'Alt+Shift+I' },
-    { id: 'acme.settings.prefixes', title: 'Part prefixes', description: 'Names starting with these count as bought parts.', type: 'list', default: ['BP-', 'VND_'] },
-    { id: 'acme.settings.export', title: 'Export on save', description: 'Writes a STEP file each time you save.', type: 'boolean', default: false, section: 'Export' },
+    {
+      id: 'acme.settings.insert',
+      title: 'Quick-insert keys',
+      description: 'The panel inserts the part under the pointer on these keys.',
+      type: 'key',
+      default: 'Alt+Shift+I',
+    },
+    {
+      id: 'acme.settings.prefixes',
+      title: 'Part prefixes',
+      description: 'Names starting with these count as bought parts.',
+      type: 'list',
+      default: ['BP-', 'VND_'],
+    },
+    {
+      id: 'acme.settings.export',
+      title: 'Export on save',
+      description: 'Writes a STEP file each time you save.',
+      type: 'boolean',
+      default: false,
+      section: 'Export',
+    },
     {
       id: 'acme.settings.template',
       title: 'File name',
@@ -44,7 +80,10 @@ const manifest = {
 };
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchApp({ theme, files: { 'packages/acme.settings/manifest.json': JSON.stringify(manifest, null, 2), 'packages/acme.settings/page.js': '' } });
+  const app = await launchApp({
+    theme,
+    files: { 'packages/acme.settings/manifest.json': JSON.stringify(manifest, null, 2), 'packages/acme.settings/page.js': '' },
+  });
   try {
     await app.client.call(tabsOpen, { url: 'https://example.com' });
     await app.client.call(packagesTurnOn, { id: 'acme.settings' });
@@ -135,7 +174,9 @@ for (const theme of ['light', 'dark'] as const) {
       const full = Array.from({ length: settingLimits.listTexts }, (_, n) => `P${n}`);
       await app.client.call(settingsSet, { id: 'acme.settings.prefixes', value: full });
       // The screen draws the chips after settings.set answers; until it has, the box can still move.
-      await poll('the full list on the Settings screen', () => overlay.read<boolean>(`document.querySelector('[aria-label="Remove ${full.at(-1)}"]') !== null`));
+      await poll('the full list on the Settings screen', () =>
+        overlay.read<boolean>(`document.querySelector('[aria-label="Remove ${full.at(-1)}"]') !== null`),
+      );
       await refused('ONE-MORE', `A list can hold at most ${settingLimits.listTexts} items.`, 'list-full');
       // Taking an item out of the full list makes room, so the refusal goes.
       await press(overlay, box);
@@ -145,7 +186,9 @@ for (const theme of ['light', 'dark'] as const) {
       await poll('the full-list refusal again', () => overlay.read<boolean>(shown));
       await press(overlay, `[aria-label="Remove ${full.at(-1)}"]`);
       await poll('the refusal gone once an item is taken out', async () => !(await overlay.read<boolean>(shown)));
-      saw(`${theme}: an item of ${settingLimits.listText + 1} characters, and one past ${settingLimits.listTexts} items, refused with the limit right under the box; the text stayed in the box and the list kept its items; taking an item out cleared the refusal`);
+      saw(
+        `${theme}: an item of ${settingLimits.listText + 1} characters, and one past ${settingLimits.listTexts} items, refused with the limit right under the box; the text stayed in the box and the list kept its items; taking an item out cleared the refusal`,
+      );
     } finally {
       overlay.close();
     }

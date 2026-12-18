@@ -40,7 +40,10 @@ function page() {
       const found = all(target).find((n) => matches(n, selector));
       return found ? wrap(found) : null;
     },
-    querySelectorAll: (selector: string) => all(target).filter((n) => matches(n, selector)).map(wrap),
+    querySelectorAll: (selector: string) =>
+      all(target)
+        .filter((n) => matches(n, selector))
+        .map(wrap),
     get parentElement() {
       return target.parent ? wrap(target.parent) : null;
     },
@@ -64,7 +67,12 @@ function page() {
   const change = () => {
     for (const fn of changed) fn();
   };
-  let feature: { getFeatureType: () => string; getFeatureId: () => string; getIsNewFeature: () => boolean; parameters?: { getParameterId: () => string }[] } | null = null;
+  let feature: {
+    getFeatureType: () => string;
+    getFeatureId: () => string;
+    getIsNewFeature: () => boolean;
+    parameters?: { getParameterId: () => string }[];
+  } | null = null;
   const root = {
     addEventListener: () => {},
     document: {
@@ -81,7 +89,15 @@ function page() {
         changed.delete(this.fn);
       }
     },
-    btTs: { ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) }) } } } } },
+    btTs: {
+      ui: {
+        controller: {
+          documentcontroller: {
+            Controller: { getOpenDocumentController: () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) }) },
+          },
+        },
+      },
+    },
   };
   let dialog: Node | null = null;
   return {
@@ -89,7 +105,12 @@ function page() {
     changed,
     /** Opens a dialog, empty as Onshape first shows it; `draw` gives it its rows. */
     open(type: string, id: string, parameters: string[] | null) {
-      feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => true, ...(parameters ? { parameters: parameters.map((p) => ({ getParameterId: () => p })) } : {}) };
+      feature = {
+        getFeatureType: () => type,
+        getFeatureId: () => id,
+        getIsNewFeature: () => true,
+        ...(parameters ? { parameters: parameters.map((p) => ({ getParameterId: () => p })) } : {}),
+      };
       dialog = node([], { id: 'feature-dialog', 'feature-type': type });
       dialog.parent = body;
       body.children.push(dialog);
@@ -149,7 +170,16 @@ function page() {
       body.children.push(made);
     },
     /** What the dialog holds, in order: each row's parameter, and each host. */
-    order: () => (dialog ? all(dialog).flatMap((n) => (n.classes.includes('row') ? [n.attributes['data-parameter-id']] : n.attributes['data-cadflow-screen'] ? [`host ${n.attributes['data-cadflow-screen']}`] : [])) : []),
+    order: () =>
+      dialog
+        ? all(dialog).flatMap((n) =>
+            n.classes.includes('row')
+              ? [n.attributes['data-parameter-id']]
+              : n.attributes['data-cadflow-screen']
+                ? [`host ${n.attributes['data-cadflow-screen']}`]
+                : [],
+          )
+        : [],
   };
 }
 

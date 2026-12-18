@@ -69,9 +69,7 @@ export class ShellWindow {
       backgroundColor: dark ? windowBackground.dark : windowBackground.light,
       // The toolbar is the title bar. The system still draws the window's buttons.
       titleBarStyle: 'hidden',
-      ...(process.platform === 'darwin'
-        ? { trafficLightPosition: { x: 12, y: 13 } }
-        : { titleBarOverlay: this.#titleBar() }),
+      ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 12, y: 13 } } : { titleBarOverlay: this.#titleBar() }),
       webPreferences,
     });
     // Content bounds, not window bounds: on a scaled Windows screen a window without a title bar
@@ -208,12 +206,7 @@ export class ShellWindow {
   /** Whether a message came from the shell's own page in one of the shell's views, not from a frame or page in it. */
   isShellFrame(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
     const frame = event.senderFrame;
-    return (
-      this.isShell(event.sender) &&
-      frame !== null &&
-      frame === event.sender.mainFrame &&
-      isOwnPage(frame.url, ownPage)
-    );
+    return this.isShell(event.sender) && frame !== null && frame === event.sender.mainFrame && isOwnPage(frame.url, ownPage);
   }
 
   /** Whether a message came from the page of one of cadflow's tabs itself, in any window, not from a frame in it: what speaks for that tab. */
@@ -347,9 +340,12 @@ export class ShellWindow {
         : null,
       // A tab that cannot be pictured fails the whole picture: a window with an empty page in it
       // would look like Onshape had drawn nothing.
-      Promise.all(this.tabs.visiblePanes.map(async ({ tab, bounds }) => ({
-        image: await this.tabs.captureImage(tab), bounds,
-      }))),
+      Promise.all(
+        this.tabs.visiblePanes.map(async ({ tab, bounds }) => ({
+          image: await this.tabs.captureImage(tab),
+          bounds,
+        })),
+      ),
     ]);
     const overlay = overlayImage ? { bounds: this.#overlay.getBounds(), image: overlayImage } : null;
     return { shell, pages, overlay };

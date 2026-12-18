@@ -18,6 +18,7 @@ microversion
 (?i)initech
 insertables?
 Onshape
+oxfmt
 oxlint
 Parasolid
 polyline

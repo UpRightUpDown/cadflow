@@ -136,7 +136,10 @@ export const frames = z.array(frame).max(20);
 /** A button a package puts in the shell's top row: its text, a Lucide icon's name, the command it runs and its tooltip. */
 export const topRowItem = z.object({
   text: z.string().min(1).max(40),
-  icon: z.string().regex(/^[a-z0-9-]{1,60}$/).optional(),
+  icon: z
+    .string()
+    .regex(/^[a-z0-9-]{1,60}$/)
+    .optional(),
   command: z.string().max(200).optional(),
   title: z.string().max(100).optional(),
 });
@@ -147,7 +150,11 @@ export type TopRowItem = z.infer<typeof topRowItem>;
  * checks that it is the package's own to ask, such as one of its own settings.
  */
 export const packageRequest = z.discriminatedUnion('name', [
-  z.strictObject({ name: z.literal('settings.set'), id: z.string().max(200), value: z.union([z.boolean(), z.string().max(10_000), z.number(), z.array(z.string().max(settingLimits.listText)).max(settingLimits.listTexts)]) }),
+  z.strictObject({
+    name: z.literal('settings.set'),
+    id: z.string().max(200),
+    value: z.union([z.boolean(), z.string().max(10_000), z.number(), z.array(z.string().max(settingLimits.listText)).max(settingLimits.listTexts)]),
+  }),
   z.strictObject({ name: z.literal('tabs.open'), url: z.string().max(4000) }),
   z.strictObject({ name: z.literal('secrets.get'), id: z.string().max(200) }),
   z.strictObject({ name: z.literal('secrets.set'), id: z.string().max(200), value: z.string().max(settingLimits.secret).nullable() }),
@@ -204,7 +211,14 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('error'), call: z.number().int(), code: text(40), message: text(2000) }),
   z.object({ type: z.literal('log'), package: packageField, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
   // An error a package's page code threw, or a promise of its left failed, that nothing caught.
-  z.object({ type: z.literal('uncaught'), package: packageField, revision: z.number().int(), message: text(2000), promise: z.literal(true).optional(), frames: frames.optional() }),
+  z.object({
+    type: z.literal('uncaught'),
+    package: packageField,
+    revision: z.number().int(),
+    message: text(2000),
+    promise: z.literal(true).optional(),
+    frames: frames.optional(),
+  }),
   z.object({ type: z.literal('notice'), package: packageField, text: text(300) }),
   z.object({ type: z.literal('copy'), package: packageField, text: z.string().max(1_000_000) }),
   z.object({ type: z.literal('panelPlaced'), package: packageField, panel: z.string().min(1).max(200), place: panelPlace }),
@@ -212,9 +226,7 @@ export const pageMessage = z.discriminatedUnion('type', [
   // only the events that some handler would run for.
   z.object({
     type: z.literal('listening'),
-    listeners: z
-      .array(z.object({ name: z.string().max(100), filter: listenerFilter }))
-      .max(500),
+    listeners: z.array(z.object({ name: z.string().max(100), filter: listenerFilter })).max(500),
   }),
   // An event an outside program reads that only the page sees, which it was asked to watch for.
   z.discriminatedUnion('name', [
@@ -248,7 +260,14 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('trace'), entries: z.array(traceEntry).max(200) }),
   // A package's page code calls a host function. The main process checks the call and answers `answer`.
   // `outside`: the programs whose work runs in the page as it calls, so the call is theirs too.
-  z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageField, function: z.string().max(200), args: z.record(z.string(), z.json()), outside: programIds.optional() }),
+  z.object({
+    type: z.literal('hostCall'),
+    call: z.number().int(),
+    package: packageField,
+    function: z.string().max(200),
+    args: z.record(z.string(), z.json()),
+    outside: programIds.optional(),
+  }),
   // A package's page code runs another package's command, which its manifest's needs list. The main
   // process checks it, runs it in this tab and answers `answer`, with `result` and `stoppedBy`.
   z.object({
@@ -262,14 +281,27 @@ export const pageMessage = z.discriminatedUnion('type', [
   }),
   // A package's page code asks cadflow for something. The main process checks it and answers `answer`.
   // `outside` as for `hostCall`.
-  z.object({ type: z.literal('service'), call: z.number().int(), package: packageField, revision: z.number().int(), request: packageRequest, outside: programIds.optional() }),
+  z.object({
+    type: z.literal('service'),
+    call: z.number().int(),
+    package: packageField,
+    revision: z.number().int(),
+    request: packageRequest,
+    outside: programIds.optional(),
+  }),
   // A package's component threw: its interface is off in this tab, and the rest of it runs on.
   z.object({ type: z.literal('screenFailed'), package: packageField, revision: z.number().int(), message: text(2000), frames: frames.optional() }),
   // What a package shows in the shell's top row for this tab, or null to take it away.
   z.object({ type: z.literal('topRow'), package: packageField, item: topRowItem.nullable() }),
   // A change to the model for outside programs, which waits for the person: what it does, in a few lines.
   // The document's name, when the tab can say it.
-  z.object({ type: z.literal('ask'), ask: z.number().int(), programs: z.array(z.string().max(100)).min(1).max(20), what: z.array(text(300)).min(1).max(20), name: text(200).optional() }),
+  z.object({
+    type: z.literal('ask'),
+    ask: z.number().int(),
+    programs: z.array(z.string().max(100)).min(1).max(20),
+    what: z.array(text(300)).min(1).max(20),
+    name: text(200).optional(),
+  }),
   // The page asks which workspaces cadflow's other tabs have open, so a delete leaves them alone. The main process answers `workspacesOpen`.
   z.object({ type: z.literal('workspacesOpen'), call: z.number().int() }),
   // A change asked about that can no longer happen, as when its step ended: the person is not asked.
@@ -284,7 +316,17 @@ export const pageMessage = z.discriminatedUnion('type', [
   // The person pressed Cancel on a progress note of a package's host.
   z.object({ type: z.literal('cancelHostTask'), id: z.string().max(100) }),
   // How far the step of changes running in this page has got, or null once it ends.
-  z.object({ type: z.literal('step'), step: z.object({ package: packageField, place: z.enum(['partStudio', 'assembly', 'variableStudio']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
+  z.object({
+    type: z.literal('step'),
+    step: z
+      .object({
+        package: packageField,
+        place: z.enum(['partStudio', 'assembly', 'variableStudio']),
+        done: z.number().int().nonnegative(),
+        of: z.number().int().nonnegative(),
+      })
+      .nullable(),
+  }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;

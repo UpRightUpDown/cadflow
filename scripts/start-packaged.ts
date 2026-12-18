@@ -21,7 +21,8 @@ function cadflow(launcher: string, userFolder: string, args: string[]): string {
   // Longer than `launch` waits for a slow first start, so a hang fails here rather than at the job's limit.
   const options = { encoding: 'utf8', timeout: 120_000 } as const;
   // Windows runs a .cmd only through its shell, which takes one command line.
-  if (launcher.endsWith('.cmd')) return execFileSync(`"${launcher}" ${all.map((arg) => `"${arg.replaceAll('"', '\\"')}"`).join(' ')}`, { ...options, shell: true });
+  if (launcher.endsWith('.cmd'))
+    return execFileSync(`"${launcher}" ${all.map((arg) => `"${arg.replaceAll('"', '\\"')}"`).join(' ')}`, { ...options, shell: true });
   return execFileSync(launcher, all, options);
 }
 
@@ -40,7 +41,15 @@ function startPackaged(dist: string): string[] {
     mkdirSync(hello);
     writeFileSync(
       join(hello, 'manifest.json'),
-      JSON.stringify({ id: 'smoke.hello', name: 'Hello', version: '1.0.0', developer: 'cadflow', description: 'Answers from its host.', host: 'host.js', commands: [{ id: 'smoke.hello.say', title: 'Say hello', places: ['app'] }] }),
+      JSON.stringify({
+        id: 'smoke.hello',
+        name: 'Hello',
+        version: '1.0.0',
+        developer: 'cadflow',
+        description: 'Answers from its host.',
+        host: 'host.js',
+        commands: [{ id: 'smoke.hello.say', title: 'Say hello', places: ['app'] }],
+      }),
     );
     writeFileSync(join(hello, 'host.js'), "cadflow.commands.handle('smoke.hello.say', async () => 'hello from the host');\n");
     const launcher = launcherOf(app);

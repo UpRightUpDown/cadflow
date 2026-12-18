@@ -20,7 +20,12 @@ export class PackageLog {
   #seq = 0;
 
   add(entry: Omit<PackageLogEntry, 'seq' | 'time'>): PackageLogEntry {
-    const kept: PackageLogEntry = { seq: this.#seq++, time: new Date().toISOString(), ...entry, ...(entry.values === undefined ? {} : { values: shortened(entry.values) }) };
+    const kept: PackageLogEntry = {
+      seq: this.#seq++,
+      time: new Date().toISOString(),
+      ...entry,
+      ...(entry.values === undefined ? {} : { values: shortened(entry.values) }),
+    };
     const list = this.#entries.get(entry.package) ?? [];
     list.push(kept);
     if (list.length > keptPerPackage) list.splice(0, list.length - keptPerPackage);
@@ -65,7 +70,11 @@ export interface Located {
 
 /** An error as the package log keeps it, with its places in the developer's source. */
 export function loggedError(error: { code?: string; message: string }, places: readonly Located[]): NonNullable<PackageLogEntry['error']> {
-  return { ...(error.code ? { code: error.code } : {}), message: error.message, ...(places[0] ? { at: places[0].at, stack: places.map((place) => place.at) } : {}) };
+  return {
+    ...(error.code ? { code: error.code } : {}),
+    message: error.message,
+    ...(places[0] ? { at: places[0].at, stack: places.map((place) => place.at) } : {}),
+  };
 }
 
 /**

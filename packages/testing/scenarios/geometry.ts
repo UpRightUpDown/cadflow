@@ -18,7 +18,25 @@ import { whileRunning } from '../src/running.ts';
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
 const { client, call } = app;
 type Point = [number, number, number];
-type Item = { kind: string; id: string; part?: string; feature?: string; surface?: string; curve?: string; hole?: boolean; radius?: number; axis?: Point; normal?: Point; origin?: Point; center?: Point; ends?: [Point, Point]; from?: Point; to?: Point; length?: number; point?: Point };
+type Item = {
+  kind: string;
+  id: string;
+  part?: string;
+  feature?: string;
+  surface?: string;
+  curve?: string;
+  hole?: boolean;
+  radius?: number;
+  axis?: Point;
+  normal?: Point;
+  origin?: Point;
+  center?: Point;
+  ends?: [Point, Point];
+  from?: Point;
+  to?: Point;
+  length?: number;
+  point?: Point;
+};
 const geometry = async (ids: string[]) => (await call('cadflow.partStudio.geometry', { ids })) as (Item | null)[];
 
 try {
@@ -38,13 +56,17 @@ try {
   // Which faces and edges each extrude made, from Onshape's own page: nothing in the api lists them.
   const page = await findPage(join(app.run, 'profile'), 'the document', (url) => workspaceIdOf(url) === workspaceIdOf(app.document));
   const made = (feature: string) =>
-    poll(`the 3D view to show what ${feature} made`, async () => {
-      const ids = await page.read<string[]>(
-        // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists the faces and edges a feature made, so the check reads the view
-        `Object.entries(btTs.graphics.viewer.getActiveViewer().getModelViewManagers().getManager().displayedPartStudio.bodyComponent.idToMetaData).filter(([, m]) => m.featureIds?.includes(${JSON.stringify(feature)})).map(([id]) => id)`,
-      );
-      return ids.length > 0 ? ids : undefined;
-    }, 10_000);
+    poll(
+      `the 3D view to show what ${feature} made`,
+      async () => {
+        const ids = await page.read<string[]>(
+          // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists the faces and edges a feature made, so the check reads the view
+          `Object.entries(btTs.graphics.viewer.getActiveViewer().getModelViewManagers().getManager().displayedPartStudio.bodyComponent.idToMetaData).filter(([, m]) => m.featureIds?.includes(${JSON.stringify(feature)})).map(([id]) => id)`,
+        );
+        return ids.length > 0 ? ids : undefined;
+      },
+      10_000,
+    );
   const holeItems = (await geometry(await made(refs.hole!))).filter((item) => item !== null);
   const bossItems = (await geometry(await made(refs.boss!))).filter((item) => item !== null);
   page.close();
@@ -52,11 +74,23 @@ try {
   const hole = holeItems.find((item) => item.surface === 'cylinder');
   assert.ok(hole, `The hole has a round face: ${JSON.stringify(holeItems)}`);
   assert.deepEqual([hole.hole, hole.radius, hole.axis?.map(Math.abs)], [true, 5, [0, 0, 1]]);
-  assert.deepEqual(hole.ends!.map((end) => end.slice(0, 2)), [[20, 10], [20, 10]]);
-  assert.deepEqual(hole.ends!.map((end) => end[2]).toSorted((a, b) => a - b), [0, 25]);
+  assert.deepEqual(
+    hole.ends!.map((end) => end.slice(0, 2)),
+    [
+      [20, 10],
+      [20, 10],
+    ],
+  );
+  assert.deepEqual(
+    hole.ends!.map((end) => end[2]).toSorted((a, b) => a - b),
+    [0, 25],
+  );
   saw(`the hole: ${JSON.stringify(hole)}`);
   const rims = holeItems.filter((item) => item.curve === 'circle');
-  assert.deepEqual(rims.map((rim) => [rim.center, rim.radius, rim.axis]).toSorted(), [[[20, 10, 0], 5, [0, 0, 1]], [[20, 10, 25], 5, [0, 0, 1]]]);
+  assert.deepEqual(rims.map((rim) => [rim.center, rim.radius, rim.axis]).toSorted(), [
+    [[20, 10, 0], 5, [0, 0, 1]],
+    [[20, 10, 25], 5, [0, 0, 1]],
+  ]);
 
   const boss = bossItems.find((item) => item.surface === 'cylinder');
   assert.ok(boss, `The boss has a round face: ${JSON.stringify(bossItems)}`);
@@ -94,31 +128,47 @@ try {
   await call('cadflow.view.turnTo', { view: 'top' });
   await call('cadflow.view.fit');
   const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => workspaceIdOf(url) === workspaceIdOf(app.document));
-  // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control has no way to say where a point of the model is on screen
-  const [x, y] = await tab.read<[number, number]>(`(() => { const viewer = btTs.graphics.viewer.getActiveViewer(); const at = viewer.getCamera().projectWorldPointToCanvas([0.008, 0.01, 0.025]); const box = document.querySelector('canvas#canvas').getBoundingClientRect(); const ratio = viewer.getEffectiveDevicePixelRatio(); return [box.left + at[0] / ratio, box.top + at[1] / ratio]; })()`);
+  const [x, y] = await tab.read<[number, number]>(
+    // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control has no way to say where a point of the model is on screen
+    `(() => { const viewer = btTs.graphics.viewer.getActiveViewer(); const at = viewer.getCamera().projectWorldPointToCanvas([0.008, 0.01, 0.025]); const box = document.querySelector('canvas#canvas').getBoundingClientRect(); const ratio = viewer.getEffectiveDevicePixelRatio(); return [box.left + at[0] / ratio, box.top + at[1] / ratio]; })()`,
+  );
   // The pointer rests on the top before the pick starts: the pick hears what is under it as it begins.
   await move(tab, { x: x + 1, y });
   await move(tab, { x, y });
-  // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control does not say what Onshape shows under the pointer
-  await poll('Onshape to show the top under the pointer', () => tab.read<boolean>(`btTs.selectionMgr.getPreselectionList().models[0]?.selectionId === ${JSON.stringify(top.id)}`), 10_000);
+  await poll(
+    'Onshape to show the top under the pointer',
+    // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control does not say what Onshape shows under the pointer
+    () => tab.read<boolean>(`btTs.selectionMgr.getPreselectionList().models[0]?.selectionId === ${JSON.stringify(top.id)}`),
+    10_000,
+  );
   // Acme views picks, as any package's page code would, with a filter slow enough that the click
   // comes before it has answered for the face under the pointer. Once it holds the pointer it is
   // listening, and one click takes the top. The pointer leaves straight after: the pick keeps the
   // face and the point the click was on.
   const held = await logMark(client);
-  // oxlint-disable-next-line cadflow/no-wait-in-tests -- the slow filter is what this step checks, not a wait for Onshape
-  const picking = app.evaluate('acme.views', "return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the top of the block', filter: () => new Promise((yes) => setTimeout(() => yes(true), 500)) });") as Promise<(Item & { at: Point | null }) | null>;
+  const picking = app.evaluate(
+    'acme.views',
+    // oxlint-disable-next-line cadflow/no-wait-in-tests -- the slow filter is what this step checks, not a wait for Onshape
+    "return await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the top of the block', filter: () => new Promise((yes) => setTimeout(() => yes(true), 500)) });",
+  ) as Promise<(Item & { at: Point | null }) | null>;
   let answered: { picked: (Item & { at: Point | null }) | null } | undefined;
   let failed: unknown;
-  picking.then((picked) => (answered = { picked }), (error: unknown) => (failed = error ?? new Error('The pick failed.')));
+  picking.then(
+    (picked) => (answered = { picked }),
+    (error: unknown) => (failed = error ?? new Error('The pick failed.')),
+  );
   await whileRunning(logLine(client, 'Acme views took the keyboard and pointer', held), picking, 'Acme views took the keyboard and pointer');
   await press(tab, { x, y });
   await move(tab, { x: 5, y: 5 });
   // A pick that fails fails here; one that never answers gives up, so the run still cleans up.
-  const { picked } = await poll('the pick to answer', async () => {
-    if (failed) throw new Stop(failed instanceof Error ? failed.message : String(failed), { cause: failed });
-    return answered;
-  }, 20_000);
+  const { picked } = await poll(
+    'the pick to answer',
+    async () => {
+      if (failed) throw new Stop(failed instanceof Error ? failed.message : String(failed), { cause: failed });
+      return answered;
+    },
+    20_000,
+  );
   assert.ok(picked, 'The pick ended without a face.');
   tab.close();
   const { at, ...item } = picked;

@@ -30,7 +30,15 @@ const answers = "cadflow.functions.handle('acme.go', (args) => args.n * 2); cadf
 
 type Pick = (asked: { package: string; save: boolean; title: string; filters: { name: string; extensions: string[] }[] }) => Promise<string | null>;
 
-function hosts(limits: Partial<HostLimits> = {}, options: { memory?: number; callOut?: (from: string, id: string, args: JsonObject) => Promise<never>; runFor?: (from: string, command: string, args: JsonObject, tab: number | undefined) => Promise<never>; pick?: Pick } = {}) {
+function hosts(
+  limits: Partial<HostLimits> = {},
+  options: {
+    memory?: number;
+    callOut?: (from: string, id: string, args: JsonObject) => Promise<never>;
+    runFor?: (from: string, command: string, args: JsonObject, tab: number | undefined) => Promise<never>;
+    pick?: Pick;
+  } = {},
+) {
   const made: Fake[] = [];
   const said: string[] = [];
   const watchers: (() => void)[] = [];
@@ -81,7 +89,12 @@ describe('Hosts', () => {
   // A command whose change for a program the person refused says so, as it does from a tab.
   it("keeps a command's refused failure, and calls any other failed", async () => {
     const { h } = hosts();
-    h.sync([spec("cadflow.commands.handle('acme.no', () => { throw Object.assign(new Error('You said no.'), { code: 'refused' }); }); cadflow.commands.handle('acme.odd', () => { throw Object.assign(new Error('Odd.'), { code: 'odd' }); });", { commands: ['acme.no', 'acme.odd'] })]);
+    h.sync([
+      spec(
+        "cadflow.commands.handle('acme.no', () => { throw Object.assign(new Error('You said no.'), { code: 'refused' }); }); cadflow.commands.handle('acme.odd', () => { throw Object.assign(new Error('Odd.'), { code: 'odd' }); });",
+        { commands: ['acme.no', 'acme.odd'] },
+      ),
+    ]);
     await expect(h.run('acme', 'acme.no', {})).rejects.toMatchObject({ code: 'refused', message: expect.stringContaining('You said no.') });
     await expect(h.run('acme', 'acme.odd', {})).rejects.toMatchObject({ code: 'failed' });
   });
@@ -102,15 +115,22 @@ describe('Hosts', () => {
   // As page code's are: the error the caller gets, at its place in the developer's source, with what
   // it was given; one the manifest does not list is a fault the person hears of.
   it('logs a function that threw at its place in your source, as the caller gets it', async () => {
-    const code = "function deep(why, code) {\n  throw Object.assign(new Error(why), { code });\n}\ncadflow.functions.handle('acme.go', (args) => deep(args.why, args.code));";
+    const code =
+      "function deep(why, code) {\n  throw Object.assign(new Error(why), { code });\n}\ncadflow.functions.handle('acme.go', (args) => deep(args.why, args.code));";
     const { h, entries, said, logged } = hosts();
     h.sync([spec(code)]);
     const go = fn('acme.go', { 'no-parts': 'There are no parts.' });
     expect(await h.call('acme', go, { why: 'None.', code: 'no-parts' }, 'globex')).toEqual({ error: { code: 'no-parts', message: 'None.' } });
     expect(await h.call('acme', go, { why: 'Odd.', code: 'odd' }, 'globex')).toEqual({ error: { code: 'failed', message: 'Odd.' } });
     const [listed, odd] = (await entries()).filter((e) => e.kind === 'function');
-    expect(listed).toMatchObject({ name: 'acme.go', error: { code: 'no-parts', message: 'None.', at: 'src/host.ts:2:23' }, values: { why: 'None.', code: 'no-parts' } });
-    expect(odd).toMatchObject({ error: { code: 'failed', message: 'Odd.', at: 'src/host.ts:2:23', stack: ['src/host.ts:2:23', expect.stringMatching(/^src\/host\.ts:4:/)] } });
+    expect(listed).toMatchObject({
+      name: 'acme.go',
+      error: { code: 'no-parts', message: 'None.', at: 'src/host.ts:2:23' },
+      values: { why: 'None.', code: 'no-parts' },
+    });
+    expect(odd).toMatchObject({
+      error: { code: 'failed', message: 'Odd.', at: 'src/host.ts:2:23', stack: ['src/host.ts:2:23', expect.stringMatching(/^src\/host\.ts:4:/)] },
+    });
     expect(said).toEqual(['Acme: Odd.']);
     expect(logged).toContain('error acme: Odd at src/host.ts:2:23, in acme.go. It was given: {"why":"Odd.","code":"odd"}');
   });
@@ -132,7 +152,13 @@ describe('Hosts', () => {
     const { h, entries, logged } = hosts();
     h.sync([spec('const a = 1;\nnull.boom;')]);
     await h.call('acme', fn('acme.go'), {}, 'globex');
-    expect(await entries()).toEqual([expect.objectContaining({ kind: 'started', name: 'host', error: expect.objectContaining({ message: expect.stringContaining('null'), at: 'src/host.ts:2:6' }) })]);
+    expect(await entries()).toEqual([
+      expect.objectContaining({
+        kind: 'started',
+        name: 'host',
+        error: expect.objectContaining({ message: expect.stringContaining('null'), at: 'src/host.ts:2:6' }),
+      }),
+    ]);
     expect(logged).toContainEqual(expect.stringMatching(/^error acme: .*null.* at src\/host\.ts:2:6, as it started\.$/));
   });
 
@@ -167,7 +193,9 @@ describe('Hosts', () => {
       await until(() => h.state('acme')?.state !== 'running');
     }
     expect(h.state('acme')).toEqual({ state: 'off', problem: expect.stringContaining('stopped twice') });
-    expect(await h.call('acme', fn('acme.go'), { n: 1 }, 'globex')).toEqual({ error: { code: 'host-off', message: expect.stringContaining('Turn Acme off and on') } });
+    expect(await h.call('acme', fn('acme.go'), { n: 1 }, 'globex')).toEqual({
+      error: { code: 'host-off', message: expect.stringContaining('Turn Acme off and on') },
+    });
     expect(said.at(-1)).toBe('The host of Acme quit unexpectedly again, so cadflow left it off.');
     expect(made).toHaveLength(2);
     h.sync([spec(answers, { revision: 2 })]);
@@ -194,14 +222,18 @@ describe('Hosts', () => {
     const waiting = h.call('acme', fn('acme.go'), {}, 'globex');
     await until(() => h.state('acme')?.state === 'running');
     made[0]!.hung = true;
-    expect(await waiting).toEqual({ error: { code: 'host-stopped', message: 'The host of Acme stopped before it answered: it stopped answering for 0 seconds.' } });
+    expect(await waiting).toEqual({
+      error: { code: 'host-stopped', message: 'The host of Acme stopped before it answered: it stopped answering for 0 seconds.' },
+    });
     expect(made[0]!.alive).toBe(false);
   });
 
   it('stops a host that uses more memory than it may', async () => {
     const { h, made } = hosts({ checkEvery: 10, memory: 1000 }, { memory: 2000 });
     h.sync([spec("cadflow.functions.handle('acme.go', () => new Promise(() => {}));")]);
-    expect(await h.call('acme', fn('acme.go'), {}, 'globex')).toEqual({ error: { code: 'host-stopped', message: 'The host of Acme stopped before it answered: it used more than 0 MB of memory.' } });
+    expect(await h.call('acme', fn('acme.go'), {}, 'globex')).toEqual({
+      error: { code: 'host-stopped', message: 'The host of Acme stopped before it answered: it used more than 0 MB of memory.' },
+    });
     expect(made[0]!.alive).toBe(false);
   });
 
@@ -237,7 +269,20 @@ describe('Hosts', () => {
   });
 
   it('answers a call with an error when the host cannot start', async () => {
-    const h = new Hosts({ spawn: () => { throw new Error('no process'); }, log: () => {}, say: () => {}, packageLog: new PackageLog(), locate: () => [], onChange: () => {}, callOut: async () => ({ value: null }), runFor: async () => ({ value: {} }), notify: () => {}, serve: async () => ({ value: null }) });
+    const h = new Hosts({
+      spawn: () => {
+        throw new Error('no process');
+      },
+      log: () => {},
+      say: () => {},
+      packageLog: new PackageLog(),
+      locate: () => [],
+      onChange: () => {},
+      callOut: async () => ({ value: null }),
+      runFor: async () => ({ value: {} }),
+      notify: () => {},
+      serve: async () => ({ value: null }),
+    });
     h.sync([spec(answers)]);
     expect(await h.call('acme', fn('acme.go'), {}, 'globex')).toEqual({ error: { code: 'failed', message: expect.stringContaining('no process') } });
   });
@@ -263,7 +308,13 @@ describe('Hosts', () => {
       const { part } = files();
       const asked: unknown[] = [];
       const { h } = hosts({}, { pick: async (request) => (asked.push(request), part) });
-      h.sync([spec(tryIt("const file = await cadflow.files.pick({ title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] }); return [file.name, await cadflow.files.read(file)];"))]);
+      h.sync([
+        spec(
+          tryIt(
+            "const file = await cadflow.files.pick({ title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] }); return [file.name, await cadflow.files.read(file)];",
+          ),
+        ),
+      ]);
       expect(await h.call('acme', fn('acme.go'), {}, 'globex')).toEqual({ value: ['bracket.csv', 'bolt,2'] });
       expect(asked).toEqual([{ package: 'Acme', save: false, title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] }]);
     });
@@ -286,7 +337,10 @@ describe('Hosts', () => {
       made[0]!.fromHost({ type: 'writePicked', call: 901, picked, text: '€'.repeat(17_500_000), as: 'utf8' });
       made[0]!.fromHost({ type: 'writePicked', call: 902, picked, text: 'not base64!', as: 'base64' });
       await vi.waitUntil(() => answers.filter((m) => m.type === 'answer').length === 2, { timeout: 10_000 });
-      expect(answers.filter((m) => m.type === 'answer').map((m) => [m.call, 'error' in m ? m.error?.code : 'written'])).toEqual([[901, 'too-large'], [902, 'invalid-args']]);
+      expect(answers.filter((m) => m.type === 'answer').map((m) => [m.call, 'error' in m ? m.error?.code : 'written'])).toEqual([
+        [901, 'too-large'],
+        [902, 'invalid-args'],
+      ]);
       expect(existsSync(other)).toBe(false);
     });
 
@@ -294,7 +348,13 @@ describe('Hosts', () => {
       const { dir } = files();
       for (const save of [false, true]) {
         const { h } = hosts({}, { pick: async () => dir });
-        h.sync([spec(tryIt(`const file = await cadflow.files.pick({ save: ${save} }); return ${save} ? await cadflow.files.write(file, 'x') : await cadflow.files.read(file);`))]);
+        h.sync([
+          spec(
+            tryIt(
+              `const file = await cadflow.files.pick({ save: ${save} }); return ${save} ? await cadflow.files.write(file, 'x') : await cadflow.files.read(file);`,
+            ),
+          ),
+        ]);
         expect(await h.call('acme', fn('acme.go'), {}, 'globex')).toEqual({ value: expect.stringMatching(/^not-allowed: The picked item is not a file/) });
       }
     });
@@ -310,7 +370,9 @@ describe('Hosts', () => {
     it('writes and reads a file picked to save', async () => {
       const { other } = files();
       const { h } = hosts({}, { pick: async () => other });
-      h.sync([spec(tryIt("const file = await cadflow.files.pick({ save: true }); await cadflow.files.write(file, 'nut,1'); return await cadflow.files.read(file);"))]);
+      h.sync([
+        spec(tryIt("const file = await cadflow.files.pick({ save: true }); await cadflow.files.write(file, 'nut,1'); return await cadflow.files.read(file);")),
+      ]);
       expect(await h.call('acme', fn('acme.go'), {}, 'globex')).toEqual({ value: 'nut,1' });
       expect(readFileSync(other, 'utf8')).toBe('nut,1');
     });
@@ -318,7 +380,13 @@ describe('Hosts', () => {
     it('writes and reads the bytes of a file picked to save as base64, and refuses text that is not base64', async () => {
       const { other } = files();
       const { h } = hosts({}, { pick: async () => other });
-      h.sync([spec(tryIt("const file = await cadflow.files.pick({ save: true }); await cadflow.files.write(file, 'AAH/', { as: 'base64' }); const bad = await cadflow.files.write(file, 'not base64!', { as: 'base64' }).catch((e) => e.code); return [await cadflow.files.read(file, { as: 'base64' }), bad];"))]);
+      h.sync([
+        spec(
+          tryIt(
+            "const file = await cadflow.files.pick({ save: true }); await cadflow.files.write(file, 'AAH/', { as: 'base64' }); const bad = await cadflow.files.write(file, 'not base64!', { as: 'base64' }).catch((e) => e.code); return [await cadflow.files.read(file, { as: 'base64' }), bad];",
+          ),
+        ),
+      ]);
       expect(await h.call('acme', fn('acme.go'), {}, 'globex')).toEqual({ value: ['AAH/', 'invalid-args'] });
       expect([...readFileSync(other)]).toEqual([0, 1, 255]);
     });
@@ -327,7 +395,13 @@ describe('Hosts', () => {
       const { part, other } = files();
       writeFileSync(other, 'secret');
       const { h } = hosts({}, { pick: async () => part });
-      h.sync([spec(tryIt(`await cadflow.files.pick(); const a = await cadflow.files.read(${JSON.stringify(other)}).catch((e) => e.code); const b = await cadflow.files.read({ picked: 2, name: 'other.csv' }).catch((e) => e.code); return [a, b];`))]);
+      h.sync([
+        spec(
+          tryIt(
+            `await cadflow.files.pick(); const a = await cadflow.files.read(${JSON.stringify(other)}).catch((e) => e.code); const b = await cadflow.files.read({ picked: 2, name: 'other.csv' }).catch((e) => e.code); return [a, b];`,
+          ),
+        ),
+      ]);
       expect(await h.call('acme', fn('acme.go'), {}, 'globex')).toEqual({ value: ['not-allowed', 'file-not-found'] });
     });
 
@@ -336,7 +410,11 @@ describe('Hosts', () => {
       writeFileSync(other, 'picked later');
       const picks = [part, other];
       const { h, until } = hosts({ idle: 20 }, { pick: async () => picks.shift()! });
-      h.sync([spec("cadflow.functions.handle('acme.go', async (args) => { if (args.pick) return (await cadflow.files.pick()).picked; return cadflow.files.read({ picked: args.n, name: 'x' }).catch((e) => e.code); });")]);
+      h.sync([
+        spec(
+          "cadflow.functions.handle('acme.go', async (args) => { if (args.pick) return (await cadflow.files.pick()).picked; return cadflow.files.read({ picked: args.n, name: 'x' }).catch((e) => e.code); });",
+        ),
+      ]);
       const n = (await h.call('acme', fn('acme.go'), { pick: true }, 'globex')) as { value: number };
       await until(() => h.state('acme')?.state === 'stopped');
       await h.call('acme', fn('acme.go'), { pick: true }, 'globex');
@@ -403,7 +481,10 @@ describe('Hosts', () => {
       await until(() => h.tasks().length === 1);
       const going = h.call('acme', fn('acme.go'), { cancel: true }, 'globex');
       await until(() => h.tasks().length === 2);
-      expect(h.tasks().map((t) => [t.id, t.cancelable])).toEqual([['acme/1', false], ['acme/2', true]]);
+      expect(h.tasks().map((t) => [t.id, t.cancelable])).toEqual([
+        ['acme/1', false],
+        ['acme/2', true],
+      ]);
       expect(h.cancel()).toBe(true);
       expect(h.tasks().map((t) => t.id)).toEqual(['acme/1']);
       expect(await going).toEqual({ value: 'stopped at 1' });
@@ -416,12 +497,22 @@ describe('Hosts', () => {
 
     it('cancels the newest note of all the hosts, whichever host started first', async () => {
       const made = hosts();
-      const notes = (id: string) => spec(`cadflow.functions.handle('${id}.note', () => { cadflow.screen.progress('Waiting', { onCancel: () => {} }); });`, { id, name: id, functions: [`${id}.note`] });
+      const notes = (id: string) =>
+        spec(`cadflow.functions.handle('${id}.note', () => { cadflow.screen.progress('Waiting', { onCancel: () => {} }); });`, {
+          id,
+          name: id,
+          functions: [`${id}.note`],
+        });
       made.h.sync([notes('alpha'), notes('beta')]);
       for (const id of ['alpha', 'beta', 'alpha']) await made.h.call(id, fn(`${id}.note`), {}, 'globex');
       await made.until(() => made.h.tasks().length === 3);
       expect(made.h.cancel()).toBe(true);
-      expect(made.h.tasks().map((t) => t.id).toSorted()).toEqual(['alpha/1', 'beta/1']);
+      expect(
+        made.h
+          .tasks()
+          .map((t) => t.id)
+          .toSorted(),
+      ).toEqual(['alpha/1', 'beta/1']);
     });
 
     it('keeps a canceled note away when an update to it was already on its way', async () => {

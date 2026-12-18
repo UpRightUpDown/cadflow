@@ -32,7 +32,11 @@ interface Kept {
 const kept = 100;
 
 const sameModel = (a: Observation, b: Observation) =>
-  a.documentId === b.documentId && a.workspaceId === b.workspaceId && a.elementId === b.elementId && a.configuration === b.configuration && a.microversion === b.microversion;
+  a.documentId === b.documentId &&
+  a.workspaceId === b.workspaceId &&
+  a.elementId === b.elementId &&
+  a.configuration === b.configuration &&
+  a.microversion === b.microversion;
 
 /** Why the tab shows something other than the proposal's model, in words, or null when it shows that model, edited or not. */
 function elsewhere(was: Observation, now: Observation): string | null {
@@ -101,7 +105,8 @@ export class Proposals {
     // or a Drawing with no model to read. The same tab in another configuration or microversion is
     // the target changed, as model reads answer.
     const targeted = (error: unknown): never => {
-      if (named && error instanceof OperationError && error.code === 'wrong-place') throw new OperationError('wrong-target', `The tab on screen is not the one the observation is of: ${error.message}`);
+      if (named && error instanceof OperationError && error.code === 'wrong-place')
+        throw new OperationError('wrong-target', `The tab on screen is not the one the observation is of: ${error.message}`);
       throw error;
     };
     // Named edges whose tab moved away during the checks are the wrong target, not a changed model or
@@ -118,8 +123,10 @@ export class Proposals {
     if (named) {
       const away = elsewhere({ ...named, configuration: before.configuration }, before);
       if (away) throw new OperationError('wrong-target', `The tab on screen is not the one the observation is of: ${away}`);
-      if (named.microversion !== before.microversion) throw new OperationError('stale', 'The model changed since the observation the edges were named in. Read it again.');
-      if (named.configuration !== before.configuration) throw new OperationError('stale', 'Another configuration shows since the observation the edges were named in. Read it again.');
+      if (named.microversion !== before.microversion)
+        throw new OperationError('stale', 'The model changed since the observation the edges were named in. Read it again.');
+      if (named.configuration !== before.configuration)
+        throw new OperationError('stale', 'Another configuration shows since the observation the edges were named in. Read it again.');
     }
     if (before.place !== 'partStudio') throw new OperationError('wrong-place', 'A fillet is proposed in a Part Studio, and the tab on screen is an Assembly.');
     const read = await this.#world.read(page, 'cadflow.partStudio.geometry', { ids: edges }).catch(async (error: unknown) => {
@@ -186,7 +193,9 @@ export class Proposals {
   discard(id: string, viewer: Viewer): Proposal {
     const k = this.#find(id, viewer);
     // A stale proposal can be discarded too, so whoever tidies the list needs no check first.
-    return k.proposal.state !== 'discarded' ? this.#end(k, 'discarded', viewer === undefined ? 'You discarded it.' : 'A program discarded it.') : structuredClone(k.proposal);
+    return k.proposal.state !== 'discarded'
+      ? this.#end(k, 'discarded', viewer === undefined ? 'You discarded it.' : 'A program discarded it.')
+      : structuredClone(k.proposal);
   }
 
   /** Checks the proposal, then refuses: cadflow sends nothing to Onshape for a proposal. */

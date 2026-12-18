@@ -16,16 +16,37 @@ const named = (edge: Edge<'length'>) => [...(edge.path ?? []), edge.id].join(' /
 function drawFound(found: Found) {
   const h = cadflow.screen.React.createElement;
   const { edges, short, skipped, under } = found;
-  const others = skipped.length === 0 ? null : h('p', { className: 'text-muted-foreground' }, `${skipped.length} selected ${skipped.length === 1 ? 'item is not an edge' : 'items are not edges'}, so ${skipped.length === 1 ? 'it was' : 'they were'} left out.`);
+  const others =
+    skipped.length === 0
+      ? null
+      : h(
+          'p',
+          { className: 'text-muted-foreground' },
+          `${skipped.length} selected ${skipped.length === 1 ? 'item is not an edge' : 'items are not edges'}, so ${skipped.length === 1 ? 'it was' : 'they were'} left out.`,
+        );
   // No edge selected and no edge short are different answers, so they read differently.
   if (edges.length === 0) return h('div', { className: 'flex flex-col gap-2' }, h('p', { role: 'status' }, 'Select edges to measure them.'), others);
-  const counted = short.length === 0 ? `No edge is shorter than ${under}.` : `${short.length} of ${edges.length} ${edges.length === 1 ? 'edge is' : 'edges are'} shorter than ${under}.`;
+  const counted =
+    short.length === 0
+      ? `No edge is shorter than ${under}.`
+      : `${short.length} of ${edges.length} ${edges.length === 1 ? 'edge is' : 'edges are'} shorter than ${under}.`;
   return h(
     'div',
     { className: 'flex flex-col gap-2' },
     h('p', { role: 'status' }, counted),
     short.length > 0 &&
-      h('ul', { className: 'flex flex-col gap-1', 'aria-label': 'Short edges' }, ...short.map((edge) => h('li', { key: named(edge), className: 'flex justify-between gap-2' }, h('span', { className: 'font-mono' }, named(edge)), h('span', { className: 'tabular-nums' }, `${edge.length}`)))),
+      h(
+        'ul',
+        { className: 'flex flex-col gap-1', 'aria-label': 'Short edges' },
+        ...short.map((edge) =>
+          h(
+            'li',
+            { key: named(edge), className: 'flex justify-between gap-2' },
+            h('span', { className: 'font-mono' }, named(edge)),
+            h('span', { className: 'tabular-nums' }, `${edge.length}`),
+          ),
+        ),
+      ),
     others,
   );
 }

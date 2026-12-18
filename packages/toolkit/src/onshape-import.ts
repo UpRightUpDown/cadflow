@@ -38,7 +38,13 @@ export function importKit(world: PageWorld): void {
     uploadService: () => {
       const found = injector().UploadService as Any | undefined;
       if (found == null) throw new Missing('Not found.');
-      if (!has(found, 'uploadFilesWithImportOptions', 'getPrespecifiedUnit') || !has(found.TranslationOptionsService, 'someFilesCanSpecifyUnits') || typeof found.uploadsById !== 'object' || found.uploadsById === null) throw shapeless();
+      if (
+        !has(found, 'uploadFilesWithImportOptions', 'getPrespecifiedUnit') ||
+        !has(found.TranslationOptionsService, 'someFilesCanSpecifyUnits') ||
+        typeof found.uploadsById !== 'object' ||
+        found.uploadsById === null
+      )
+        throw shapeless();
       return found;
     },
     // The page's event bus, which tells of each upload and hands round each poll of notifications.
@@ -54,8 +60,12 @@ export function importKit(world: PageWorld): void {
   // and add its tabs, so the next one also waits for it to end, up to the same time again.
   let queue: Promise<unknown> = Promise.resolve();
   let lingering: Promise<unknown> = Promise.resolve();
-  const plain = (html: unknown) => String(html ?? '').replace(/<[^>]*>/g, '').trim();
-  const tabsOf = (model: { getElements(): Tab[] }) => model.getElements().map((tab) => ({ elementId: String(tab.get('elementId')), name: String(tab.get('name')), type: Number(tab.get('elementType')) }));
+  const plain = (html: unknown) =>
+    String(html ?? '')
+      .replace(/<[^>]*>/g, '')
+      .trim();
+  const tabsOf = (model: { getElements(): Tab[] }) =>
+    model.getElements().map((tab) => ({ elementId: String(tab.get('elementId')), name: String(tab.get('name')), type: Number(tab.get('elementType')) }));
 
   function bytesOf(data: unknown): Uint8Array<ArrayBuffer> {
     if (typeof data !== 'string' || data.length === 0) throw new RangeError("Give the file's contents in base64 as file.data.");
@@ -75,17 +85,21 @@ export function importKit(world: PageWorld): void {
 
   async function importFile(args: Any): Promise<unknown> {
     const given = args.file as Any | undefined;
-    if (typeof given !== 'object' || given === null || typeof given.name !== 'string' || given.name.trim() === '' || given.name.length > 255) throw new RangeError("Give the file as { name, data }: its name, such as 'bracket.step', and its contents in base64.");
+    if (typeof given !== 'object' || given === null || typeof given.name !== 'string' || given.name.trim() === '' || given.name.length > 255)
+      throw new RangeError("Give the file as { name, data }: its name, such as 'bracket.step', and its contents in base64.");
     const name = given.name;
     const unknown = Object.keys(args).find((key) => key !== 'file' && key !== 'workspaceId' && !choices.includes(key));
     if (unknown) throw new RangeError(`Import takes no ${unknown}. It takes ${choices.join(', ')}.`);
-    for (const key of choices) if (key !== 'units' && args[key] !== undefined && typeof args[key] !== 'boolean') throw new RangeError(`Give ${key} as true or false.`);
-    if (args.singlePartStudio === true && (args.composite === true || args.joinSurfaces === true)) throw new RangeError('A file combined into a single Part Studio takes neither composite nor joinSurfaces, as in the dialog.');
+    for (const key of choices)
+      if (key !== 'units' && args[key] !== undefined && typeof args[key] !== 'boolean') throw new RangeError(`Give ${key} as true or false.`);
+    if (args.singlePartStudio === true && (args.composite === true || args.joinSurfaces === true))
+      throw new RangeError('A file combined into a single Part Studio takes neither composite nor joinSurfaces, as in the dialog.');
     const bytes = bytesOf(given.data);
     const model = use('documentModel') as { get(key: string): unknown; getElements(): Tab[] };
     // The page runtime gives the workspace open when the import was asked for.
     if (typeof args.workspaceId !== 'string') throw fail('wrong-place', 'No workspace was open when the import was asked for, so nothing was imported.');
-    if (model.get('workspaceId') !== args.workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the file was sent, so nothing was imported.');
+    if (model.get('workspaceId') !== args.workspaceId)
+      throw fail('wrong-place', 'Another workspace opened in this tab before the file was sent, so nothing was imported.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot import into it.');
     const service = use('uploadService') as Any & { uploadsById: Record<string, { _file?: unknown } | undefined> };
     const bus = use('eventBus');
@@ -94,7 +108,8 @@ export function importKit(world: PageWorld): void {
     // choice is Onshape's for the file's kind, or millimeters.
     const mesh = call(service.TranslationOptionsService, 'someFilesCanSpecifyUnits', [file]) === true;
     if (args.units !== undefined && !mesh) throw new RangeError('Only a mesh file, such as STL or OBJ, takes units: any other file says its own.');
-    if (args.units !== undefined && (typeof args.units !== 'string' || !Object.hasOwn(units, args.units))) throw new RangeError(`A mesh file's units are ${Object.keys(units).join(', ')}.`);
+    if (args.units !== undefined && (typeof args.units !== 'string' || !Object.hasOwn(units, args.units)))
+      throw new RangeError(`A mesh file's units are ${Object.keys(units).join(', ')}.`);
     const unit = mesh ? (args.units === undefined ? String(call(service, 'getPrespecifiedUnit', [file]) || 'Millimeter') : units[args.units as string]!) : '';
     const documentId = String(model.get('documentId'));
     const workspaceId = String(model.get('workspaceId'));
@@ -156,7 +171,8 @@ export function importKit(world: PageWorld): void {
         }
       }),
       listen('FILE_UPLOAD_ERROR', (event) => {
-        if (uploadId && String(event.uploadId) === uploadId) settle(fail('rejected', `Onshape refused the file: ${plain(event.message) || String(event.status ?? 'no reason given')}`));
+        if (uploadId && String(event.uploadId) === uploadId)
+          settle(fail('rejected', `Onshape refused the file: ${plain(event.message) || String(event.status ?? 'no reason given')}`));
       }),
       listen('FILE_UPLOAD_SUCCESS', (event) => {
         if (!uploadId || String(event.uploadId) !== uploadId) return;
@@ -173,7 +189,13 @@ export function importKit(world: PageWorld): void {
           if (raw.eventKey !== translationKey) continue;
           const state = String((raw.upload as Any | undefined)?.state ?? '');
           const stages = Object.values((raw.stageResultMap as Any | undefined) ?? {}).map(String);
-          if (/failed/i.test(state) || stages.some((stage) => /FAIL/.test(stage))) settle(fail('rejected', `Onshape could not import the file: ${plain(raw.message) || 'its translation failed.'} Its file tab stays in the document, as Onshape leaves it.`));
+          if (/failed/i.test(state) || stages.some((stage) => /FAIL/.test(stage)))
+            settle(
+              fail(
+                'rejected',
+                `Onshape could not import the file: ${plain(raw.message) || 'its translation failed.'} Its file tab stays in the document, as Onshape leaves it.`,
+              ),
+            );
           else if (state === 'documentImportSuccess') settle({ link: String(raw.importedDocumentLink ?? '') });
         }
       }),
@@ -187,7 +209,10 @@ export function importKit(world: PageWorld): void {
     // An import that ends without its tabs holds the next one until they come, or for the same time again.
     const hold = (until: Promise<unknown>) => {
       lingers = true;
-      lingering = until.catch(() => undefined).finally(cleanUp).catch(() => undefined);
+      lingering = until
+        .catch(() => undefined)
+        .finally(cleanUp)
+        .catch(() => undefined);
     };
     // The tab the notification links to reaches the page a moment later, as Onshape tells of its new
     // tabs; the rest come with it.
@@ -235,9 +260,20 @@ export function importKit(world: PageWorld): void {
     const within = <T>(promise: Promise<T>, ms: number, message: string) =>
       Promise.race([promise, new Promise<never>((_, reject) => timers.push(setTimeout(() => reject(fail('failed', message)), ms)))]);
     try {
-      call(service, 'uploadFilesWithImportOptions', [file], { documentId, workspaceId, documentName, insideDocument: true, uploadType: intoDocument, processingOptions });
+      call(service, 'uploadFilesWithImportOptions', [file], {
+        documentId,
+        workspaceId,
+        documentName,
+        insideDocument: true,
+        uploadType: intoDocument,
+        processingOptions,
+      });
       await within(start, startWithin, 'Onshape did not start the upload in time. Nothing was imported.');
-      const ended = await within(done, importWithin, 'Onshape did not finish importing in time. It may still: its notifications say when, and the new tabs appear in the document.').catch((error: unknown) => {
+      const ended = await within(
+        done,
+        importWithin,
+        'Onshape did not finish importing in time. It may still: its notifications say when, and the new tabs appear in the document.',
+      ).catch((error: unknown) => {
         hold(within(done, importWithin, '').then((late) => (late && !(late instanceof Failure) ? arrives(late.link) : undefined)));
         throw error;
       });

@@ -20,7 +20,7 @@ describe('NumberField', () => {
     expect(html).toMatch(/>mm</);
   });
 
-  it("keeps the unit when the screen points the field at its own note too", () => {
+  it('keeps the unit when the screen points the field at its own note too', () => {
     const html = renderToStaticMarkup(h(NumberField, { unit: 'mm', 'aria-describedby': 'gap-error' }));
     expect(html).toMatch(/aria-describedby="gap-error [^"]+"/);
   });
@@ -98,7 +98,10 @@ describe('the color picker', () => {
     expect(run('#e0792f', [{ type: 'open' }, { type: 'close' }]).sent).toEqual([]);
     expect(run('#e0792f', [{ type: 'open' }, { type: 'let go', to: green }, { type: 'close' }]).sent).toEqual(['#2f9e6a']);
     // Moved back to the first color before the screen answers, it sends that color again.
-    expect(run('#e0792f', [{ type: 'open' }, { type: 'let go', to: green }, { type: 'move', to: hexToHsv('#e0792f') }, { type: 'close' }]).sent).toEqual(['#2f9e6a', '#e0792f']);
+    expect(run('#e0792f', [{ type: 'open' }, { type: 'let go', to: green }, { type: 'move', to: hexToHsv('#e0792f') }, { type: 'close' }]).sent).toEqual([
+      '#2f9e6a',
+      '#e0792f',
+    ]);
   });
 
   it('keeps its own color while open, whatever value comes from outside', () => {

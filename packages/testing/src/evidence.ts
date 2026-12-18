@@ -72,7 +72,8 @@ export function writeEvidence(): string {
     const lines = [`### Scenario \`${scenario.name}\` ${scenario.failure === undefined ? 'passed' : 'failed'}`, ''];
     if (scenario.failure !== undefined) lines.push(...fenced(scenario.failure), '');
     if (scenario.seen.length > 0) lines.push(...fenced(scenario.seen.join('\n')), '');
-    for (const file of scenario.recordings) lines.push(`**${file.slice(scenario.name.length + 1, -4)}**`, '', `<img src="${file}" alt="${file}" width="640">`, '');
+    for (const file of scenario.recordings)
+      lines.push(`**${file.slice(scenario.name.length + 1, -4)}**`, '', `<img src="${file}" alt="${file}" width="640">`, '');
     if (scenario.pictures.length > 0) {
       lines.push(`<details open><summary>Pictures (${scenario.pictures.length})</summary>`, '');
       for (const file of scenario.pictures) lines.push(`<img src="${file}" alt="${file}" title="${file}" width="400">`);

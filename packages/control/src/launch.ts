@@ -96,7 +96,12 @@ export async function launch(options: {
     return await new Promise<Launched>((resolve, reject) => {
       // Windows stops drawing a window it thinks is covered, such as on a locked screen, and a tab
       // that is not drawn cannot be pictured, so a launched app keeps drawing, shown or not.
-      const child = spawn(command, [...args, ...(options.args ?? []), '--disable-features=CalculateNativeWinOcclusion'], { env: childEnv(env, options), detached, stdio: 'ignore', windowsHide: false });
+      const child = spawn(command, [...args, ...(options.args ?? []), '--disable-features=CalculateNativeWinOcclusion'], {
+        env: childEnv(env, options),
+        detached,
+        stdio: 'ignore',
+        windowsHide: false,
+      });
       const timer = setTimeout(() => {
         const message = `cadflow did not start within ${longestStart / 1000} seconds, and may still be open. See ${join(userFolder, 'logs')}.`;
         finish(() => reject(new Error(message)));

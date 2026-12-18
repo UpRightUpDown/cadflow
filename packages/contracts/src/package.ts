@@ -10,7 +10,30 @@ import { fieldName, problemWith, sameShape, valueType } from './value-type.ts';
 // list, turn on, turn off and reload them.
 
 /** The first words of ids that belong to cadflow itself, so no package can take one of its names. */
-export const reservedIds = ['address', 'app', 'bars', 'cadflow', 'commands', 'keys', 'layout', 'logs', 'outside', 'packages', 'page', 'palette', 'programs', 'screen', 'search', 'settings', 'shell', 'tabs', 'toolkit', 'tour', 'updates', 'window'];
+export const reservedIds = [
+  'address',
+  'app',
+  'bars',
+  'cadflow',
+  'commands',
+  'keys',
+  'layout',
+  'logs',
+  'outside',
+  'packages',
+  'page',
+  'palette',
+  'programs',
+  'screen',
+  'search',
+  'settings',
+  'shell',
+  'tabs',
+  'toolkit',
+  'tour',
+  'updates',
+  'window',
+];
 
 /**
  * cadflow's events, by name: a before-event runs through its listeners as a chain
@@ -45,7 +68,14 @@ export const packageId = z
 export const place = z.enum(['app', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
 export type Place = z.infer<typeof place>;
 /** Each place as the person reads it. */
-export const placeNames: Record<Place, string> = { app: 'Anywhere', onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies', variableStudio: 'Variable Studios', drawing: 'Drawings' };
+export const placeNames: Record<Place, string> = {
+  app: 'Anywhere',
+  onshape: 'Onshape documents',
+  partStudio: 'Part Studios',
+  assembly: 'Assemblies',
+  variableStudio: 'Variable Studios',
+  drawing: 'Drawings',
+};
 
 const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'Use dotted words, such as acme.views.turn');
 const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
@@ -64,19 +94,31 @@ const manifestCommand = z
     id: ownId.describe("The command's id: your package's id, a dot, then a name of its own, such as acme.count"),
     title: z.string().min(1).max(80).describe('What the palette and the Keys screen show, such as Count the features'),
     places: z
-      .array(place.describe('onshape is any Onshape document; partStudio, assembly, variableStudio and drawing are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code'))
+      .array(
+        place.describe(
+          'onshape is any Onshape document; partStudio, assembly, variableStudio and drawing are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code',
+        ),
+      )
       .min(1)
       .default(['onshape'])
       .describe('Where it works. cadflow offers it and runs its keys only there. app cannot be listed with another place'),
     keys: suggestedKeys,
     args: objectType
       .optional()
-      .describe("The arguments it takes, as an object type. cadflow fills in defaults, then refuses a run whose arguments do not fit, before any package's handler sees them and again after. Without it, it takes any object, unchecked"),
-    result: valueType.optional().describe('What it answers. cadflow refuses an answer that does not fit, from your code or from a package in its chain. Without it, the answer can be any JSON'),
+      .describe(
+        "The arguments it takes, as an object type. cadflow fills in defaults, then refuses a run whose arguments do not fit, before any package's handler sees them and again after. Without it, it takes any object, unchecked",
+      ),
+    result: valueType
+      .optional()
+      .describe(
+        'What it answers. cadflow refuses an answer that does not fit, from your code or from a package in its chain. Without it, the answer can be any JSON',
+      ),
     defaults: z
       .record(fieldName, z.union([z.string(), z.number(), z.boolean()]))
       .optional()
-      .describe('A value for each field of `args` a caller may leave out, such as { "under": 2 }. Each names a string, number, integer or boolean field of `args` and fits it'),
+      .describe(
+        'A value for each field of `args` a caller may leave out, such as { "under": 2 }. Each names a string, number, integer or boolean field of `args` and fits it',
+      ),
     picks: z
       .record(fieldName, z.literal('edges'))
       .optional()
@@ -85,33 +127,53 @@ const manifestCommand = z
       ),
   })
   .strict()
-  .refine((c) => !c.places.includes('app') || c.places.length === 1, { message: 'app runs in the host, so it cannot share a command with a place in a tab', path: ['places'] })
+  .refine((c) => !c.places.includes('app') || c.places.length === 1, {
+    message: 'app runs in the host, so it cannot share a command with a place in a tab',
+    path: ['places'],
+  })
   .superRefine((c, context) => {
     // A key gives no arguments, so a command that must be given some has none.
     const given = (name: string) => c.defaults !== undefined && Object.hasOwn(c.defaults, name);
     const needed = (c.args?.required ?? []).filter((name) => !given(name));
     if (c.keys && c.keys.length > 0 && needed.length > 0)
-      context.addIssue({ code: 'custom', path: ['keys'], message: `A key gives no arguments, and ${c.id} needs ${needed.join(', ')}. Give each a default, or suggest no keys` });
+      context.addIssue({
+        code: 'custom',
+        path: ['keys'],
+        message: `A key gives no arguments, and ${c.id} needs ${needed.join(', ')}. Give each a default, or suggest no keys`,
+      });
     const argOf = (name: string) => (c.args?.properties && Object.hasOwn(c.args.properties, name) ? c.args.properties[name] : undefined);
     for (const name of Object.keys(c.picks ?? {})) {
       const at = ['picks', name];
       if (!argOf(name)) context.addIssue({ code: 'custom', path: at, message: `${name} is not a field of args` });
-      else if (c.args?.required?.includes(name)) context.addIssue({ code: 'custom', path: at, message: `A key or the palette leaves ${name} out to pick the selection, so it cannot be required` });
-      else if (!sameShape(argOf(name)!, edgeRefsType)) context.addIssue({ code: 'custom', path: at, message: 'A pick of edges is a list of { id, path }, so a caller names edges and cadflow measures them' });
+      else if (c.args?.required?.includes(name))
+        context.addIssue({ code: 'custom', path: at, message: `A key or the palette leaves ${name} out to pick the selection, so it cannot be required` });
+      else if (!sameShape(argOf(name)!, edgeRefsType))
+        context.addIssue({ code: 'custom', path: at, message: 'A pick of edges is a list of { id, path }, so a caller names edges and cadflow measures them' });
     }
     if (c.picks && Object.keys(c.picks).length > 0) {
       const seen = argOf('observation');
       if (!seen || c.args?.required?.includes('observation') || !sameShape(seen, observationType))
-        context.addIssue({ code: 'custom', path: ['args', 'properties', 'observation'], message: 'A command that picks takes the observation its edges were read against, as an optional observation field' });
-      if (c.places.includes('app')) context.addIssue({ code: 'custom', path: ['picks'], message: 'The selection is in a tab, so a command in the app place picks nothing' });
+        context.addIssue({
+          code: 'custom',
+          path: ['args', 'properties', 'observation'],
+          message: 'A command that picks takes the observation its edges were read against, as an optional observation field',
+        });
+      if (c.places.includes('app'))
+        context.addIssue({ code: 'custom', path: ['picks'], message: 'The selection is in a tab, so a command in the app place picks nothing' });
     }
     for (const [name, value] of Object.entries(c.defaults ?? {})) {
       const field = c.args?.properties && Object.hasOwn(c.args.properties, name) ? c.args.properties[name] : undefined;
       if (!field) context.addIssue({ code: 'custom', path: ['defaults', name], message: `${name} is not a field of args` });
-      else if (!['string', 'number', 'integer', 'boolean'].includes(field.type)) context.addIssue({ code: 'custom', path: ['defaults', name], message: `${name} is of type ${field.type}: only a string, number, integer or boolean field takes a default` });
+      else if (!['string', 'number', 'integer', 'boolean'].includes(field.type))
+        context.addIssue({
+          code: 'custom',
+          path: ['defaults', name],
+          message: `${name} is of type ${field.type}: only a string, number, integer or boolean field takes a default`,
+        });
       else {
         const wrong = problemWith(field, value);
-        if (wrong) context.addIssue({ code: 'custom', path: ['defaults', name], message: `The default does not fit ${name}: ${wrong.replace(/^the value: /, '')}` });
+        if (wrong)
+          context.addIssue({ code: 'custom', path: ['defaults', name], message: `The default does not fit ${name}: ${wrong.replace(/^the value: /, '')}` });
       }
     }
   })
@@ -122,7 +184,11 @@ const manifestCommand = z
         id: 'acme.short',
         title: 'Find short edges',
         places: ['partStudio'],
-        args: { type: 'object', properties: { under: { type: 'number', minimum: 0, description: 'The length an edge is shorter than, in millimeters' } }, required: ['under'] },
+        args: {
+          type: 'object',
+          properties: { under: { type: 'number', minimum: 0, description: 'The length an edge is shorter than, in millimeters' } },
+          required: ['under'],
+        },
         result: { type: 'array', items: { type: 'string' } },
         defaults: { under: 2 },
       },
@@ -168,7 +234,9 @@ const settingCommon = {
     })
     .strict()
     .optional()
-    .describe('Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way'),
+    .describe(
+      'Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way',
+    ),
 };
 
 const option = z
@@ -208,7 +276,10 @@ export function settingValueOf(setting: ManifestSetting): z.ZodType<boolean | st
     case 'choice':
       return valueOfType.choice.refine((value) => setting.options.some((o) => o.value === value), 'It must be one of the options');
     case 'choices':
-      return valueOfType.choices.refine((values) => values.every((value) => setting.options.some((o) => o.value === value)) && new Set(values).size === values.length, 'Each must be one of the options, once');
+      return valueOfType.choices.refine(
+        (values) => values.every((value) => setting.options.some((o) => o.value === value)) && new Set(values).size === values.length,
+        'Each must be one of the options, once',
+      );
     case 'number':
       return valueOfType.number.refine((value) => value >= (setting.min ?? -Infinity) && value <= (setting.max ?? Infinity), 'It must be between min and max');
     default:
@@ -223,142 +294,154 @@ function defaultFits(setting: { default: unknown }, context: z.RefinementCtx): v
   for (const issue of issues) context.addIssue({ code: 'custom', path: ['default', ...issue.path], message: issue.message });
 }
 
-const manifestSetting = z.discriminatedUnion('type', [
-  z
-    .object({ ...settingCommon, type: z.literal('boolean').describe('An on/off switch'), default: valueOfType.boolean.describe('On or off until the person changes it') })
-    .strict()
-    .meta({
-      description: 'An on/off setting. Your code reads true or false',
-      examples: [{ id: 'acme.announce', title: 'Say what was counted', type: 'boolean', default: true }],
-    }),
-  z
-    .object({
-      ...settingCommon,
-      type: z.literal('choice').describe('One of a list'),
-      options,
-      default: valueOfType.choice.describe('The value chosen until the person changes it. It must be one of the options'),
-    })
-    .strict()
-    .superRefine(defaultFits)
-    .meta({
-      description: "A choice from a list. Your code reads the chosen option's value",
-      examples: [
-        {
-          id: 'acme.view',
-          title: 'View to turn to',
-          type: 'choice',
-          options: [
-            { value: 'isometric', label: 'Isometric' },
-            { value: 'top', label: 'Top' },
-          ],
-          default: 'isometric',
-        },
-      ],
-    }),
-  z
-    .object({ ...settingCommon, type: z.literal('text').describe('A line of text'), default: valueOfType.text.describe('The text until the person changes it') })
-    .strict()
-    .meta({
-      description: 'A line of text. Your code reads the text',
-      examples: [{ id: 'acme.prefix', title: 'Notice prefix', type: 'text', default: 'Acme' }],
-    }),
-  z
-    .object({
-      ...settingCommon,
-      type: z.literal('number').describe('A number, with a unit if it has one'),
-      default: valueOfType.number.describe('The number until the person changes it'),
-      min: z.number().optional().describe('The least number the person can give'),
-      max: z.number().optional().describe('The greatest number the person can give'),
-      step: z.number().positive().optional().describe('How far the arrows on the Settings screen move it, such as 0.1. The person can still type any number'),
-      unit: z.string().min(1).max(12).optional().describe('What the Settings screen shows after the number, such as mm. Your code reads the number alone'),
-    })
-    .strict()
-    .refine((s) => s.min === undefined || s.max === undefined || s.min <= s.max, { message: 'max must not be less than min', path: ['max'] })
-    .superRefine(defaultFits)
-    .meta({
-      description: 'A number. Your code reads the number',
-      examples: [{ id: 'acme.clearance', title: 'Hole clearance', type: 'number', default: 0.2, min: 0, step: 0.05, unit: 'mm' }],
-    }),
-  z
-    .object({
-      ...settingCommon,
-      type: z.literal('choices').describe('Any number of a list'),
-      options,
-      default: valueOfType.choices.describe('The values chosen until the person changes them. Each must be one of the options'),
-    })
-    .strict()
-    .superRefine(defaultFits)
-    .meta({
-      description: "Several choices from a list. Your code reads the chosen options' values",
-      examples: [
-        {
-          id: 'acme.standards',
-          title: 'Standards to offer',
-          type: 'choices',
-          options: [
-            { value: 'iso', label: 'ISO' },
-            { value: 'din', label: 'DIN' },
-          ],
-          default: ['iso'],
-        },
-      ],
-    }),
-  z
-    .object({
-      ...settingCommon,
-      type: z.literal('key').describe('Keys the person presses'),
-      default: valueOfType.key.max(100).describe('The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none'),
-    })
-    .strict()
-    .meta({
-      description:
-        'Keys the person records on the Settings screen, such as keys your own panel listens for. Your code reads them as the Keys screen writes them, or an empty text for none. cadflow runs nothing on them: a key that runs a command belongs in the command\'s keys',
-      examples: [{ id: 'acme.insert', title: 'Quick-insert key', type: 'key', default: 'Alt+Shift+I' }],
-    }),
-  z
-    .object({
-      ...settingCommon,
-      type: z.literal('color').describe('A color'),
-      default: valueOfType.color.describe('The color until the person changes it, such as #e0792f'),
-    })
-    .strict()
-    .meta({
-      description: 'A color. Your code reads it as # and six hex digits in lowercase',
-      examples: [{ id: 'acme.highlight', title: 'Highlight color', type: 'color', default: '#e0792f' }],
-    }),
-  z
-    .object({
-      ...settingCommon,
-      type: z.literal('list').describe('A list of texts the person builds up'),
-      default: valueOfType.list.describe('The list until the person changes it'),
-    })
-    .strict()
-    .meta({
-      description: 'A list of texts the person adds to and takes from. Your code reads the texts in order',
-      examples: [{ id: 'acme.prefixes', title: 'Part prefixes', type: 'list', default: ['BP-'] }],
-    }),
-  z
-    .object({
-      ...settingCommon,
-      type: z.literal('folder').describe('A folder the person chooses'),
-      default: z.literal('').default('').describe('Always empty: no folder is chosen until the person chooses one'),
-      write: z.boolean().default(false).describe('Whether your host code may also change files in the folder. Without it, it may only read them'),
-    })
-    .strict()
-    .meta({
-      description:
-        'A folder the person chooses on the Settings screen. Your code reads its full path, or an empty text while none is chosen. Your host code may read the files in it, and change them with write',
-      examples: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }],
-    }),
-  z
-    .object({ ...settingCommon, type: z.literal('secret').describe('A secret, such as an API key') })
-    .strict()
-    .meta({
-      description:
-        "A secret, such as an API key or a token, which the person types on the Settings screen or your host code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder",
-      examples: [{ id: 'acme.key', title: 'Acme API key', type: 'secret' }],
-    }),
-]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
+const manifestSetting = z
+  .discriminatedUnion('type', [
+    z
+      .object({
+        ...settingCommon,
+        type: z.literal('boolean').describe('An on/off switch'),
+        default: valueOfType.boolean.describe('On or off until the person changes it'),
+      })
+      .strict()
+      .meta({
+        description: 'An on/off setting. Your code reads true or false',
+        examples: [{ id: 'acme.announce', title: 'Say what was counted', type: 'boolean', default: true }],
+      }),
+    z
+      .object({
+        ...settingCommon,
+        type: z.literal('choice').describe('One of a list'),
+        options,
+        default: valueOfType.choice.describe('The value chosen until the person changes it. It must be one of the options'),
+      })
+      .strict()
+      .superRefine(defaultFits)
+      .meta({
+        description: "A choice from a list. Your code reads the chosen option's value",
+        examples: [
+          {
+            id: 'acme.view',
+            title: 'View to turn to',
+            type: 'choice',
+            options: [
+              { value: 'isometric', label: 'Isometric' },
+              { value: 'top', label: 'Top' },
+            ],
+            default: 'isometric',
+          },
+        ],
+      }),
+    z
+      .object({
+        ...settingCommon,
+        type: z.literal('text').describe('A line of text'),
+        default: valueOfType.text.describe('The text until the person changes it'),
+      })
+      .strict()
+      .meta({
+        description: 'A line of text. Your code reads the text',
+        examples: [{ id: 'acme.prefix', title: 'Notice prefix', type: 'text', default: 'Acme' }],
+      }),
+    z
+      .object({
+        ...settingCommon,
+        type: z.literal('number').describe('A number, with a unit if it has one'),
+        default: valueOfType.number.describe('The number until the person changes it'),
+        min: z.number().optional().describe('The least number the person can give'),
+        max: z.number().optional().describe('The greatest number the person can give'),
+        step: z.number().positive().optional().describe('How far the arrows on the Settings screen move it, such as 0.1. The person can still type any number'),
+        unit: z.string().min(1).max(12).optional().describe('What the Settings screen shows after the number, such as mm. Your code reads the number alone'),
+      })
+      .strict()
+      .refine((s) => s.min === undefined || s.max === undefined || s.min <= s.max, { message: 'max must not be less than min', path: ['max'] })
+      .superRefine(defaultFits)
+      .meta({
+        description: 'A number. Your code reads the number',
+        examples: [{ id: 'acme.clearance', title: 'Hole clearance', type: 'number', default: 0.2, min: 0, step: 0.05, unit: 'mm' }],
+      }),
+    z
+      .object({
+        ...settingCommon,
+        type: z.literal('choices').describe('Any number of a list'),
+        options,
+        default: valueOfType.choices.describe('The values chosen until the person changes them. Each must be one of the options'),
+      })
+      .strict()
+      .superRefine(defaultFits)
+      .meta({
+        description: "Several choices from a list. Your code reads the chosen options' values",
+        examples: [
+          {
+            id: 'acme.standards',
+            title: 'Standards to offer',
+            type: 'choices',
+            options: [
+              { value: 'iso', label: 'ISO' },
+              { value: 'din', label: 'DIN' },
+            ],
+            default: ['iso'],
+          },
+        ],
+      }),
+    z
+      .object({
+        ...settingCommon,
+        type: z.literal('key').describe('Keys the person presses'),
+        default: valueOfType.key
+          .max(100)
+          .describe('The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none'),
+      })
+      .strict()
+      .meta({
+        description:
+          "Keys the person records on the Settings screen, such as keys your own panel listens for. Your code reads them as the Keys screen writes them, or an empty text for none. cadflow runs nothing on them: a key that runs a command belongs in the command's keys",
+        examples: [{ id: 'acme.insert', title: 'Quick-insert key', type: 'key', default: 'Alt+Shift+I' }],
+      }),
+    z
+      .object({
+        ...settingCommon,
+        type: z.literal('color').describe('A color'),
+        default: valueOfType.color.describe('The color until the person changes it, such as #e0792f'),
+      })
+      .strict()
+      .meta({
+        description: 'A color. Your code reads it as # and six hex digits in lowercase',
+        examples: [{ id: 'acme.highlight', title: 'Highlight color', type: 'color', default: '#e0792f' }],
+      }),
+    z
+      .object({
+        ...settingCommon,
+        type: z.literal('list').describe('A list of texts the person builds up'),
+        default: valueOfType.list.describe('The list until the person changes it'),
+      })
+      .strict()
+      .meta({
+        description: 'A list of texts the person adds to and takes from. Your code reads the texts in order',
+        examples: [{ id: 'acme.prefixes', title: 'Part prefixes', type: 'list', default: ['BP-'] }],
+      }),
+    z
+      .object({
+        ...settingCommon,
+        type: z.literal('folder').describe('A folder the person chooses'),
+        default: z.literal('').default('').describe('Always empty: no folder is chosen until the person chooses one'),
+        write: z.boolean().default(false).describe('Whether your host code may also change files in the folder. Without it, it may only read them'),
+      })
+      .strict()
+      .meta({
+        description:
+          'A folder the person chooses on the Settings screen. Your code reads its full path, or an empty text while none is chosen. Your host code may read the files in it, and change them with write',
+        examples: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }],
+      }),
+    z
+      .object({ ...settingCommon, type: z.literal('secret').describe('A secret, such as an API key') })
+      .strict()
+      .meta({
+        description:
+          "A secret, such as an API key or a token, which the person types on the Settings screen or your host code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder",
+        examples: [{ id: 'acme.key', title: 'Acme API key', type: 'secret' }],
+      }),
+  ])
+  .describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
 export type ManifestSetting = z.infer<typeof manifestSetting>;
 
 /** The types a setting can have. */
@@ -378,7 +461,8 @@ export const callErrors = {
   'function-not-found': 'The package, or cadflow, offers no function with that id.',
   'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
   'no-handler': 'The package runs, but its code has not handed cadflow the function.',
-  'not-available': "The tab on screen is not an Onshape document, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.",
+  'not-available':
+    "The tab on screen is not an Onshape document, the part of Onshape's page the function needs is off, or host code or a package's own tab called a toolkit function, which runs only in page code.",
   failed: 'The function failed, or answered something its manifest does not allow.',
 };
 /** The errors cadflow also gives a call from a package's code. */
@@ -388,7 +472,8 @@ export const packageCallErrors = {
 };
 /** The errors cadflow also gives a call to a host function. */
 export const hostCallErrors = {
-  'host-stopped': "The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.",
+  'host-stopped':
+    "The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.",
   'host-off': "The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.",
 };
 /** The errors cadflow also gives a call from an outside program, before the call reaches a tab or host. */
@@ -420,12 +505,15 @@ const manifestFunction = z
     errors: z
       .record(errorCode, z.string().min(1).max(300))
       .default({})
-      .describe("The errors your code can throw on purpose, as code and meaning. A caller gets an error with that code; an error whose code is not listed reaches the caller as failed"),
+      .describe(
+        'The errors your code can throw on purpose, as code and meaning. A caller gets an error with that code; an error whose code is not listed reaches the caller as failed',
+      ),
     host: z.boolean().default(false).describe('Whether its code is in your host code. If false, it is in your page code and runs in the tab'),
   })
   .strict()
   .meta({
-    description: 'A function other packages can call with cadflow.functions.call. Your page code, or your host code for a host function, hands cadflow its code with cadflow.functions.handle',
+    description:
+      'A function other packages can call with cadflow.functions.call. Your page code, or your host code for a host function, hands cadflow its code with cadflow.functions.handle',
     examples: [
       {
         id: 'acme.features',
@@ -449,7 +537,14 @@ const manifestEvent = z
   .strict()
   .meta({
     description: 'An event your page code sends with cadflow.events.emit, which other packages hear with cadflow.events.on',
-    examples: [{ id: 'acme.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } }],
+    examples: [
+      {
+        id: 'acme.turned',
+        kind: 'after',
+        description: 'Acme turned the view.',
+        data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] },
+      },
+    ],
   });
 
 // A host name such as api.acme.example: no scheme, port or path, which cadflow would otherwise
@@ -458,7 +553,10 @@ const manifestEvent = z
 const site = z
   .string()
   .max(253)
-  .regex(/^(\*|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$/, 'Name a host in lowercase, such as api.acme.example, with no https://, port or path, or * for any site')
+  .regex(
+    /^(\*|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$/,
+    'Name a host in lowercase, such as api.acme.example, with no https://, port or path, or * for any site',
+  )
   .refine((host) => host !== 'onshape.com' && !host.endsWith('.onshape.com'), 'Ask for onshape instead of naming its sites');
 // A program by its name alone, found the way the person's command line finds it.
 const programName = z
@@ -468,19 +566,37 @@ const programName = z
 
 const manifestAsks = z
   .object({
-    data: z.boolean().default(false).describe('A folder of your own in the user folder, data/<your id>, where your host code reads and writes files. It stays when your package updates'),
+    data: z
+      .boolean()
+      .default(false)
+      .describe('A folder of your own in the user folder, data/<your id>, where your host code reads and writes files. It stays when your package updates'),
     network: z
       .array(site.describe('A host name, such as api.acme.example, or * for any site'))
       .max(20)
       .default([])
-      .describe('The sites your code may reach. Host code sends requests to each over HTTP or HTTPS; page code fetches, opens WebSockets, shows pictures and loads what its styles name from each over HTTPS. Each is exactly that host; * is any site, Onshape included'),
-    onshape: z.boolean().default(false).describe("Whether your page code may send its own requests to Onshape's site, as the person, in every document they can open"),
-    programs: z.array(programName.describe('A program, such as git')).max(20).default([]).describe('The programs on the person\'s computer your host code may run, by name, such as git'),
-    workspaces: z.boolean().default(false).describe("Whether your page code may delete workspaces of the person's documents with cadflow.document.deleteWorkspace, which Onshape's undo cannot bring back. Main and workspaces open in cadflow are never deleted"),
+      .describe(
+        'The sites your code may reach. Host code sends requests to each over HTTP or HTTPS; page code fetches, opens WebSockets, shows pictures and loads what its styles name from each over HTTPS. Each is exactly that host; * is any site, Onshape included',
+      ),
+    onshape: z
+      .boolean()
+      .default(false)
+      .describe("Whether your page code may send its own requests to Onshape's site, as the person, in every document they can open"),
+    programs: z
+      .array(programName.describe('A program, such as git'))
+      .max(20)
+      .default([])
+      .describe("The programs on the person's computer your host code may run, by name, such as git"),
+    workspaces: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Whether your page code may delete workspaces of the person's documents with cadflow.document.deleteWorkspace, which Onshape's undo cannot bring back. Main and workspaces open in cadflow are never deleted",
+      ),
   })
   .strict()
   .meta({
-    description: 'What your code may reach beyond its own memory and the page it runs in. It gets nothing it does not ask for, and the person sees each before turning your package on',
+    description:
+      'What your code may reach beyond its own memory and the page it runs in. It gets nothing it does not ask for, and the person sees each before turning your package on',
     examples: [{ data: true, network: ['api.acme.example'], programs: ['git'] }],
   });
 
@@ -495,12 +611,15 @@ const manifestNeed = z
       .array(ownId.describe("A command's id, such as acme.edges.short"))
       .max(50)
       .optional()
-      .describe("The commands of this package your code runs with cadflow.commands.run, by id. The person sees each before turning your package on, and a release that runs more waits for them to agree"),
+      .describe(
+        'The commands of this package your code runs with cadflow.commands.run, by id. The person sees each before turning your package on, and a release that runs more waits for them to agree',
+      ),
   })
   .strict()
   .superRefine((need, context) => {
     for (const [index, command] of (need.commands ?? []).entries()) {
-      if (!command.startsWith(`${need.id}.`)) context.addIssue({ code: 'custom', path: ['commands', index], message: `${command} is not a command of ${need.id}. Start it with ${need.id}.` });
+      if (!command.startsWith(`${need.id}.`))
+        context.addIssue({ code: 'custom', path: ['commands', index], message: `${command} is not a command of ${need.id}. Start it with ${need.id}.` });
       if (need.commands!.indexOf(command) !== index) context.addIssue({ code: 'custom', path: ['commands', index], message: `${command} is listed twice` });
     }
   })
@@ -512,16 +631,25 @@ const manifestNeed = z
 const manifestTab = z
   .object({
     // Room for .close, within the 200 characters a tab's call may name.
-    id: ownId.max(194).describe("The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. cadflow gives it a command to show it and one to close it, such as acme.parts.show and acme.parts.close"),
+    id: ownId
+      .max(194)
+      .describe(
+        "The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. cadflow gives it a command to show it and one to close it, such as acme.parts.show and acme.parts.close",
+      ),
     title: z.string().min(1).max(80).describe('Its name in the palette, as in Show Parts browser and Close Parts browser. The tab shows the title of its page'),
     page: z
       .string()
       .regex(/^(?!.*\.\.)(?!.*\/\.?\/)[\w-][\w./-]*\.html$/, 'Name an .html file inside the package folder, such as tabs/parts.html')
       .describe('The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder'),
-    keys: suggestedKeys.describe('Suggested keys for its show command. They apply only where the person has not chosen otherwise, and the person can change them'),
+    keys: suggestedKeys.describe(
+      'Suggested keys for its show command. They apply only where the person has not chosen otherwise, and the person can change them',
+    ),
   })
   .strict()
-  .meta({ description: 'A tab of your own: a page from your package folder, apart from Onshape, that opens beside the Onshape tabs', examples: [{ id: 'acme.parts', title: 'Parts browser', page: 'tabs/parts.html' }] });
+  .meta({
+    description: 'A tab of your own: a page from your package folder, apart from Onshape, that opens beside the Onshape tabs',
+    examples: [{ id: 'acme.parts', title: 'Parts browser', page: 'tabs/parts.html' }],
+  });
 
 /** The ids of the commands that show and close a panel, or a package's own tab. */
 export const panelCommands = (panel: string) => [`${panel}.show`, `${panel}.close`] as const;
@@ -550,8 +678,12 @@ export const manifest = z
       .string()
       .regex(/^(?!.*\.\.)[\w./-]+\.js$/, 'Name a .js file inside the package folder, such as host.js')
       .optional()
-      .describe("The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while"),
-    asks: manifestAsks.optional().describe('What your code may reach: its own data folder, sites on the network, Onshape as the person, programs, and deleting workspaces'),
+      .describe(
+        "The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while",
+      ),
+    asks: manifestAsks
+      .optional()
+      .describe('What your code may reach: its own data folder, sites on the network, Onshape as the person, programs, and deleting workspaces'),
     commands: z.array(manifestCommand).max(200).default([]).describe('The commands it adds'),
     panels: z.array(manifestPanel).max(20).default([]).describe('The panels its page code draws beside the document or over the 3D view'),
     settings: z.array(manifestSetting).max(200).default([]).describe('The settings it adds, in the order the Settings screen shows them'),
@@ -560,10 +692,12 @@ export const manifest = z
     needs: z.array(manifestNeed).max(50).default([]).describe('The packages it calls or hears, each required or optional'),
     tabs: z.array(manifestTab).max(20).default([]).describe('The tabs of its own it can open, each with a command that opens it'),
     proposes: z
-      .array(proposalKind.describe('fillet: round edges of a Part Studio\'s parts'))
+      .array(proposalKind.describe("fillet: round edges of a Part Studio's parts"))
       .max(10)
       .default([])
-      .describe('The kinds of change to the model your page code can propose with cadflow.propose. A proposal changes nothing: the person, or a program, sees it and applies it in Onshape'),
+      .describe(
+        'The kinds of change to the model your page code can propose with cadflow.propose. A proposal changes nothing: the person, or a program, sees it and applies it in Onshape',
+      ),
   })
   .strict()
   .superRefine((m, context) => {
@@ -580,7 +714,12 @@ export const manifest = z
     const commandIds = new Set(m.commands.map((c) => c.id));
     for (const [index, { id }] of m.panels.entries()) {
       for (const made of panelCommands(id)) {
-        if (commandIds.has(made)) context.addIssue({ code: 'custom', path: ['panels', index, 'id'], message: `${made} is already one of your commands, and the panel makes a command with that id` });
+        if (commandIds.has(made))
+          context.addIssue({
+            code: 'custom',
+            path: ['panels', index, 'id'],
+            message: `${made} is already one of your commands, and the panel makes a command with that id`,
+          });
       }
     }
     if (m.panels.length > 0 && !m.page) context.addIssue({ code: 'custom', path: ['panels'], message: 'Page code draws a panel. Add page' });
@@ -592,30 +731,52 @@ export const manifest = z
     const panelMade = new Set(m.panels.flatMap((p) => panelCommands(p.id)));
     for (const [index, { id }] of m.tabs.entries()) {
       for (const made of panelCommands(id)) {
-        if (commandIds.has(made) || panelMade.has(made)) context.addIssue({ code: 'custom', path: ['tabs', index, 'id'], message: `${made} is already one of your commands, and the tab makes a command with that id` });
+        if (commandIds.has(made) || panelMade.has(made))
+          context.addIssue({
+            code: 'custom',
+            path: ['tabs', index, 'id'],
+            message: `${made} is already one of your commands, and the tab makes a command with that id`,
+          });
       }
     }
     const ids = new Set(m.settings.map((s) => s.id));
     for (const [index, { id, when }] of m.settings.entries()) {
       if (when === undefined) continue;
       if (when.setting === id) context.addIssue({ code: 'custom', path: ['settings', index, 'when', 'setting'], message: 'A setting cannot wait on itself' });
-      else if (!ids.has(when.setting)) context.addIssue({ code: 'custom', path: ['settings', index, 'when', 'setting'], message: `${when.setting} is not a setting of this package` });
-      else if (!canHave(m.settings.find((s) => s.id === when.setting)!, when.is)) {
-        context.addIssue({ code: 'custom', path: ['settings', index, 'when', 'is'], message: `${when.setting} never has the value ${JSON.stringify(when.is)}` });
+      else if (!ids.has(when.setting))
+        context.addIssue({ code: 'custom', path: ['settings', index, 'when', 'setting'], message: `${when.setting} is not a setting of this package` });
+      else if (
+        !canHave(
+          m.settings.find((s) => s.id === when.setting)!,
+          when.is,
+        )
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path: ['settings', index, 'when', 'is'],
+          message: `${when.setting} never has the value ${JSON.stringify(when.is)}`,
+        });
       }
     }
     // Only host code can use data and programs, run a host function or a command in the app place.
     if (!m.host) {
-      if (m.asks && (m.asks.data || m.asks.programs.length > 0)) context.addIssue({ code: 'custom', path: ['asks'], message: 'Only host code can use data and programs. Add host' });
-      for (const [index, c] of m.commands.entries()) if (c.places.includes('app')) context.addIssue({ code: 'custom', path: ['commands', index, 'places'], message: 'A command in the app place runs in host code. Add host' });
-      for (const [index, f] of m.functions.entries()) if (f.host) context.addIssue({ code: 'custom', path: ['functions', index, 'host'], message: 'A host function runs in host code. Add host' });
+      if (m.asks && (m.asks.data || m.asks.programs.length > 0))
+        context.addIssue({ code: 'custom', path: ['asks'], message: 'Only host code can use data and programs. Add host' });
+      for (const [index, c] of m.commands.entries())
+        if (c.places.includes('app'))
+          context.addIssue({ code: 'custom', path: ['commands', index, 'places'], message: 'A command in the app place runs in host code. Add host' });
+      for (const [index, f] of m.functions.entries())
+        if (f.host) context.addIssue({ code: 'custom', path: ['functions', index, 'host'], message: 'A host function runs in host code. Add host' });
     }
     if (!m.page && m.proposes.length > 0) context.addIssue({ code: 'custom', path: ['proposes'], message: 'Page code proposes changes. Add page' });
     if (new Set(m.proposes).size !== m.proposes.length) context.addIssue({ code: 'custom', path: ['proposes'], message: 'List each kind once' });
-    if (!m.page && m.asks?.onshape) context.addIssue({ code: 'custom', path: ['asks', 'onshape'], message: 'Only page code reaches Onshape as the person. Add page' });
-    if (!m.page && m.asks?.workspaces) context.addIssue({ code: 'custom', path: ['asks', 'workspaces'], message: 'Only page code deletes workspaces. Add page' });
+    if (!m.page && m.asks?.onshape)
+      context.addIssue({ code: 'custom', path: ['asks', 'onshape'], message: 'Only page code reaches Onshape as the person. Add page' });
+    if (!m.page && m.asks?.workspaces)
+      context.addIssue({ code: 'custom', path: ['asks', 'workspaces'], message: 'Only page code deletes workspaces. Add page' });
     for (const [index, { id }] of m.events.entries()) {
-      if (Object.hasOwn(eventKinds, id) || (outsideEventNames as readonly string[]).includes(id)) context.addIssue({ code: 'custom', path: ['events', index, 'id'], message: `${id} is one of cadflow's events` });
+      if (Object.hasOwn(eventKinds, id) || (outsideEventNames as readonly string[]).includes(id))
+        context.addIssue({ code: 'custom', path: ['events', index, 'id'], message: `${id} is one of cadflow's events` });
     }
     const needed = new Set<string>();
     for (const [index, { id }] of m.needs.entries()) {
@@ -633,7 +794,9 @@ const packageSource = z
     z.object({ type: z.literal('folder'), path: z.string().describe('The folder it loads from, in place') }),
     z.object({ type: z.literal('copied') }),
   ])
-  .describe('Where it came from: a GitHub release, which updates itself; a folder the person picked, loaded in place and never updated; or a folder copied into the packages folder by hand, never updated');
+  .describe(
+    'Where it came from: a GitHub release, which updates itself; a folder the person picked, loaded in place and never updated; or a folder copied into the packages folder by hand, never updated',
+  );
 export type PackageSource = z.infer<typeof packageSource>;
 
 export const packageState = z.enum(['off', 'on', 'failed', 'waiting', 'invalid']);
@@ -651,7 +814,13 @@ export const packageInfo = z.object({
   ),
   problem: z.string().optional().describe('Why it failed or cannot be used, with the file and line'),
   commands: z.array(z.object({ id: z.string(), title: z.string(), places: z.array(place), keys: z.array(z.string()) })),
-  settings: z.array(z.object({ id: z.string(), title: z.string(), secret: z.boolean().describe("A secret, which cadflow keeps in the system's key store and removing the package clears") })),
+  settings: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      secret: z.boolean().describe("A secret, which cadflow keeps in the system's key store and removing the package clears"),
+    }),
+  ),
   functions: z.array(z.object({ id: z.string(), description: z.string() })).describe('The functions it offers other packages'),
   events: z.array(z.object({ id: z.string(), kind: z.enum(['before', 'after']) })).describe('The events it sends'),
   needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),
@@ -660,12 +829,16 @@ export const packageInfo = z.object({
   reaches: z.array(z.string()).describe('What it asks for: what its code can reach, in plain words'),
   host: z
     .object({
-      state: z.enum(['stopped', 'starting', 'running', 'off']).describe('off: it stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on'),
+      state: z
+        .enum(['stopped', 'starting', 'running', 'off'])
+        .describe('off: it stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on'),
       pid: z.number().int().optional().describe("Its process's id, while it runs"),
       problem: z.string().optional().describe('Why it is off'),
     })
     .optional()
-    .describe('For a package with host code that runs: what its host is doing. A host starts when something first needs it and stops when it has been idle a while'),
+    .describe(
+      'For a package with host code that runs: what its host is doing. A host starts when something first needs it and stops when it has been idle a while',
+    ),
   source: packageSource,
   review: z.string().optional().describe('For a package waiting to be installed: names exactly what was shown. Pass it to packages.agree'),
   update: z
@@ -680,7 +853,9 @@ export const packageInfo = z.object({
   refused: z
     .string()
     .optional()
-    .describe("Why the last update check refused its update: the repository at its address is no longer the one it was installed from, by GitHub's repository id. The installed version keeps working"),
+    .describe(
+      "Why the last update check refused its update: the repository at its address is no longer the one it was installed from, by GitHub's repository id. The installed version keeps working",
+    ),
 });
 export type PackageInfo = z.infer<typeof packageInfo>;
 
@@ -689,7 +864,8 @@ const notSaved = { 'not-saved': 'packages.json could not be written.' };
 
 export const packagesList = defineOperation({
   name: 'packages.list',
-  description: "List the packages in the user folder's packages folder, with what each adds and whether it is on. The ones that are on come first, in the order they run.",
+  description:
+    "List the packages in the user folder's packages folder, with what each adds and whether it is on. The ones that are on come first, in the order they run.",
   access: 'read',
   args: z.object({}),
   result: z.object({
@@ -702,7 +878,8 @@ export const packagesList = defineOperation({
 
 export const packagesTurnOn = defineOperation({
   name: 'packages.turnOn',
-  description: 'Turn a package on: its code runs in every Onshape tab and its commands, bindings and settings appear. Saved to packages.json. It runs the command of the same name.',
+  description:
+    'Turn a package on: its code runs in every Onshape tab and its commands, bindings and settings appear. Saved to packages.json. It runs the command of the same name.',
   access: 'full',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
@@ -761,7 +938,11 @@ export const packagesDocs = defineOperation({
   args: z.object({ id: z.string() }),
   result: z.object({
     markdown: z.string().describe('The reference, in Markdown'),
-    types: z.string().describe("The types, as a .d.ts file named after the package, such as acme.d.ts. It adds the package's functions to FunctionMap and its events to EventMap"),
+    types: z
+      .string()
+      .describe(
+        "The types, as a .d.ts file named after the package, such as acme.d.ts. It adds the package's functions to FunctionMap and its events to EventMap",
+      ),
   }),
   errors: { ...packageNotFound, invalid: 'The package cannot be used: its manifest has a mistake.' },
 });
@@ -780,7 +961,9 @@ export const functionsCall = defineOperation({
     result: z.json().optional().describe('What it answered, if it answered anything'),
     error: callFailure
       .optional()
-      .describe("The function's own error, with one of the codes its manifest lists or the toolkit's own, if it threw one, or canceled if the person ran Stop what is running before it answered"),
+      .describe(
+        "The function's own error, with one of the codes its manifest lists or the toolkit's own, if it threw one, or canceled if the person ran Stop what is running before it answered",
+      ),
   }),
   errors: {
     ...outsideCallErrors,
@@ -789,12 +972,13 @@ export const functionsCall = defineOperation({
     ...tabNotFound,
     'not-on-screen': 'The tab you named is not on screen: switch to it first.',
     // An outside program can name a tab and calls no host code, so its not-available reads its own way.
-    'not-available': "No tab is open, the tab you named has no page yet, the tab is not an Onshape document, or the part of Onshape's page the function needs is off.",
+    'not-available':
+      "No tab is open, the tab you named has no page yet, the tab is not an Onshape document, or the part of Onshape's page the function needs is off.",
   },
 });
 
 export const toolkitCheck = z.object({
-  piece: z.string().max(100).describe('What the toolkit looked for in Onshape\'s page, such as viewer'),
+  piece: z.string().max(100).describe("What the toolkit looked for in Onshape's page, such as viewer"),
   ok: z.boolean(),
   message: z.string().max(1000).optional(),
 });

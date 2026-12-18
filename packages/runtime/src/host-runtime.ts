@@ -493,7 +493,11 @@ export function startHost(port: HostPort): void {
         (value) => toContext({ kind: 'reply', id: asked, value }),
         (error: unknown) => {
           const known = error instanceof OperationError ? error : null;
-          toContext({ kind: 'reply', id: asked, error: { code: known?.code ?? 'failed', message: known?.message ?? (error instanceof Error ? error.message : String(error)) } });
+          toContext({
+            kind: 'reply',
+            id: asked,
+            error: { code: known?.code ?? 'failed', message: known?.message ?? (error instanceof Error ? error.message : String(error)) },
+          });
         },
       );
   };
@@ -529,7 +533,10 @@ export function startHost(port: HostPort): void {
         return port.post({ type: 'notice', text: m.text });
       case 'service': {
         const asked = packageRequest.safeParse(m.request);
-        if (!asked.success) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', `It cannot take these arguments: ${asked.error.issues[0]?.message ?? 'they do not fit'}.`)));
+        if (!asked.success)
+          return reply(m.id, () =>
+            Promise.reject(new OperationError('invalid-args', `It cannot take these arguments: ${asked.error.issues[0]?.message ?? 'they do not fit'}.`)),
+          );
         const call = nextCall++;
         calls.set(call, m.id);
         return port.post({ type: 'service', call, request: asked.data });
@@ -543,7 +550,13 @@ export function startHost(port: HostPort): void {
         return;
       }
       case 'progress':
-        return port.post({ type: 'progress', task: m.task, text: m.text.slice(0, 300), ...(m.done === undefined ? {} : { done: m.done }), cancelable: m.cancelable });
+        return port.post({
+          type: 'progress',
+          task: m.task,
+          text: m.text.slice(0, 300),
+          ...(m.done === undefined ? {} : { done: m.done }),
+          cancelable: m.cancelable,
+        });
       case 'progressEnd':
         return port.post({ type: 'progressEnd', task: m.task });
       case 'untimer':
@@ -559,13 +572,25 @@ export function startHost(port: HostPort): void {
         const args = m.args;
         if (!isJsonObject(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', commandArgsNotAnObject)));
         const tab = m.tab;
-        if (tab !== undefined && !(Number.isSafeInteger(tab) && (tab as number) > 0)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', "Give tab as a tab's id, such as one tabs.list answers.")));
-        return toMain(m.id, (call) => ({ type: 'command', call, command: m.command, args: args as never, ...(tab === undefined ? {} : { tab: tab as number }) }));
+        if (tab !== undefined && !(Number.isSafeInteger(tab) && (tab as number) > 0))
+          return reply(m.id, () => Promise.reject(new OperationError('invalid-args', "Give tab as a tab's id, such as one tabs.list answers.")));
+        return toMain(m.id, (call) => ({
+          type: 'command',
+          call,
+          command: m.command,
+          args: args as never,
+          ...(tab === undefined ? {} : { tab: tab as number }),
+        }));
       }
       // The main process shows the dialog and keeps the path: the host's own process may not reach it.
       case 'files.pick': {
         const filters = pickFilters.safeParse(m.filters);
-        if (!filters.success) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', "Give filters as a list of { name, extensions }, such as { name: 'Lists', extensions: ['csv'] }.")));
+        if (!filters.success)
+          return reply(m.id, () =>
+            Promise.reject(
+              new OperationError('invalid-args', "Give filters as a list of { name, extensions }, such as { name: 'Lists', extensions: ['csv'] }."),
+            ),
+          );
         return toMain(m.id, (call) => ({ type: 'pick', call, save: m.save, title: m.title.slice(0, 200), filters: filters.data }));
       }
       case 'files.readPicked':
@@ -573,7 +598,8 @@ export function startHost(port: HostPort): void {
         let as: 'utf8' | 'base64';
         try {
           as = encodingOf(m.as, 'as');
-          if (m.op === 'files.writePicked' && bytesOf(m.text, as).length > largestHostFile) throw new OperationError('too-large', 'The file would be larger than 50 MB.');
+          if (m.op === 'files.writePicked' && bytesOf(m.text, as).length > largestHostFile)
+            throw new OperationError('too-large', 'The file would be larger than 50 MB.');
         } catch (error) {
           return reply(m.id, () => Promise.reject(error));
         }
@@ -643,8 +669,21 @@ export function startHost(port: HostPort): void {
         // No code from text, so every import() is in the code hostCodeProblem read.
         const context = createContext(constants.DONT_CONTEXTIFY, { name: pkg.id, codeGeneration: { strings: false, wasm: true } });
         try {
-          const install = new Script(bootstrap, { filename: 'cadflow-host:///bootstrap.js' }).runInContext(context) as (send: unknown, start: string) => [(text: string) => void, (run: unknown) => void];
-          const [take, begin] = install(fromPackage, JSON.stringify({ id: pkg.id, settings: pkg.settings, secrets: pkg.secrets, functions: pkg.functions, commands: pkg.commands, grants: { data: pkg.grants.data } }));
+          const install = new Script(bootstrap, { filename: 'cadflow-host:///bootstrap.js' }).runInContext(context) as (
+            send: unknown,
+            start: string,
+          ) => [(text: string) => void, (run: unknown) => void];
+          const [take, begin] = install(
+            fromPackage,
+            JSON.stringify({
+              id: pkg.id,
+              settings: pkg.settings,
+              secrets: pkg.secrets,
+              functions: pkg.functions,
+              commands: pkg.commands,
+              grants: { data: pkg.grants.data },
+            }),
+          );
           // Compiling runs none of the package's code; begin runs it, from the strict bootstrap.
           const code: unknown = new Script(guardHostCode(pkg.code), { filename: pkg.file }).runInContext(context);
           deliver = take;
@@ -657,7 +696,13 @@ export function startHost(port: HostPort): void {
       case 'call':
         return toContext({ kind: 'call', call: message.call, name: message.function, args: message.args, caller: message.caller });
       case 'run':
-        return toContext({ kind: 'run', call: message.call, name: message.command, args: message.args, ...(message.from === undefined ? {} : { from: message.from }) });
+        return toContext({
+          kind: 'run',
+          call: message.call,
+          name: message.command,
+          args: message.args,
+          ...(message.from === undefined ? {} : { from: message.from }),
+        });
       case 'settings':
         return toContext({ kind: 'settings', values: message.values });
       case 'cancel':
@@ -681,7 +726,8 @@ export function startHost(port: HostPort): void {
  */
 function place(roots: Root[], grants: HostGrants, path: unknown, write: boolean): string {
   if (typeof path !== 'string') throw new OperationError('invalid-args', 'Give a path as text.');
-  if (!isAbsolute(path) && !grants.data) throw refuse(`${path} is not a full path, and there is no data folder to read it in: the manifest does not ask for data.`);
+  if (!isAbsolute(path) && !grants.data)
+    throw refuse(`${path} is not a full path, and there is no data folder to read it in: the manifest does not ask for data.`);
   const full = isAbsolute(path) ? resolve(path) : resolve(grants.data!, path);
   let existing = full;
   for (;;) {
@@ -718,7 +764,10 @@ function encodingOf(as: string | undefined, name: string): 'utf8' | 'base64' {
 }
 
 /** Sends a request to a host the manifest named, and follows redirects only to hosts it named. */
-async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }>): Promise<{ status: number; ok: boolean; headers: Record<string, string> } & ({ text: string } | { data: string })> {
+async function request(
+  pkg: HostPackage,
+  m: Extract<FromContext, { op: 'fetch' }>,
+): Promise<{ status: number; ok: boolean; headers: Record<string, string> } & ({ text: string } | { data: string })> {
   const headers = headersOf.safeParse(m.headers);
   if (!headers.success) throw new OperationError('invalid-args', 'Give headers as an object of texts.');
   // One option says both the body and the answer are base64. A text body stays a string, so fetch
@@ -735,9 +784,17 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
   let body = sent;
   for (let hop = 0; hop <= mostRedirects; hop++) {
     if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !(pkg.grants.network.includes('*') || pkg.grants.network.includes(url.hostname))) {
-      throw refuse(`${pkg.name} did not name ${url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname : url.protocol} in its manifest, so it cannot reach it.`);
+      throw refuse(
+        `${pkg.name} did not name ${url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname : url.protocol} in its manifest, so it cannot reach it.`,
+      );
     }
-    const response = await fetch(url, { method, headers: headers.data, ...(body === undefined ? {} : { body }), redirect: 'manual', signal: AbortSignal.timeout(requestLimit) });
+    const response = await fetch(url, {
+      method,
+      headers: headers.data,
+      ...(body === undefined ? {} : { body }),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(requestLimit),
+    });
     const location = response.headers.get('location');
     if ([301, 302, 303, 307, 308].includes(response.status) && location) {
       await response.body?.cancel();
@@ -749,7 +806,12 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
       continue;
     }
     const bytes = await capped(response);
-    return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), ...(as === 'utf8' ? { text: bytes.toString('utf8') } : { data: bytes.toString('base64') }) };
+    return {
+      status: response.status,
+      ok: response.ok,
+      headers: Object.fromEntries(response.headers),
+      ...(as === 'utf8' ? { text: bytes.toString('utf8') } : { data: bytes.toString('base64') }),
+    };
   }
   throw new OperationError('failed', `${m.url} redirected more than ${mostRedirects} times.`);
 }

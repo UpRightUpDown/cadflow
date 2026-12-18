@@ -70,13 +70,24 @@ function Review({ item }: { item: PackageInfo }) {
       {item.description && <p className="mt-1.5 max-w-[60ch] text-xs text-foreground">{item.description}</p>}
       <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-xs">
         <dt className="text-muted-foreground">Adds</dt>
-        <dd>{item.commands.length === 0 && item.settings.length === 0 ? <span className="text-foreground">Nothing you can see</span> : <Adds item={item} limit={12} className="" />}</dd>
+        <dd>
+          {item.commands.length === 0 && item.settings.length === 0 ? (
+            <span className="text-foreground">Nothing you can see</span>
+          ) : (
+            <Adds item={item} limit={12} className="" />
+          )}
+        </dd>
         <dt className="text-muted-foreground">Asks for</dt>
         <dd className="max-w-[60ch] text-foreground">{item.reaches.length === 0 ? 'Nothing: it does not run in your tabs.' : item.reaches.join(' ')}</dd>
         {item.needs.some((need) => !need.optional) && (
           <>
             <dt className="text-muted-foreground">Needs</dt>
-            <dd className="text-foreground">{item.needs.filter((need) => !need.optional).map((need) => need.id).join(', ')}</dd>
+            <dd className="text-foreground">
+              {item.needs
+                .filter((need) => !need.optional)
+                .map((need) => need.id)
+                .join(', ')}
+            </dd>
           </>
         )}
       </dl>

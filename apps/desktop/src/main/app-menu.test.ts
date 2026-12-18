@@ -42,14 +42,24 @@ describe('menuTemplate', () => {
 
   it('runs a key with no window open, where the keymap cannot see it', () => {
     const ran: string[] = [];
-    const item = find(menuTemplate([placed('app.quit', 'app.quit', { keys: ['Cmd+Q'] })], (id) => ran.push(id)), 'Title of app.quit');
+    const item = find(
+      menuTemplate([placed('app.quit', 'app.quit', { keys: ['Cmd+Q'] })], (id) => ran.push(id)),
+      'Title of app.quit',
+    );
     (item!.click as (...args: unknown[]) => void)({}, undefined, { triggeredByAccelerator: true });
     expect(ran).toEqual(['app.quit']);
   });
 
   it('with no window open, keeps only the commands that open it to do their work', () => {
     const opens = { in: 'file.tabs', opensWindow: true } as const;
-    const left = withoutWindow([placed('tabs.close', 'file.close'), placed('page.back', 'go.page'), command('measure.distance', { package: 'measure' }), command('tabs.new', { menu: opens }), command('app.quit', { menu: opens }), command('settings.open', { menu: opens, available: false })]);
+    const left = withoutWindow([
+      placed('tabs.close', 'file.close'),
+      placed('page.back', 'go.page'),
+      command('measure.distance', { package: 'measure' }),
+      command('tabs.new', { menu: opens }),
+      command('app.quit', { menu: opens }),
+      command('settings.open', { menu: opens, available: false }),
+    ]);
     expect(left.filter((c) => c.available).map((c) => c.id)).toEqual(['tabs.new', 'app.quit']);
   });
 
@@ -76,12 +86,25 @@ describe('menuTemplate', () => {
   });
 
   it('puts a group of commands where it belongs, in the order they were added, with no separator left over', () => {
-    const file = menuTemplate([placed('packages.addFolder', 'file.packages'), placed('tabs.reopen', 'file.tabs'), placed('tabs.new', 'file.tabs')], () => {}).find((menu) => menu.label === 'File');
-    expect((file!.submenu as MenuItemConstructorOptions[]).map((item) => item.label ?? item.type)).toEqual(['Title of tabs.reopen', 'Title of tabs.new', 'separator', 'Title of packages.addFolder']);
+    const file = menuTemplate(
+      [placed('packages.addFolder', 'file.packages'), placed('tabs.reopen', 'file.tabs'), placed('tabs.new', 'file.tabs')],
+      () => {},
+    ).find((menu) => menu.label === 'File');
+    expect((file!.submenu as MenuItemConstructorOptions[]).map((item) => item.label ?? item.type)).toEqual([
+      'Title of tabs.reopen',
+      'Title of tabs.new',
+      'separator',
+      'Title of packages.addFolder',
+    ]);
   });
 
   it('leaves out a command with no place, as one only outside control runs', () => {
-    expect(find(menuTemplate([command('tabs.new')], () => {}), 'Title of tabs.new')).toBeUndefined();
+    expect(
+      find(
+        menuTemplate([command('tabs.new')], () => {}),
+        'Title of tabs.new',
+      ),
+    ).toBeUndefined();
   });
 
   it("keeps macOS's own items, so text boxes still copy and paste", () => {
@@ -92,7 +115,12 @@ describe('menuTemplate', () => {
   it('quits through the command, so a package can see it', () => {
     const roles = items(menuTemplate([placed('app.quit', 'app.quit')], () => {})).map((item) => item.role);
     expect(roles).not.toContain('quit');
-    expect(find(menuTemplate([placed('app.quit', 'app.quit')], () => {}), 'Title of app.quit')).toBeDefined();
+    expect(
+      find(
+        menuTemplate([placed('app.quit', 'app.quit')], () => {}),
+        'Title of app.quit',
+      ),
+    ).toBeDefined();
   });
 
   it("has a place for every one of cadflow's own commands that needs nothing given", () => {
@@ -108,7 +136,14 @@ describe('menuTemplate', () => {
     const folder = mkdtempSync(join(tmpdir(), 'cadflow-menu-'));
     try {
       const settings = new Settings([], join(folder, 'settings.json'), memorySecrets());
-      const packages = new Packages({ userFolder: folder, commands, settings, keymap: new Keymap(commands, join(folder, 'keys.json'), 'darwin'), log: () => {}, onChange: () => {} });
+      const packages = new Packages({
+        userFolder: folder,
+        commands,
+        settings,
+        keymap: new Keymap(commands, join(folder, 'keys.json'), 'darwin'),
+        log: () => {},
+        onChange: () => {},
+      });
       packages.closeWatchers();
     } finally {
       rmSync(folder, { recursive: true, force: true });
@@ -127,7 +162,11 @@ describe('menuTemplate', () => {
   });
 
   it('offers Stop what is running only while something can be stopped', () => {
-    const stop = (available: boolean) => find(menuTemplate([command('app.stop', { title: 'Stop what is running', menu: { in: 'view.stop', onlyWhenAvailable: true }, available })], () => {}), 'Stop what is running');
+    const stop = (available: boolean) =>
+      find(
+        menuTemplate([command('app.stop', { title: 'Stop what is running', menu: { in: 'view.stop', onlyWhenAvailable: true }, available })], () => {}),
+        'Stop what is running',
+      );
     expect(stop(true)?.visible).toBe(true);
     expect(stop(false)?.visible).toBe(false);
     // As with every command that acts on a tab, the menu does not offer it with the window closed.
@@ -135,7 +174,11 @@ describe('menuTemplate', () => {
   });
 
   it("puts each package's commands under its own name", () => {
-    const template = menuTemplate([command('measure.distance', { package: 'acme.measure' }), placed('tabs.new', 'file.tabs')], () => {}, new Map([['acme.measure', 'Measure']]));
+    const template = menuTemplate(
+      [command('measure.distance', { package: 'acme.measure' }), placed('tabs.new', 'file.tabs')],
+      () => {},
+      new Map([['acme.measure', 'Measure']]),
+    );
     const packages = template.find((menu) => menu.label === 'Packages');
     expect(packages?.submenu).toMatchObject([{ label: 'Measure', submenu: [{ label: 'Title of measure.distance' }] }]);
     expect(template.at(-1)?.label).toBe('Help');

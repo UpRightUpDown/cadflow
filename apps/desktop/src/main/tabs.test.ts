@@ -83,7 +83,10 @@ function passOn(view: FakeView) {
   keyboard = null;
   view.parent?.find((other) => other !== view && other.visible)?.webContents.focus();
 }
-vi.mock('electron', () => ({ WebContentsView: FakeView, webContents: { getFocusedWebContents: () => (shellKeyboard ? {} : (keyboard?.webContents ?? null)) } }));
+vi.mock('electron', () => ({
+  WebContentsView: FakeView,
+  webContents: { getFocusedWebContents: () => (shellKeyboard ? {} : (keyboard?.webContents ?? null)) },
+}));
 const { Tabs, tabOf } = await import('./tabs.ts');
 
 const contentView = (children: FakeView[]) => ({
@@ -141,7 +144,21 @@ function tabs(onPage: (contents: Electron.WebContents) => void = () => {}, closi
     },
   }) as unknown as BrowserWindow;
   main = window as unknown as EventEmitter;
-  return new Tabs(window, { preload: 'page.cjs', packagePreload: 'package-tab.cjs', top: () => 0, hidden: () => shellHidden, onChange: () => {}, onPageClosed: () => {}, onContents: () => {}, onPage, closing, newWindow: packageWindow, raise: () => {}, inStrip: () => (screenForWindow = false), screenForWindow: () => screenForWindow });
+  return new Tabs(window, {
+    preload: 'page.cjs',
+    packagePreload: 'package-tab.cjs',
+    top: () => 0,
+    hidden: () => shellHidden,
+    onChange: () => {},
+    onPageClosed: () => {},
+    onContents: () => {},
+    onPage,
+    closing,
+    newWindow: packageWindow,
+    raise: () => {},
+    inStrip: () => (screenForWindow = false),
+    screenForWindow: () => screenForWindow,
+  });
 }
 
 beforeEach(() => {
@@ -385,7 +402,14 @@ describe("a package's tab in a window of its own", () => {
 
   it('keeps a page moved back to the layout there when a person takes over an unseen run', async () => {
     const strip = tabs();
-    strip.restore([{ url: 'https://cad.onshape.com/', title: '' }, { url: parts, title: '', window: true }], undefined, [{ page: parts, bounds: { x: 100, y: 100, width: 600, height: 500 } }]);
+    strip.restore(
+      [
+        { url: 'https://cad.onshape.com/', title: '' },
+        { url: parts, title: '', window: true },
+      ],
+      undefined,
+      [{ page: parts, bounds: { x: 100, y: 100, width: 600, height: 500 } }],
+    );
     strip.toStrip();
     strip.takeOver(new Map([[parts, { x: 100, y: 100, width: 600, height: 500 }]]));
     const id = strip.find(parts)!;
@@ -453,7 +477,11 @@ describe("a package's tab in a window of its own", () => {
     strip.toWindow(tab.id);
     strip.switch(left.id);
     strip.toStrip(tab.id);
-    expect(currentSpace(strip.layoutState).root).toMatchObject({ kind: 'split', first: { tabs: [left.id, tab.id], active: tab.id }, second: { tabs: [right.id] } });
+    expect(currentSpace(strip.layoutState).root).toMatchObject({
+      kind: 'split',
+      first: { tabs: [left.id, tab.id], active: tab.id },
+      second: { tabs: [right.id] },
+    });
     expect(strip.activeId).toBe(tab.id);
   });
 });
@@ -523,7 +551,9 @@ describe('a tab in a window of its own, asked for by id', () => {
     strip.toWindow(tab.id);
     const before = strip.layoutState;
     expect(() => strip.move(tab.id, 0)).toThrow(expect.objectContaining({ code: 'not-available' }));
-    expect(() => strip.arrange({ type: 'dock', tab: tab.id, target: currentSpace(before).focus!, edge: 'right' })).toThrow(expect.objectContaining({ code: 'not-available' }));
+    expect(() => strip.arrange({ type: 'dock', tab: tab.id, target: currentSpace(before).focus!, edge: 'right' })).toThrow(
+      expect.objectContaining({ code: 'not-available' }),
+    );
     expect(() => strip.arrange({ type: 'send', tab: tab.id, space: before.current })).toThrow(expect.objectContaining({ code: 'not-available' }));
     expect(strip.layoutState).toBe(before);
     expect(strip.list().map((each) => each.id)).toEqual([page.id, tab.id]);
@@ -701,13 +731,16 @@ describe('Tabs.pageOf and tabOf', () => {
   it('fails as not available when no tab is open, or the tab has no page yet', () => {
     const strip = tabs();
     expect(() => strip.pageOf()).toThrow(expect.objectContaining({ code: 'not-available' }));
-    strip.restore([{ url: 'https://example.com/', title: '' }, { url: 'https://example.org/', title: '' }]);
+    strip.restore([
+      { url: 'https://example.com/', title: '' },
+      { url: 'https://example.org/', title: '' },
+    ]);
     const unshown = strip.list()[1]!.id;
     expect(() => strip.pageOf(unshown)).toThrow(expect.objectContaining({ code: 'not-available', message: expect.stringContaining('switch to it first') }));
     expect(() => strip.pageOf(99)).toThrow(expect.objectContaining({ code: 'tab-not-found' }));
   });
 
-  it('keeps a closed tab\'s id for its page until the page is gone, so what it says as it closes is still its tab\'s', async () => {
+  it("keeps a closed tab's id for its page until the page is gone, so what it says as it closes is still its tab's", async () => {
     const strip = tabs();
     const tab = await strip.open('https://example.com/');
     const page = strip.pageOf(tab.id);
@@ -726,7 +759,7 @@ describe('Tabs.pageOf and tabOf', () => {
     expect(said).toBe(tab.id);
   });
 
-  it("names the tab of a page from a window that closed, while it goes after a new window opened", async () => {
+  it('names the tab of a page from a window that closed, while it goes after a new window opened', async () => {
     const closed = tabs();
     const tab = await closed.open('https://example.com/');
     const page = closed.pageOf(tab.id);
@@ -739,7 +772,20 @@ describe('Tabs in spaces and panes', () => {
   // Tabs 1 and 2 stacked left of tab 3, with tab 1 in hand, and tab 4 in a space of its own.
   const saved: Layout = {
     spaces: [
-      { id: 1, name: 'Gearbox', root: { kind: 'split', id: 10, axis: 'x', ratio: 0.65, first: { kind: 'pane', id: 11, tabs: [1, 2], active: 1 }, second: { kind: 'pane', id: 12, tabs: [3], active: 3 } }, focus: 11, zoom: null },
+      {
+        id: 1,
+        name: 'Gearbox',
+        root: {
+          kind: 'split',
+          id: 10,
+          axis: 'x',
+          ratio: 0.65,
+          first: { kind: 'pane', id: 11, tabs: [1, 2], active: 1 },
+          second: { kind: 'pane', id: 12, tabs: [3], active: 3 },
+        },
+        focus: 11,
+        zoom: null,
+      },
       { id: 2, name: 'Fixture', root: { kind: 'pane', id: 20, tabs: [4], active: 4 }, focus: 20, zoom: null },
     ],
     current: 1,
@@ -752,7 +798,8 @@ describe('Tabs in spaces and panes', () => {
     return strip;
   };
   const page = (strip: ReturnType<typeof tabs>, tab: number) => made.find((view) => view.webContents === strip.contentsOf(tab));
-  const laidOut = (strip: ReturnType<typeof tabs>) => pageLayout(strip.layoutState, { ...size, top: 0, hidden: shellHidden }).panes.map(({ tab, bounds }) => ({ tab, bounds }));
+  const laidOut = (strip: ReturnType<typeof tabs>) =>
+    pageLayout(strip.layoutState, { ...size, top: 0, hidden: shellHidden }).panes.map(({ tab, bounds }) => ({ tab, bounds }));
 
   it('puts back the saved layout under the saved tab ids, loading only the pages on screen', async () => {
     const before = made.length;
@@ -771,8 +818,18 @@ describe('Tabs in spaces and panes', () => {
 
   it('keeps the saved title of a restored tab whose page has not loaded yet', () => {
     const strip = restored();
-    expect(strip.list().slice(0, 3).map((tab) => tab.title)).toEqual(['Tab 1', 'Tab 2', 'Tab 3']);
-    expect(strip.saved().tabs.slice(0, 3).map((tab) => tab.title)).toEqual(['Tab 1', 'Tab 2', 'Tab 3']);
+    expect(
+      strip
+        .list()
+        .slice(0, 3)
+        .map((tab) => tab.title),
+    ).toEqual(['Tab 1', 'Tab 2', 'Tab 3']);
+    expect(
+      strip
+        .saved()
+        .tabs.slice(0, 3)
+        .map((tab) => tab.title),
+    ).toEqual(['Tab 1', 'Tab 2', 'Tab 3']);
   });
 
   it('fits a saved layout to the tabs that came back, losing none', () => {
@@ -845,8 +902,18 @@ describe('Tabs in spaces and panes', () => {
     size = { width: 1200, height: 800 };
     const strip = tabs();
     const pane = (id: number, tab: number) => ({ kind: 'pane' as const, id, tabs: [tab], active: tab });
-    const root = { kind: 'split' as const, id: 10, axis: 'x' as const, ratio: 0.5, first: pane(11, 1), second: { kind: 'split' as const, id: 12, axis: 'x' as const, ratio: 0.5, first: pane(13, 3), second: pane(14, 5) } };
-    strip.restore([1, 3, 5].map((id) => ({ id, url: `https://example.com/${id}`, title: '' })), { spaces: [{ id: 1, name: 'Space 1', root, focus: 13, zoom: null }], current: 1, sidebar: true });
+    const root = {
+      kind: 'split' as const,
+      id: 10,
+      axis: 'x' as const,
+      ratio: 0.5,
+      first: pane(11, 1),
+      second: { kind: 'split' as const, id: 12, axis: 'x' as const, ratio: 0.5, first: pane(13, 3), second: pane(14, 5) },
+    };
+    strip.restore(
+      [1, 3, 5].map((id) => ({ id, url: `https://example.com/${id}`, title: '' })),
+      { spaces: [{ id: 1, name: 'Space 1', root, focus: 13, zoom: null }], current: 1, sidebar: true },
+    );
     page(strip, 3)!.webContents.focus();
     strip.close(3);
     // Chromium hands the keyboard to tab 1's page as tab 3's goes; the pane beside tab 3's still takes over.

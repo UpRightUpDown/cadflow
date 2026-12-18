@@ -13,20 +13,31 @@ const packageLogEntry = z.object({
   time: z.string(),
   package: z.string(),
   kind: packageLogKind.describe(
-    'started: its code started in a tab or its host, or failed to. event: one of its handlers ran. command: one of its commands ran. function: one of its functions answered a call. call: it called a toolkit function, as cadflow.<name>, or another package\'s function. sent: it sent one of its own events. screen: its interface failed in a tab and was turned off there',
+    "started: its code started in a tab or its host, or failed to. event: one of its handlers ran. command: one of its commands ran. function: one of its functions answered a call. call: it called a toolkit function, as cadflow.<name>, or another package's function. sent: it sent one of its own events. screen: its interface failed in a tab and was turned off there",
   ),
-  name: z.string().describe('The event, command, function or call, such as selection.changed or cadflow.view.turnTo; for started, the package in a tab, or host for its host'),
-  ms: z.number().nonnegative().optional().describe('How long it took, in milliseconds. A handler of a before-event counts only its own time, not the rest of the chain it waited on'),
+  name: z
+    .string()
+    .describe(
+      'The event, command, function or call, such as selection.changed or cadflow.view.turnTo; for started, the package in a tab, or host for its host',
+    ),
+  ms: z
+    .number()
+    .nonnegative()
+    .optional()
+    .describe('How long it took, in milliseconds. A handler of a before-event counts only its own time, not the rest of the chain it waited on'),
   error: z
     .object({
       code: z.string().optional(),
       message: z.string(),
-      at: z.string().optional().describe("Where it was thrown, in your own source through the source map of the page or host file, such as src/page.ts:12:5"),
+      at: z.string().optional().describe('Where it was thrown, in your own source through the source map of the page or host file, such as src/page.ts:12:5'),
       stack: z.array(z.string()).optional().describe('Each place in the stack, in your own source where the source map says'),
     })
     .optional()
     .describe('What failed, if it did. For a call, the error the package got back'),
-  values: z.json().optional().describe('On a failure: the event, or the arguments, it was handling. Long values are cut short. Only a caller with full access gets it'),
+  values: z
+    .json()
+    .optional()
+    .describe('On a failure: the event, or the arguments, it was handling. Long values are cut short. Only a caller with full access gets it'),
 });
 export type PackageLogEntry = z.infer<typeof packageLogEntry>;
 
@@ -60,7 +71,9 @@ export const packagesEval = defineOperation({
   }),
   result: z.object({
     result: z.json().optional().describe('What the code returned, if anything'),
-    error: callFailure.optional().describe('What the code threw, if it threw: its code, such as a toolkit error\'s, or failed when it has none, and its message'),
+    error: callFailure
+      .optional()
+      .describe("What the code threw, if it threw: its code, such as a toolkit error's, or failed when it has none, and its message"),
   }),
   errors: {
     ...packageNotFound,

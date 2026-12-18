@@ -21,7 +21,13 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
   const move = (index: number) => void call(packagesMove, { id: item.id, index }).then(done, failed);
   const allow = (allowed: boolean) => void call(packagesAllowOutside, { id: item.id, allowed }).then(done, failed);
   // A refused update says so in the row's own notice, so its error is not shown twice.
-  const update = () => void (item.update && call(packagesAgree, { id: item.id, review: item.update.review }).then(done, (failure: unknown) => (failure instanceof CallError && failure.code === 'other-repository' ? done() : failed(failure))));
+  const update = () =>
+    void (
+      item.update &&
+      call(packagesAgree, { id: item.id, review: item.update.review }).then(done, (failure: unknown) =>
+        failure instanceof CallError && failure.code === 'other-repository' ? done() : failed(failure),
+      )
+    );
   // Removing asks once.
   const [removing, setRemoving] = useState(false);
   const remove = () => void call(packagesRemove, { id: item.id }).then(done, failed);
@@ -50,8 +56,14 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
         </div>
         {item.description && <p className="mt-0.5 max-w-[60ch] text-xs text-muted-foreground">{item.description}</p>}
         <Adds item={item} />
-        {present.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {present.join(', ')}. Turning it on turns {present.length === 1 ? 'that' : 'those'} on first.</p>}
-        {missing.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {missing.join(', ')}, which is not in your packages folder.</p>}
+        {present.length > 0 && (
+          <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">
+            Needs {present.join(', ')}. Turning it on turns {present.length === 1 ? 'that' : 'those'} on first.
+          </p>
+        )}
+        {missing.length > 0 && (
+          <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {missing.join(', ')}, which is not in your packages folder.</p>
+        )}
         {offers && (
           <div className="mt-1.5 flex items-center gap-2">
             <Switch id={`outside-${item.id}`} checked={item.outside} onCheckedChange={allow} />
@@ -89,7 +101,8 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
         {removing && (
           <div role="group" aria-label={`Remove ${item.name}?`} className="mt-2 flex flex-wrap items-center gap-2">
             <p className="w-full text-xs text-foreground">
-              Remove {item.name}? {item.source.type === 'copied' ? 'Its folder in your packages folder is deleted. ' : ''}{item.settings.some((s) => s.secret) ? 'Its settings and secrets are cleared.' : item.settings.length > 0 ? 'Its settings are cleared.' : ''}
+              Remove {item.name}? {item.source.type === 'copied' ? 'Its folder in your packages folder is deleted. ' : ''}
+              {item.settings.some((s) => s.secret) ? 'Its settings and secrets are cleared.' : item.settings.length > 0 ? 'Its settings are cleared.' : ''}
             </p>
             <Button size="sm" variant="outline" onClick={remove}>
               Remove
@@ -120,7 +133,13 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
               </Button>
             </Tooltip>
             <Tooltip label="Run later">
-              <Button variant="ghost" size="icon" aria-label={`Move ${item.name} down`} disabled={place.index === place.count - 1} onClick={() => move(place.index + 1)}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Move ${item.name} down`}
+                disabled={place.index === place.count - 1}
+                onClick={() => move(place.index + 1)}
+              >
                 <ChevronDown className="size-4" strokeWidth={1.75} />
               </Button>
             </Tooltip>
@@ -165,7 +184,9 @@ export function PackagesScreen({ state }: { state: ShellState }) {
   return (
     <Screen title="Packages" search={search} onSearch={setSearch} problems={problems}>
       <GetPackages installs={state.installs} />
-      {state.packages.length === 0 && <Empty heading="No packages yet" line="Paste a package's GitHub address above, search GitHub for one, or add a folder." />}
+      {state.packages.length === 0 && (
+        <Empty heading="No packages yet" line="Paste a package's GitHub address above, search GitHub for one, or add a folder." />
+      )}
       {state.packages.length > 0 && found.length === 0 && (
         <NoMatch what="package" search={search} looksAt="each package's name, description, developer and commands" onClear={() => setSearch('')} />
       )}

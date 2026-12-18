@@ -112,9 +112,7 @@ describe('the control server', () => {
     const { file, lines } = await start();
     expect(await upgradeStatus(file.port, {})).toBe(401);
     expect(await upgradeStatus(file.port, { Authorization: `Bearer ${file.token.slice(1)}x` })).toBe(401);
-    expect(await upgradeStatus(file.port, { Authorization: `Bearer ${file.token}`, Origin: 'https://evil.example' })).toBe(
-      403,
-    );
+    expect(await upgradeStatus(file.port, { Authorization: `Bearer ${file.token}`, Origin: 'https://evil.example' })).toBe(403);
     expect(await upgradeStatus(file.port, { Authorization: `Bearer ${file.token}` })).toBe(101);
     expect(lines.join('\n')).not.toContain(file.token);
   });
@@ -173,9 +171,7 @@ describe('the control server', () => {
 
   it('leaves a user folder to the cadflow already serving it', async () => {
     const { userFolder, file } = await start();
-    await expect(startControlServer({ operations: new Operations(), userFolder, log: () => {} })).rejects.toThrow(
-      /already/,
-    );
+    await expect(startControlServer({ operations: new Operations(), userFolder, log: () => {} })).rejects.toThrow(/already/);
     expect(controlFile.parse(JSON.parse(readFileSync(join(userFolder, 'control.json'), 'utf8')))).toEqual(file);
   });
 
@@ -379,7 +375,11 @@ describe('the control server', () => {
       expect(await client.call(echo, { text: 'hi' })).toEqual({ text: 'hi' });
       // Its one connection is the only way in: no second socket, and no MCP, which holds none.
       expect(await upgradeStatus(started.file.port, { Authorization: `Bearer ${token}` })).toBe(409);
-      const mcp = await fetch(`http://127.0.0.1:${started.file.port}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}' });
+      const mcp = await fetch(`http://127.0.0.1:${started.file.port}/mcp`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: '{}',
+      });
       expect(mcp.status).toBe(403);
       const unpaired = new Promise<void>((resolve) => started.programs.subscribe(() => started.programs.list().length === 0 && resolve()));
       await client.close();

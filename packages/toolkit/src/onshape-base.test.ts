@@ -25,8 +25,11 @@ describe('the shared base of the toolkit', () => {
   // A Part Studio's feature list reads empty for a moment after its tab shows, until Onshape sets
   // its own flag. Another kind of tab has no such flag, and a Part Studio without it waits for nothing:
   // the featureList piece fails the self-test instead.
-  it("counts a Part Studio ready only once Onshape has loaded its feature list", () => {
-    const element: { get: (key: string) => unknown; featuresInitialized?: boolean } = { get: (key: string) => ({ elementId: 'e1', elementType: 0 })[key], featuresInitialized: false };
+  it('counts a Part Studio ready only once Onshape has loaded its feature list', () => {
+    const element: { get: (key: string) => unknown; featuresInitialized?: boolean } = {
+      get: (key: string) => ({ elementId: 'e1', elementType: 0 })[key],
+      featuresInitialized: false,
+    };
     const model = { get: () => undefined, getActiveElement: () => element };
     const world = pageWorld({ btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } } } } });
     world.add({ functions: { 'lamp.on': { places: ['partStudio'], needs: [], run: () => 1 } } });
@@ -45,24 +48,50 @@ describe('the shared base of the toolkit', () => {
   it('answers every failure one way, naming the piece that is missing', async () => {
     const world = pageWorld(partStudio());
     world.add({
-      pieces: { lamp: { places: ['partStudio'], find: () => { throw new Missing('Not found.'); } } },
+      pieces: {
+        lamp: {
+          places: ['partStudio'],
+          find: () => {
+            throw new Missing('Not found.');
+          },
+        },
+      },
       functions: {
         'lamp.on': { needs: [], run: () => world.use('lamp') },
         'lamp.refused': { needs: [], run: () => Promise.reject(new Error('No.')) },
-        'lamp.code': { needs: [], run: () => { throw fail('busy', 'A dialog is open.'); } },
-        'lamp.args': { needs: [], run: () => { throw new RangeError('Give it a color.'); } },
+        'lamp.code': {
+          needs: [],
+          run: () => {
+            throw fail('busy', 'A dialog is open.');
+          },
+        },
+        'lamp.args': {
+          needs: [],
+          run: () => {
+            throw new RangeError('Give it a color.');
+          },
+        },
         'lamp.drawing': { places: ['drawing'], needs: [], run: () => 1 },
         'lamp.needs': { needs: ['lamp'], run: () => 1 },
       },
     });
     expect(world.call('nothing', {})).toMatchObject({ error: { code: 'unknown-function' } });
-    expect(world.call('lamp.on', {})).toEqual({ error: { code: 'not-available', message: 'lamp.on is off: cadflow could not find the lamp. Not found. Onshape itself is fine.' } });
+    expect(world.call('lamp.on', {})).toEqual({
+      error: { code: 'not-available', message: 'lamp.on is off: cadflow could not find the lamp. Not found. Onshape itself is fine.' },
+    });
     expect(await world.call('lamp.refused', {})).toEqual({ error: { code: 'failed', message: 'Onshape refused lamp.refused: No.' } });
     expect(world.call('lamp.code', {})).toEqual({ error: { code: 'busy', message: 'A dialog is open.' } });
     expect(world.call('lamp.args', {})).toEqual({ error: { code: 'invalid-args', message: 'Give it a color.' } });
-    expect(world.call('lamp.drawing', {})).toEqual({ error: { code: 'wrong-place', message: 'lamp.drawing works only in a Drawing, and the tab on screen is a Part Studio.' } });
+    expect(world.call('lamp.drawing', {})).toEqual({
+      error: { code: 'wrong-place', message: 'lamp.drawing works only in a Drawing, and the tab on screen is a Part Studio.' },
+    });
     // The self-test turns the piece off, and with it only what needs it.
-    expect(world.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toContain('lamp');
+    expect(
+      world
+        .selfTest()
+        .filter((check) => !check.ok)
+        .map((check) => check.piece),
+    ).toContain('lamp');
     expect(world.call('lamp.needs', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('could not find the lamp') } });
     expect(world.call('lamp.code', {})).toMatchObject({ error: { code: 'busy' } });
   });
@@ -75,9 +104,20 @@ describe('the shared base of the toolkit', () => {
     const element = { get: (key: string) => ({ elementId: 'e1', elementType: 0 })[key] };
     const model = { get: () => undefined, getActiveElement: () => (open ? element : null) };
     const world = pageWorld({ btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } } } } });
-    world.add({ functions: { 'lamp.on': { places: ['partStudio'], needs: [], run: () => 1 }, 'lamp.document': { needs: ['documentModel'], run: () => 3 }, 'lamp.anywhere': { needs: [], run: () => 2 } } });
+    world.add({
+      functions: {
+        'lamp.on': { places: ['partStudio'], needs: [], run: () => 1 },
+        'lamp.document': { needs: ['documentModel'], run: () => 3 },
+        'lamp.anywhere': { needs: [], run: () => 2 },
+      },
+    });
     for (const name of ['lamp.on', 'lamp.document']) {
-      expect(world.call(name, {})).toEqual({ error: { code: 'not-available', message: `${name} needs the document open with its tab on screen, and Onshape has none on screen. Onshape itself is fine.` } });
+      expect(world.call(name, {})).toEqual({
+        error: {
+          code: 'not-available',
+          message: `${name} needs the document open with its tab on screen, and Onshape has none on screen. Onshape itself is fine.`,
+        },
+      });
     }
     expect(world.call('lamp.anywhere', {})).toEqual({ value: 2 });
     open = true;
@@ -95,12 +135,30 @@ describe('the shared base of the toolkit', () => {
 
   it('lists how each flagged function is sent, and takes no flag the runtime would pass over', () => {
     const world = pageWorld(partStudio());
-    world.add({ functions: { 'a.shown': { owner: 'effect', needs: [], run: () => 1 }, 'a.write': { bound: 'tab', inTurn: true, needs: [], run: () => 1 }, 'a.read': { needs: [], run: () => 1 } } });
+    world.add({
+      functions: {
+        'a.shown': { owner: 'effect', needs: [], run: () => 1 },
+        'a.write': { bound: 'tab', inTurn: true, needs: [], run: () => 1 },
+        'a.read': { needs: [], run: () => 1 },
+      },
+    });
     expect(world.calls()).toMatchObject({ 'a.shown': { owner: 'effect' }, 'a.write': { bound: 'tab', inTurn: true } });
     expect(world.calls()['a.read']).toBeUndefined();
     // A function of the document, by its places, any piece it needs or its own word, waits for the document.
-    world.add({ functions: { 'a.place': { places: ['partStudio'], needs: [], run: () => 1 }, 'a.model': { needs: ['documentModel'], run: () => 1 }, 'a.service': { needs: ['documentServices'], run: () => 1 }, 'a.said': { document: true, needs: () => [], run: () => 1 } } });
-    expect([world.calls()['a.place'], world.calls()['a.model'], world.calls()['a.service'], world.calls()['a.said']]).toEqual([{ document: true }, { document: true }, { document: true }, { document: true }]);
+    world.add({
+      functions: {
+        'a.place': { places: ['partStudio'], needs: [], run: () => 1 },
+        'a.model': { needs: ['documentModel'], run: () => 1 },
+        'a.service': { needs: ['documentServices'], run: () => 1 },
+        'a.said': { document: true, needs: () => [], run: () => 1 },
+      },
+    });
+    expect([world.calls()['a.place'], world.calls()['a.model'], world.calls()['a.service'], world.calls()['a.said']]).toEqual([
+      { document: true },
+      { document: true },
+      { document: true },
+      { document: true },
+    ]);
     // @ts-expect-error: an effect the caller shows does not wait its turn.
     const shown: CallFlags = { owner: 'effect', inTurn: true };
     // @ts-expect-error: only a call bound to what was open waits its turn.
@@ -148,8 +206,7 @@ describe('the shared base of the toolkit', () => {
 
 describe('sending to Onshape', () => {
   // A message as Onshape's classes make them, with its name on the prototype.
-  const message = (name: string, fields: Record<string, unknown> = {}) =>
-    Object.assign(Object.create({ getMessageName: () => name }) as object, fields);
+  const message = (name: string, fields: Record<string, unknown> = {}) => Object.assign(Object.create({ getMessageName: () => name }) as object, fields);
   const connection = () => {
     const sent: unknown[][] = [];
     return { sent, callAndPromise: (...args: unknown[]) => (sent.push(args), Promise.resolve({})) };

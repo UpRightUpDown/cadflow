@@ -64,7 +64,9 @@ for (const theme of ['light', 'dark'] as const) {
       // A host command's failure names its package, as the toolbar's notice does.
       { command: 'acme.parts.count', source: 'shell', error: { code: 'failed', message: 'Acme parts: Choose a parts folder in Settings first.' } },
     ]);
-    await poll('the failure in the toolbar', () => shell.read<boolean>(`document.body.innerText.includes('Acme parts: Choose a parts folder in Settings first.')`));
+    await poll('the failure in the toolbar', () =>
+      shell.read<boolean>(`document.body.innerText.includes('Acme parts: Choose a parts folder in Settings first.')`),
+    );
     await app.windowShot('palette-failure');
     saw(`${theme}: the palette closed through screen.close, and the failed command said why in the toolbar`);
   } finally {

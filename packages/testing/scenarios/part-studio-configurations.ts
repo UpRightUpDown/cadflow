@@ -16,7 +16,8 @@ const { document } = app;
 const { client } = app;
 type Input = { id: string; name: string; options?: { id: string; name: string }[] };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
+const evaluate = (code: string) =>
+  app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
 const inputs = async () => ((await evaluate('return await cadflow.partStudio.configuration();')) as { inputs: Input[] }).inputs;
 let input: string | null = null;
 let made: string[] = [];
@@ -37,7 +38,10 @@ try {
   )) as { refs: Record<string, string> };
   input = step.refs.size!;
   const size = (await inputs()).find((i) => i.id === input);
-  assert.deepEqual(size?.options?.map((o) => o.name), ['Small', 'Extra large', 'Huge']);
+  assert.deepEqual(
+    size?.options?.map((o) => o.name),
+    ['Small', 'Extra large', 'Huge'],
+  );
   const { values } = (await evaluate('return await cadflow.partStudio.configuration();')) as { values: Record<string, string> };
   assert.equal(values[input], 'Huge');
   saw(`Size added with ${JSON.stringify(size?.options)}, showing Huge`);
@@ -58,6 +62,7 @@ try {
   console.log('part-studio-configurations: passed');
 } finally {
   if (input) await evaluate(`return await cadflow.partStudio.change([{ deleteInput: '${input}' }]);`).catch(() => {});
-  if (made.length > 0) await evaluate(`return await cadflow.partStudio.change(${JSON.stringify(made.toReversed().map((id) => ({ delete: id })))});`).catch(() => {});
+  if (made.length > 0)
+    await evaluate(`return await cadflow.partStudio.change(${JSON.stringify(made.toReversed().map((id) => ({ delete: id })))});`).catch(() => {});
   await app.quit();
 }

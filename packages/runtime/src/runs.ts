@@ -33,7 +33,15 @@ const terminal = new Set<RunInfo['status']>(['done', 'stopped', 'failed', 'cance
 
 // The same arguments in any key order are the same request.
 const canonical = (value: unknown): unknown =>
-  Array.isArray(value) ? value.map(canonical) : value !== null && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, canonical(v)])) : value;
+  Array.isArray(value)
+    ? value.map(canonical)
+    : value !== null && typeof value === 'object'
+      ? Object.fromEntries(
+          Object.entries(value)
+            .sort(([a], [b]) => (a < b ? -1 : 1))
+            .map(([k, v]) => [k, canonical(v)]),
+        )
+      : value;
 
 /**
  * Commands asked for now and followed later. Each run belongs to whoever asked for it, runs
@@ -81,24 +89,35 @@ export class Runs {
   start(asked: { id: string; args?: JsonObject; tab?: number; requestId?: string; start?: string }, caller: Caller): { run: RunInfo; joined: boolean } {
     this.#prune();
     const { id, args, tab, requestId } = asked;
-    if (asked.start !== undefined && asked.start !== this.#start) throw new OperationError('restarted', 'cadflow has started again since the start you named. What an earlier request did is not known: check before asking again.');
+    if (asked.start !== undefined && asked.start !== this.#start)
+      throw new OperationError(
+        'restarted',
+        'cadflow has started again since the start you named. What an earlier request did is not known: check before asking again.',
+      );
     const owner = caller.program ?? '';
     const requests = this.#requests.get(owner) ?? new Map<string, Request>();
-    const digest = createHash('sha256').update(JSON.stringify(canonical({ id, args: args ?? {}, tab: tab ?? null }))).digest('hex');
+    const digest = createHash('sha256')
+      .update(JSON.stringify(canonical({ id, args: args ?? {}, tab: tab ?? null })))
+      .digest('hex');
     // A request asked again answers the run it started before anything about the command now: its
     // package may be off, or its tab closed, and it still ran.
     const earlier = requestId === undefined ? undefined : requests.get(requestId);
     if (earlier) {
       if (earlier.digest !== digest) throw new OperationError('request-conflict', `You used ${requestId} for a different command, arguments or tab.`);
       const run = this.#runs.get(earlier.run);
-      if (!run) throw new OperationError('request-expired', `cadflow no longer keeps the run ${requestId} started. What it did is not known: check before asking again with a new requestId.`);
+      if (!run)
+        throw new OperationError(
+          'request-expired',
+          `cadflow no longer keeps the run ${requestId} started. What it did is not known: check before asking again with a new requestId.`,
+        );
       this.#readable(run, caller);
       return { run: this.#copy(run), joined: true };
     }
     if (!this.#commands.has(id)) throw this.#missing(id);
     const access = this.#commands.access(id);
     if (!allows(caller.access, access)) throw new OperationError('not-allowed', `${id} needs ${access} access.`);
-    if (caller.via === 'outside' && this.#commands.forPerson(id)) throw new OperationError('not-allowed', `Only the person can run ${id}, from a key or the palette.`);
+    if (caller.via === 'outside' && this.#commands.forPerson(id))
+      throw new OperationError('not-allowed', `Only the person can run ${id}, from a key or the palette.`);
     if (tab !== undefined && !this.#commands.inTab(id)) throw new OperationError('not-in-tab', `${id} does not run in a tab, so it cannot be given one.`);
     if (tab !== undefined && !this.#tabOpen(tab)) throw new OperationError('tab-not-found', 'No open tab has that id.');
     const active = this.#inFlight.get(owner) ?? 0;
@@ -135,14 +154,23 @@ export class Runs {
     let refused: OperationError | undefined;
     const starting = () => {
       if (run.info.status === 'canceled') throw new OperationError('canceled', 'The run was canceled before its command started.');
-      if (!this.#allowed(owner, access)) throw (refused = new OperationError('not-allowed', `The program no longer has ${access} access, so ${id} did not start.`));
+      if (!this.#allowed(owner, access))
+        throw (refused = new OperationError('not-allowed', `The program no longer has ${access} access, so ${id} did not start.`));
       run.info.status = 'running';
     };
     this.#inFlight.set(owner, active + 1);
     this.#commands
       .run(id, { ...(args ? { args } : {}), ...(tab === undefined ? {} : { tab }), source: caller.via === 'shell' ? 'shell' : 'outside', starting })
       .then(
-        ({ value, stoppedBy }) => this.#end(run, refused && !stoppedBy ? { status: 'failed', error: this.#failure(refused, id) } : stoppedBy ? { status: 'stopped', stoppedBy, ...(value === undefined ? {} : { result: value as never }) } : { status: 'done', ...(value === undefined ? {} : { result: value as never }) }),
+        ({ value, stoppedBy }) =>
+          this.#end(
+            run,
+            refused && !stoppedBy
+              ? { status: 'failed', error: this.#failure(refused, id) }
+              : stoppedBy
+                ? { status: 'stopped', stoppedBy, ...(value === undefined ? {} : { result: value as never }) }
+                : { status: 'done', ...(value === undefined ? {} : { result: value as never }) },
+          ),
         (error: unknown) => this.#end(run, { status: 'failed', error: this.#failure(refused ?? error, id) }),
       )
       .finally(() => {
@@ -193,7 +221,12 @@ export class Runs {
     const run = this.#runs.get(id);
     if (!run || run.owner !== (caller.program ?? '')) {
       const before = !id.startsWith(`${this.#start}-`) && /^[0-9a-f]{8}-[0-9a-f]{12}$/.test(id);
-      throw new OperationError('run-not-found', before ? 'That run is from before cadflow started again. What it did is not known: check before asking again.' : `You have no run ${id}. A finished run is kept only for a while.`);
+      throw new OperationError(
+        'run-not-found',
+        before
+          ? 'That run is from before cadflow started again. What it did is not known: check before asking again.'
+          : `You have no run ${id}. A finished run is kept only for a while.`,
+      );
     }
     this.#readable(run, caller);
     return run;
@@ -201,7 +234,8 @@ export class Runs {
 
   // Reading a run needs the access its command needed, as the caller holds it and as its owner still does.
   #readable(run: Run, caller: Caller): void {
-    if (!allows(caller.access, run.access) || !this.#allowed(run.owner, run.access)) throw new OperationError('not-allowed', `The run needs ${run.access} access.`);
+    if (!allows(caller.access, run.access) || !this.#allowed(run.owner, run.access))
+      throw new OperationError('not-allowed', `The run needs ${run.access} access.`);
   }
 
   // The first outcome counts: a run canceled while its chain ran stays canceled whatever the chain does next.
@@ -229,7 +263,9 @@ export class Runs {
 
   #missing(id: string): OperationError {
     const off = this.#off(id);
-    return off?.code === 'package-off' ? new OperationError('package-off', off.message) : new OperationError('command-not-found', `There is no command named ${id}.`);
+    return off?.code === 'package-off'
+      ? new OperationError('package-off', off.message)
+      : new OperationError('command-not-found', `There is no command named ${id}.`);
   }
 
   #copy(run: Run): RunInfo {
@@ -240,7 +276,10 @@ export class Runs {
   #prune(): void {
     const oldest = this.#now() - runLimits.keptMinutes * 60_000;
     const kept = new Map<string, number>();
-    const finished = [...this.#runs.values()].filter((run) => run.finishedAt !== undefined).sort((a, b) => a.finishedAt! - b.finishedAt!).reverse();
+    const finished = [...this.#runs.values()]
+      .filter((run) => run.finishedAt !== undefined)
+      .sort((a, b) => a.finishedAt! - b.finishedAt!)
+      .reverse();
     for (const run of finished) {
       const count = (kept.get(run.owner) ?? 0) + 1;
       kept.set(run.owner, count);

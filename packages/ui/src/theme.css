@@ -114,7 +114,7 @@
 
 /* Radix wraps each tooltip in a positioning box that takes the pointer even when the tooltip doesn't.
    Over it, a trigger whose tooltip sits inside another trigger never hears the pointer leave. */
-[data-radix-popper-content-wrapper]:has(> [role='tooltip']) {
+[data-radix-popper-content-wrapper]:has(> [role="tooltip"]) {
   pointer-events: none;
 }
 

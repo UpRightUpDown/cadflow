@@ -37,7 +37,18 @@ function typeProblems(examples: Example[], acme: Manifest): string[] {
     writeFileSync(join(dir, 'examples.ts'), text);
     // Page code runs in Onshape's page, so its examples may use the DOM. Both kinds of code run on
     // Electron's V8, which has Uint8Array.fromBase64 and toBase64.
-    const config = { compilerOptions: { target: 'es2024', lib: ['es2024', 'esnext.typedarrays', 'dom'], module: 'esnext', strict: true, noEmit: true, types: [], skipLibCheck: false }, files: ['cadflow.d.ts', 'acme.d.ts', 'examples.ts'] };
+    const config = {
+      compilerOptions: {
+        target: 'es2024',
+        lib: ['es2024', 'esnext.typedarrays', 'dom'],
+        module: 'esnext',
+        strict: true,
+        noEmit: true,
+        types: [],
+        skipLibCheck: false,
+      },
+      files: ['cadflow.d.ts', 'acme.d.ts', 'examples.ts'],
+    };
     writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(config));
     const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
     const result = spawnSync(process.execPath, [tsc, '-p', join(dir, 'tsconfig.json'), '--pretty', 'false'], { encoding: 'utf8' });
@@ -71,11 +82,25 @@ function moduleProblems(examples: Example[]): string[] {
     copyFileSync(join(root, 'packages/api/package.ts'), join(dir, 'package.ts'));
     for (const [index, example] of examples.entries()) writeFileSync(join(dir, `module${index}.ts`), example.code);
     const config = {
-      compilerOptions: { target: 'es2024', lib: ['es2024', 'dom'], module: 'esnext', moduleResolution: 'bundler', strict: true, noEmit: true, types: [], allowImportingTsExtensions: true, paths: { cadflow: ['./package.ts'] } },
+      compilerOptions: {
+        target: 'es2024',
+        lib: ['es2024', 'dom'],
+        module: 'esnext',
+        moduleResolution: 'bundler',
+        strict: true,
+        noEmit: true,
+        types: [],
+        allowImportingTsExtensions: true,
+        paths: { cadflow: ['./package.ts'] },
+      },
       files: ['cadflow.d.ts', ...examples.map((_, index) => `module${index}.ts`)],
     };
     writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(config));
-    const result = spawnSync(process.execPath, [join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(dir, 'tsconfig.json'), '--pretty', 'false'], { encoding: 'utf8' });
+    const result = spawnSync(
+      process.execPath,
+      [join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(dir, 'tsconfig.json'), '--pretty', 'false'],
+      { encoding: 'utf8' },
+    );
     if (result.status === 0) return [];
     return `${result.stdout ?? ''}${result.stderr ?? ''}`
       .split('\n')
@@ -100,8 +125,14 @@ function exampleProblems(examples: Example[]): string[] {
     if (!languages.includes(example.lang)) {
       const named = example.lang === '' ? 'This block names no language' : `"${example.lang}" is not a language the check knows`;
       problems.push(`${example.where}: ${named}. Name the block ts, json, jsonc or sh.`);
-    } else if (example.schema !== undefined && !(isJson(example) && marks.includes(example.schema)) && !(example.lang === 'ts' && (example.schema === 'host' || example.schema === 'module'))) {
-      problems.push(`${example.where}: "${example.schema}" is not a mark the check knows. Mark a json block manifest, command or setting, a ts block host or module, or leave the mark out.`);
+    } else if (
+      example.schema !== undefined &&
+      !(isJson(example) && marks.includes(example.schema)) &&
+      !(example.lang === 'ts' && (example.schema === 'host' || example.schema === 'module'))
+    ) {
+      problems.push(
+        `${example.where}: "${example.schema}" is not a mark the check knows. Mark a json block manifest, command or setting, a ts block host or module, or leave the mark out.`,
+      );
     }
   }
   const code = examples.filter((e) => e.lang === 'ts' && e.schema !== 'module');
@@ -133,9 +164,13 @@ function exampleProblems(examples: Example[]): string[] {
     // fail as it runs. An id the check cannot read is refused too, so none goes unchecked.
     for (const { kind, calls, ids } of named) {
       const found = [...example.code.matchAll(ids)].map((m) => m[1]!);
-      if (found.length !== [...example.code.matchAll(calls)].length) problems.push(`${example.where}: name each ${kind} the example uses in single quotes, so the check can find it in its manifest.`);
+      if (found.length !== [...example.code.matchAll(calls)].length)
+        problems.push(`${example.where}: name each ${kind} the example uses in single quotes, so the check can find it in its manifest.`);
       for (const id of found) {
-        if (!declared(example.where, kind).has(id)) problems.push(`${example.where}: ${id} is not one of acme's ${kind}s in packages/api/acme.ts or of a manifest its guide shows, so cadflow refuses it as the example runs.`);
+        if (!declared(example.where, kind).has(id))
+          problems.push(
+            `${example.where}: ${id} is not one of acme's ${kind}s in packages/api/acme.ts or of a manifest its guide shows, so cadflow refuses it as the example runs.`,
+          );
       }
     }
   }
@@ -161,11 +196,16 @@ function exampleProblems(examples: Example[]): string[] {
     // A block marked ```json manifest must be a manifest cadflow accepts; one marked command or
     // setting is checked inside acme's manifest. A manifest, command or setting with no mark fails.
     const looksLike = typeof value === 'object' && value !== null && 'id' in value && ('version' in value || 'title' in value);
-    if (looksLike && !example.schema) problems.push(`${example.where}: mark this block \`\`\`json manifest, command or setting, so the check knows what it must be.`);
+    if (looksLike && !example.schema)
+      problems.push(`${example.where}: mark this block \`\`\`json manifest, command or setting, so the check knows what it must be.`);
     if (example.schema !== undefined && marks.includes(example.schema)) {
-      const whole = example.schema === 'manifest' ? value : example.schema === 'setting' ? { ...acmeManifest, settings: [value] } : { ...acmeManifest, commands: [value] };
+      const whole =
+        example.schema === 'manifest' ? value : example.schema === 'setting' ? { ...acmeManifest, settings: [value] } : { ...acmeManifest, commands: [value] };
       const checked = manifest.safeParse(whole);
-      if (!checked.success) problems.push(`${example.where}: cadflow would refuse this manifest: ${checked.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+      if (!checked.success)
+        problems.push(
+          `${example.where}: cadflow would refuse this manifest: ${checked.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`,
+        );
     }
   }
   const schema = manifestSchema();

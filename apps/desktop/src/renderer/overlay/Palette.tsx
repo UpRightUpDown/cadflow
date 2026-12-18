@@ -33,7 +33,9 @@ interface Opened {
 export function Palette({ state }: { state: ShellState }) {
   // cadflow's own commands that must be given something, such as which package to turn off, have no
   // form; a package's describe their arguments, so the palette asks for them.
-  const available = state.commands.filter((command) => command.available && (!command.takes || command.package) && command.id !== 'palette.open' && command.id !== 'screen.close');
+  const available = state.commands.filter(
+    (command) => command.available && (!command.takes || command.package) && command.id !== 'palette.open' && command.id !== 'screen.close',
+  );
   const [query, setQuery] = useState(state.search);
   // The command the tour rings starts selected, so the list scrolls to it and Enter runs it.
   const ringed = Object.keys(tourCommands).find((id) => tourCommands[id] === state.tour);
@@ -87,7 +89,10 @@ export function Palette({ state }: { state: ShellState }) {
     setFailure(null);
     if (command.package) {
       // A package's command may need arguments or answer something, which only its description says.
-      const described = await call(commandsDescribe, { id: command.id }).then((answer) => answer.command, () => null);
+      const described = await call(commandsDescribe, { id: command.id }).then(
+        (answer) => answer.command,
+        () => null,
+      );
       if (!newest(ticket)) return;
       if (described?.takes || described?.result) return setOpened({ command: described, ...(described.takes ? {} : { running: runOf(described.id, {}) }) });
     }
@@ -99,10 +104,18 @@ export function Palette({ state }: { state: ShellState }) {
       // Below the shell's rows, so they stay readable.
       className="h-full overflow-hidden bg-scrim pt-[88px]"
       data-tour-step={state.tour ?? undefined}
-      onPointerDown={(event) => event.target === event.currentTarget && dismiss()}>
+      onPointerDown={(event) => event.target === event.currentTarget && dismiss()}
+    >
       <div className="mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-lg raised">
         {opened ? (
-          <CommandPage key={opened.command.id} state={state} opened={opened} ticket={() => asked.current} closeThenRun={closeThenRun} onBack={() => (cancel(), setOpened(null))} />
+          <CommandPage
+            key={opened.command.id}
+            state={state}
+            opened={opened}
+            ticket={() => asked.current}
+            closeThenRun={closeThenRun}
+            onBack={() => (cancel(), setOpened(null))}
+          />
         ) : (
           <div
             // It takes the focus a click on its empty part lets go of, so Esc and Tab still reach it.
@@ -121,13 +134,23 @@ export function Palette({ state }: { state: ShellState }) {
               <CommandList>
                 <CommandEmpty>No command matches. Try fewer letters.</CommandEmpty>
                 {available.map((command) => (
-                  <CommandItem key={command.id} value={command.id} keywords={[command.title]} data-tour={tourCommands[command.id]} onSelect={() => void choose(command)}>
+                  <CommandItem
+                    key={command.id}
+                    value={command.id}
+                    keywords={[command.title]}
+                    data-tour={tourCommands[command.id]}
+                    onSelect={() => void choose(command)}
+                  >
                     <span className="flex-1 truncate">{command.title}</span>
                     {command.keys[0] && <Kbd keys={command.keys[0]} />}
                   </CommandItem>
                 ))}
               </CommandList>
-              {failure && <Notice tone="error" className="px-3 pb-2">{failure}</Notice>}
+              {failure && (
+                <Notice tone="error" className="px-3 pb-2">
+                  {failure}
+                </Notice>
+              )}
             </Command>
             {/* Outside the list, so Enter on it opens the page rather than running the command. */}
             <div className="flex h-9 items-center justify-end gap-1 border-t border-border px-2 text-xs text-muted-foreground">
@@ -147,7 +170,9 @@ type Outcome =
   | { kind: 'error'; code: string; message: string; fields: readonly FieldProblem[] };
 
 const outcomeOf = (failure: unknown): Outcome =>
-  failure instanceof CallError ? { kind: 'error', code: failure.code, message: failure.message, fields: failure.fields } : { kind: 'error', code: 'failed', message: String(failure), fields: [] };
+  failure instanceof CallError
+    ? { kind: 'error', code: failure.code, message: failure.message, fields: failure.fields }
+    : { kind: 'error', code: 'failed', message: String(failure), fields: [] };
 
 /** Runs a command as the person, from the palette, and answers what it gave back or why it did not run. */
 const runOf = (id: string, args: JsonObject): Promise<Outcome> =>
@@ -275,7 +300,9 @@ function CommandPage({
         onKeyDown={(event) => event.key === 'Enter' && event.repeat && event.preventDefault()}
       >
         {fields === null ? (
-          <p className="text-xs text-muted-foreground">{command.package ? 'It does not describe its arguments, so the palette runs it with none.' : 'It runs as its key does.'}</p>
+          <p className="text-xs text-muted-foreground">
+            {command.package ? 'It does not describe its arguments, so the palette runs it with none.' : 'It runs as its key does.'}
+          </p>
         ) : fields.length === 0 ? (
           <p className="text-xs text-muted-foreground">{command.picks ? 'It runs on the selected edges.' : 'It takes no arguments.'}</p>
         ) : (
@@ -341,13 +368,19 @@ function CommandPage({
       )}
       <section aria-label="Answer" aria-live="polite" className="flex flex-col gap-2">
         {outcome?.kind === 'answer' && outcome.stoppedBy !== undefined && (
-          <p className="text-xs text-muted-foreground">{outcome.value === undefined ? `${nameOf(outcome.stoppedBy)} stopped it, so it did not run.` : `${nameOf(outcome.stoppedBy)} answered for it.`}</p>
+          <p className="text-xs text-muted-foreground">
+            {outcome.value === undefined ? `${nameOf(outcome.stoppedBy)} stopped it, so it did not run.` : `${nameOf(outcome.stoppedBy)} answered for it.`}
+          </p>
         )}
         {outcome?.kind === 'answer' && (outcome.stoppedBy === undefined || outcome.value !== undefined) && <ResultView value={outcome.value} />}
-        {outcome?.kind === 'error' && <Notice tone="error">{placed ? `Fix ${problems.size === 1 ? 'the value' : `the ${problems.size} values`} marked above.` : outcome.message}</Notice>}
+        {outcome?.kind === 'error' && (
+          <Notice tone="error">{placed ? `Fix ${problems.size === 1 ? 'the value' : `the ${problems.size} values`} marked above.` : outcome.message}</Notice>
+        )}
       </section>
       <details className="group text-xs text-muted-foreground">
-        <summary className="w-fit cursor-default rounded-sm py-1 font-medium text-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-ring">For outside programs</summary>
+        <summary className="w-fit cursor-default rounded-sm py-1 font-medium text-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-ring">
+          For outside programs
+        </summary>
         <div className="mt-2 flex flex-col gap-2">
           {command.result && (
             <p>
@@ -359,7 +392,9 @@ function CommandPage({
               <p>
                 A program with {command.access} access runs it with{state.platform === 'win32' ? ', in PowerShell' : ''}:
               </p>
-              <pre className="overflow-x-auto rounded-md border border-border bg-surface p-2 font-mono text-xs whitespace-pre-wrap break-all text-foreground select-text">{example}</pre>
+              <pre className="overflow-x-auto rounded-md border border-border bg-surface p-2 font-mono text-xs whitespace-pre-wrap break-all text-foreground select-text">
+                {example}
+              </pre>
             </>
           ) : (
             <p>Only you run it, from a key or the palette.</p>

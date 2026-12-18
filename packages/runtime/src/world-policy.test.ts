@@ -34,7 +34,8 @@ describe('styleRefusal', () => {
       '@import "https://example.com/a.png";',
       '@import url(https://example.com/a.png) screen;',
       '--x: url(https://example.com/a.png)',
-    ]) expect({ css, refused: refused(css) }).toMatchObject({ refused: expect.stringContaining('https://example.com/a.png') });
+    ])
+      expect({ css, refused: refused(css) }).toMatchObject({ refused: expect.stringContaining('https://example.com/a.png') });
   });
 
   it('reads escapes as the browser does', () => {

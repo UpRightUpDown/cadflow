@@ -9,9 +9,12 @@ import { launchOnshape } from '../src/launcher.ts';
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
 const { client, assembly } = app;
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = (code: string) => app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
-const counts = async () => (await evaluate('const tree = await cadflow.assembly.tree(); return `${tree.instances.length} instances, ${tree.mates.length} mates`;')) as string;
-const insertTwo = "[{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'base' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'lid', at: [0, 0, 60] } }]";
+const evaluate = (code: string) =>
+  app.evaluate('acme.views', code).catch((error: { code: string; message: string }) => ({ code: error.code, message: error.message }));
+const counts = async () =>
+  (await evaluate('const tree = await cadflow.assembly.tree(); return `${tree.instances.length} instances, ${tree.mates.length} mates`;')) as string;
+const insertTwo =
+  "[{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'base' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'lid', at: [0, 0, 60] } }]";
 
 try {
   await client.call(tabsOpen, { url: assembly });

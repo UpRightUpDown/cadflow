@@ -40,7 +40,15 @@ export function Screen({
         <div className="flex items-center gap-3">
           <h1 className="flex-1 text-lg font-semibold tracking-[-0.01em]">{title}</h1>
           <div className="w-64">
-            <Input id={searchId} icon={Search} autoFocus aria-label={`Search ${title.toLowerCase()}`} placeholder="Search" value={search} onChange={(event) => onSearch(event.target.value)} />
+            <Input
+              id={searchId}
+              icon={Search}
+              autoFocus
+              aria-label={`Search ${title.toLowerCase()}`}
+              placeholder="Search"
+              value={search}
+              onChange={(event) => onSearch(event.target.value)}
+            />
           </div>
           <Tooltip label="Close" keys="Escape">
             <Button variant="ghost" size="icon" aria-label={`Close ${title.toLowerCase()}`} onClick={close}>
@@ -49,7 +57,10 @@ export function Screen({
           </Tooltip>
         </div>
         {problems.map((problem) => (
-          <p key={`${problem.file}:${problem.line ?? 0}:${problem.message}`} className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-sm text-foreground">
+          <p
+            key={`${problem.file}:${problem.line ?? 0}:${problem.message}`}
+            className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-sm text-foreground"
+          >
             <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={1.75} />
             <span>{problemText(problem)}</span>
           </p>

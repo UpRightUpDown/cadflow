@@ -15,7 +15,10 @@ const app = await launchOnshape({
 const { client, document, evaluate, drawn } = app;
 // Whether Onshape's Isolate panel is on the page, read in a package's world, which shares the page's DOM.
 const panelOpen = async (id: string) =>
-  (await evaluate(id, "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);")) as boolean;
+  (await evaluate(
+    id,
+    "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);",
+  )) as boolean;
 
 try {
   await client.call(tabsOpen, { url: document });

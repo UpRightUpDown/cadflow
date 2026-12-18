@@ -56,7 +56,14 @@ function original(): string {
     'src/auth/login.ts': 'export const login = () => true\n',
     'src/auth/session.json': '{"cookie":"abc"}\n',
     '.cadflow/package.ts': '// generated\n',
-    'dist/manifest.json': JSON.stringify({ id: 'acme.edges', name: 'Edges', version: '1.0.0', developer: 'Acme', host: 'host.js', commands: [{ id: 'acme.edges.short-edges', title: 'Find short edges', places: ['app'] }] }),
+    'dist/manifest.json': JSON.stringify({
+      id: 'acme.edges',
+      name: 'Edges',
+      version: '1.0.0',
+      developer: 'Acme',
+      host: 'host.js',
+      commands: [{ id: 'acme.edges.short-edges', title: 'Find short edges', places: ['app'] }],
+    }),
     'dist/host.js': '',
     'node_modules/typescript/package.json': '{}',
     'scripts/deploy.sh': 'echo deploy\n',
@@ -102,7 +109,11 @@ describe('copySource', () => {
     const json = JSON.parse(readFileSync(join(to, 'package.json'), 'utf8'));
     expect(json).toMatchObject({ name: 'mine.edges', displayName: 'Edges (copy)', version: '1.0.0', license: 'MIT' });
     expect(json.author).toBeUndefined();
-    expect(json.cadflow).toEqual({ source: 'src/index.ts', asks: { network: ['api.acme.example'] }, copiedFrom: { id: 'acme.edges', version: '1.0.0', developer: 'Acme', license: 'MIT' } });
+    expect(json.cadflow).toEqual({
+      source: 'src/index.ts',
+      asks: { network: ['api.acme.example'] },
+      copiedFrom: { id: 'acme.edges', version: '1.0.0', developer: 'Acme', license: 'MIT' },
+    });
     expect(readFileSync(join(to, 'src/index.ts'), 'utf8')).toBe(index);
     expect(answer.commands).toEqual([{ from: 'acme.edges.short-edges', to: 'mine.edges.short-edges', title: 'Find short edges' }]);
     expect(answer.asks).toEqual(['network:api.acme.example']);
@@ -166,10 +177,19 @@ describe('copySource', () => {
 
     const built = temp('built');
     write(built, {
-      'manifest.json': JSON.stringify({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', host: 'host.js', commands: [{ id: 'acme.double', title: 'Double', places: ['app'] }] }),
+      'manifest.json': JSON.stringify({
+        id: 'acme',
+        name: 'Acme',
+        version: '1.0.0',
+        developer: 'Acme',
+        host: 'host.js',
+        commands: [{ id: 'acme.double', title: 'Double', places: ['app'] }],
+      }),
       'host.js': '',
     });
-    expect(() => copySource({ from: built, to, id: 'mine', userFolder })).toThrow(/built package, with no source[\s\S]*acme\.double {2}Double[\s\S]*cadflow new/);
+    expect(() => copySource({ from: built, to, id: 'mine', userFolder })).toThrow(
+      /built package, with no source[\s\S]*acme\.double {2}Double[\s\S]*cadflow new/,
+    );
 
     const plain = temp('plain');
     write(plain, { 'package.json': '{"name":"left-pad"}' });
@@ -224,7 +244,12 @@ describe('copySource', () => {
     });
     const answer = copySource({ from, to, id: 'mine.flat', userFolder });
     expect(answer.files.toSorted()).toEqual(['index.ts', 'lib/util.ts', 'package.json']);
-    expect(answer.skipped).toEqual(expect.arrayContaining([{ path: '.vscode', why: 'hidden' }, { path: 'tokens/github.txt', why: 'looks like a credential' }]));
+    expect(answer.skipped).toEqual(
+      expect.arrayContaining([
+        { path: '.vscode', why: 'hidden' },
+        { path: 'tokens/github.txt', why: 'looks like a credential' },
+      ]),
+    );
   });
 
   it('leaves out links and never follows them', () => {
@@ -319,7 +344,9 @@ describe('merging the original into a copy', () => {
       'src/index.ts': index.replace('Find short edges', 'Find the short edges'),
       'src/units.ts': 'export const mm = 1\n',
       'src/rules.ts': 'export const strict = "yes"\n',
-      'package.json': readFileSync(join(from, 'package.json'), 'utf8').replace('1.0.0', '1.1.0').replace('"api.acme.example"', '"api.acme.example",\n        "cdn.acme.example"'),
+      'package.json': readFileSync(join(from, 'package.json'), 'utf8')
+        .replace('1.0.0', '1.1.0')
+        .replace('"api.acme.example"', '"api.acme.example",\n        "cdn.acme.example"'),
     });
     const fromBefore = tree(from);
 
@@ -337,7 +364,12 @@ describe('merging the original into a copy', () => {
     expect(rules.theirs).toContain('+export const strict = "yes"');
 
     const answer = applyMerge(to, review.review, { userFolder });
-    expect(answer).toMatchObject({ conflicts: ['src/rules.ts'], deleted: [], before: join(to, '.cadflow-copy/before'), incoming: join(to, '.cadflow-copy/incoming') });
+    expect(answer).toMatchObject({
+      conflicts: ['src/rules.ts'],
+      deleted: [],
+      before: join(to, '.cadflow-copy/before'),
+      incoming: join(to, '.cadflow-copy/incoming'),
+    });
     expect(tree(from)).toEqual(fromBefore);
     const merged = readFileSync(join(to, 'src/index.ts'), 'utf8');
     expect(merged).toContain('Find the short edges');
@@ -381,7 +413,10 @@ describe('merging the original into a copy', () => {
     write(from, { 'src/rules.ts': 'export const strict = "yes"\n' });
     const review = reviewMerge(to, { userFolder });
     expect(review.changes.map((c) => [c.path, c.kind])).toEqual([['src/rules.ts', 'take']]);
-    expect(applyMerge(to, review.review, { userFolder, resolved: ['./src/rules.ts', 'src\\rules.ts'] })).toMatchObject({ taken: [], resolved: ['src/rules.ts'] });
+    expect(applyMerge(to, review.review, { userFolder, resolved: ['./src/rules.ts', 'src\\rules.ts'] })).toMatchObject({
+      taken: [],
+      resolved: ['src/rules.ts'],
+    });
     expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = true\n');
     expect(reviewMerge(to, { userFolder }).changes).toEqual([]);
   });
@@ -486,7 +521,8 @@ describe('merging the original into a copy', () => {
   it('sees no change in line endings alone, and takes a file in yours', () => {
     const { from, userFolder, to } = copied();
     // As a git checkout with autocrlf leaves the copy.
-    for (const path of ['src/index.ts', 'src/rules.ts', 'README.md']) writeFileSync(join(to, path), readFileSync(join(to, path), 'utf8').replaceAll('\n', '\r\n'));
+    for (const path of ['src/index.ts', 'src/rules.ts', 'README.md'])
+      writeFileSync(join(to, path), readFileSync(join(to, path), 'utf8').replaceAll('\n', '\r\n'));
     write(from, { 'src/rules.ts': 'export const strict = false\nexport const loose = true\n' });
     const review = reviewMerge(to, { userFolder });
     expect(review.changes.map((c) => [c.path, c.kind])).toEqual([['src/rules.ts', 'take']]);
@@ -503,7 +539,10 @@ describe('merging the original into a copy', () => {
       { path: 'src/lib.wasm', kind: 'conflict', original: 'added', yours: null, theirs: null },
       { path: 'src/rules.ts', kind: 'conflict', original: 'changed', yours: null, theirs: null },
     ]);
-    expect(applyMerge(to, review.review, { userFolder })).toMatchObject({ conflicts: ['src/lib.wasm', 'src/rules.ts'], notText: ['src/lib.wasm', 'src/rules.ts'] });
+    expect(applyMerge(to, review.review, { userFolder })).toMatchObject({
+      conflicts: ['src/lib.wasm', 'src/rules.ts'],
+      notText: ['src/lib.wasm', 'src/rules.ts'],
+    });
     expect(existsSync(join(to, 'src/lib.wasm'))).toBe(false);
     expect(readFileSync(join(to, 'src/rules.ts'), 'utf8')).toBe('export const strict = true\n');
   });
@@ -583,12 +622,14 @@ describe('building a copy', { timeout: 30_000 }, () => {
   // The repo's own TypeScript stands in for the one a project installs.
   const tsc = tscOf(import.meta.dirname);
 
-  it('builds a package of its own beside the original: its own ids, and none of the original\'s keys', async () => {
+  it("builds a package of its own beside the original: its own ids, and none of the original's keys", async () => {
     const from = join(temp('original'), 'shop');
     await createProject(from, 'shop');
     // A key gives no arguments, so a command with keys may need none.
     const starter = readFileSync(join(from, 'src/index.ts'), 'utf8').replace("places: ['app'],", "places: ['app'],\n  keys: ['Alt+Shift+U'],");
-    const fitted = starter.replace("{ description: 'The numbers to look through' }", "{ optional: true, description: 'The numbers to look through' }").replace('values.filter', '(values ?? []).filter');
+    const fitted = starter
+      .replace("{ description: 'The numbers to look through' }", "{ optional: true, description: 'The numbers to look through' }")
+      .replace('values.filter', '(values ?? []).filter');
     write(from, {
       // Code from another folder, and a tsconfig the project's extends: the build reads both.
       // A panel suggests keys too, and a copy leaves them out as it does a command's.

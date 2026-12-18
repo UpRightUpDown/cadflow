@@ -3,7 +3,23 @@ import { outsideEventNames, type OutsideEvent, type OutsideEventName, type Watch
 import type { Problem } from '@cadflow/contracts/operations';
 import { placeNames, type Place, type toolkitCheck } from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
+import {
+  pageMessage,
+  type BeforeEvent,
+  type CommandEvent,
+  type EventName,
+  type Frame,
+  type HostTaskNote,
+  type JsonObject,
+  type MainToPage,
+  type PackageRequest,
+  type PageMessage,
+  type PagePackage,
+  type PagePlace,
+  type PlacedPanel,
+  type RunningHost,
+  type TopRowItem,
+} from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { documentIdOf, isOnshapeDocument, placeOf, workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 import { fits, isJsonObject, jsonCopy, type Listening, type Outcome } from './chain.ts';
@@ -143,7 +159,19 @@ export class PackagePages {
   // `outside`: the programs a call is for, while it runs in its page. A call has no time limit: it
   // ends when its page answers, the person runs Stop, its page ends or its package stops.
   // `shown`: the timer that tells the shell the call still runs, null once it has.
-  #calls = new Map<number, { page: number; pkg: string | undefined; resolve: (value: unknown) => void; reject: (error: Error) => void; name: string; keepCode: boolean; outside: readonly string[]; shown: NodeJS.Timeout | null }>();
+  #calls = new Map<
+    number,
+    {
+      page: number;
+      pkg: string | undefined;
+      resolve: (value: unknown) => void;
+      reject: (error: Error) => void;
+      name: string;
+      keepCode: boolean;
+      outside: readonly string[];
+      shown: NodeJS.Timeout | null;
+    }
+  >();
   // The tabs that wait for Onshape to open their document.
   readonly #opening = new Set<number>();
   // The tabs whose process went, until they load again: a call into one could never be answered.
@@ -246,7 +274,24 @@ export class PackagePages {
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', placeSaid: false, checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), topRow: new Map(), panels: new Map(), step: null, awake: false });
+    this.#pages.set(link.id, {
+      link,
+      ready: false,
+      generation: 0,
+      place: 'none',
+      placeSaid: false,
+      checks: null,
+      given: new Set(),
+      started: new Map(),
+      failed: new Map(),
+      listening: [],
+      document: null,
+      told: new Set(),
+      topRow: new Map(),
+      panels: new Map(),
+      step: null,
+      awake: false,
+    });
   }
 
   /** The id of the Onshape document tab `page` shows, or null where it shows none or is not a tab. */
@@ -261,7 +306,8 @@ export class PackagePages {
   #wake(id: number): void {
     const page = this.#pages.get(id);
     if (!page) return;
-    const busy = page.step !== null || this.#waiting.has(id) || [...this.#calls.values(), ...this.#chains.values(), ...this.#placeWaits].some((work) => work.page === id);
+    const busy =
+      page.step !== null || this.#waiting.has(id) || [...this.#calls.values(), ...this.#chains.values(), ...this.#placeWaits].some((work) => work.page === id);
     if (busy !== page.awake) page.link.awake((page.awake = busy));
   }
 
@@ -427,7 +473,15 @@ export class PackagePages {
    * named, where its packages' handlers are, then tells that tab it finished. With no handler
    * there, or `unchained`, the command just runs.
    */
-  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, { unchained = false, settle = (outcome: Outcome) => outcome, pageId }: { unchained?: boolean; settle?: (outcome: Outcome) => Outcome; pageId?: number } = {}): Promise<Outcome> {
+  async command(
+    event: CommandEvent,
+    final: (event: CommandEvent) => Promise<unknown>,
+    {
+      unchained = false,
+      settle = (outcome: Outcome) => outcome,
+      pageId,
+    }: { unchained?: boolean; settle?: (outcome: Outcome) => Outcome; pageId?: number } = {},
+  ): Promise<Outcome> {
     const page = pageId === undefined ? this.#activePage() : this.#pages.get(pageId);
     // Only the arguments can change on the way; the command and who asked stay as they were.
     const accept = (changed: unknown): CommandEvent => {
@@ -437,7 +491,12 @@ export class PackagePages {
     try {
       // Its packages hear only an answer the command may give.
       const outcome = settle(unchained ? { value: await final(event) } : await this.before(page?.link.id ?? null, 'command.running', event, final, accept));
-      if (page) this.#tell(page, 'command.finished', { ...event, ...(outcome.value === undefined ? {} : { result: outcome.value }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) });
+      if (page)
+        this.#tell(page, 'command.finished', {
+          ...event,
+          ...(outcome.value === undefined ? {} : { result: outcome.value }),
+          ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}),
+        });
       return outcome;
     } catch (error) {
       if (page) this.#tell(page, 'command.finished', { ...event, error: failureOf(error, event.command) });
@@ -449,7 +508,13 @@ export class PackagePages {
    * Runs a before-event's chain in a page. A page whose packages do not listen for it, or that
    * cannot answer, is passed by: what the event is about goes ahead.
    */
-  before<E extends object>(id: number | null, name: BeforeEvent, event: E, final: (event: E) => Promise<unknown>, accept: (changed: unknown) => E = () => event): Promise<Outcome> {
+  before<E extends object>(
+    id: number | null,
+    name: BeforeEvent,
+    event: E,
+    final: (event: E) => Promise<unknown>,
+    accept: (changed: unknown) => E = () => event,
+  ): Promise<Outcome> {
     const page = id === null ? undefined : this.#pages.get(id);
     if (!page?.ready || !this.#hears(page, name, event)) return final(event).then((value) => ({ value }));
     const chain = this.#nextChain++;
@@ -493,7 +558,8 @@ export class PackagePages {
   #proceed(page: PageState, chain: number, event: JsonObject): void {
     const state = this.#chains.get(chain);
     // A chain cadflow already went ahead without: its handlers' next ends instead of hanging.
-    if (!state) return page.link.send({ type: 'proceeded', chain, error: { code: 'failed', message: 'cadflow went ahead without this chain: it took too long.' } });
+    if (!state)
+      return page.link.send({ type: 'proceeded', chain, error: { code: 'failed', message: 'cadflow went ahead without this chain: it took too long.' } });
     if (state.page !== page.link.id || state.ran) return;
     clearTimeout(state.timer);
     const ran = (state.final as (event: unknown) => Promise<unknown>)(event);
@@ -529,7 +595,11 @@ export class PackagePages {
       // A handler that answered without waiting for next still has the command running: the chain
       // ends with it, so a tab kept awake for it stays awake until then.
       const outcome = { value: message.value, ...(message.stoppedBy ? { stoppedBy: message.stoppedBy } : {}) };
-      if (ran) return void ran.then(() => state.resolve(outcome), () => state.resolve(outcome));
+      if (ran)
+        return void ran.then(
+          () => state.resolve(outcome),
+          () => state.resolve(outcome),
+        );
       return state.resolve(outcome);
     }
     // The failure of what the event was about keeps its own error; any other is the chain's.
@@ -570,8 +640,14 @@ export class PackagePages {
     const key = `${id}:${ask}`;
     const takeBack = new AbortController();
     this.#takeBack.set(key, takeBack);
-    void this.#askPerson({ page: id, document: documentIdOf(page.link.url()), ...(name ? { name } : {}), programs, what }, AbortSignal.any([asking.signal, takeBack.signal]))
-      .catch((error: unknown) => ({ allowed: false, reason: `cadflow could not ask you, so it refused this change: ${error instanceof Error ? error.message : String(error)}` }))
+    void this.#askPerson(
+      { page: id, document: documentIdOf(page.link.url()), ...(name ? { name } : {}), programs, what },
+      AbortSignal.any([asking.signal, takeBack.signal]),
+    )
+      .catch((error: unknown) => ({
+        allowed: false,
+        reason: `cadflow could not ask you, so it refused this change: ${error instanceof Error ? error.message : String(error)}`,
+      }))
       .then((answer) => {
         if (this.#takeBack.get(key) === takeBack) this.#takeBack.delete(key);
         // A page that loaded again since asked for nothing now.
@@ -671,7 +747,8 @@ export class PackagePages {
         // Before the packages, so a panel a package shows as it starts goes where it was left.
         page.link.send({ type: 'panelPlaces', panels: this.#panelPlaces.list() });
         this.#send(page);
-        if (this.#outsideWatch.length > 0 || this.#outsidePackages.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch, packages: this.#outsidePackages });
+        if (this.#outsideWatch.length > 0 || this.#outsidePackages.length > 0)
+          page.link.send({ type: 'outside', events: this.#outsideWatch, packages: this.#outsidePackages });
         if (this.#hostTasks.length > 0) page.link.send({ type: 'hostTasks', tasks: this.#hostTasks });
         break;
       case 'place':
@@ -700,9 +777,18 @@ export class PackagePages {
         if (message.revision !== current(message.package)) return;
         const places = this.#locate(message.package, message.frames ?? []);
         const top = places[0];
-        page.failed.set(message.package, { revision: message.revision, message: message.message, ...(top ? { file: top.file, line: top.line } : message.line ? { line: message.line } : {}) });
+        page.failed.set(message.package, {
+          revision: message.revision,
+          message: message.message,
+          ...(top ? { file: top.file, line: top.line } : message.line ? { line: message.line } : {}),
+        });
         page.started.delete(message.package);
-        const entry = this.#packageLog.add({ package: message.package, kind: 'started', name: message.package, error: loggedError({ message: message.message }, places) });
+        const entry = this.#packageLog.add({
+          package: message.package,
+          kind: 'started',
+          name: message.package,
+          error: loggedError({ message: message.message }, places),
+        });
         this.#log('error', message.package, failureLine(entry));
         this.say(`${this.#names(message.package)} was turned off in this tab: ${message.message}`, 'warning');
         break;
@@ -739,11 +825,19 @@ export class PackagePages {
       case 'panelPlaced':
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
         // Only a float panel the package declares.
-        if (!this.#source().find((p) => p.id === message.package)?.panels.some((p) => p.id === message.panel && p.place === 'float')) return;
+        if (
+          !this.#source()
+            .find((p) => p.id === message.package)
+            ?.panels.some((p) => p.id === message.panel && p.place === 'float')
+        )
+          return;
         try {
           this.#panelPlaces.set({ panel: message.panel, place: message.place });
         } catch (error) {
-          const title = this.#source().find((p) => p.id === message.package)?.panels.find((p) => p.id === message.panel)?.title ?? message.panel;
+          const title =
+            this.#source()
+              .find((p) => p.id === message.package)
+              ?.panels.find((p) => p.id === message.panel)?.title ?? message.panel;
           this.say(`cadflow could not keep where you put ${title}: ${(error as Error).message}. Move it again to try once more.`, 'warning');
           return;
         }
@@ -759,7 +853,9 @@ export class PackagePages {
         break;
       case 'packageEvent': {
         // Only an event the package declares, from a package outside programs may hear now.
-        const declared = this.#source().find((p) => p.id === message.package)?.events.some((e) => e.id === message.name);
+        const declared = this.#source()
+          .find((p) => p.id === message.package)
+          ?.events.some((e) => e.id === message.name);
         if (declared && this.#outsidePackages.includes(message.package)) this.#outside(message.name, message.event, id);
         break;
       }
@@ -793,7 +889,15 @@ export class PackagePages {
       case 'commandCall': {
         // Only a package this page runs may ask, as itself; code since replaced no longer may.
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
-        if (current(message.package) !== message.revision) return page.link.send({ type: 'answer', call: message.call, error: { code: 'revoked', message: `${this.#names(message.package)} was stopped or reloaded while its code still ran, so it cannot run ${message.command}.` } });
+        if (current(message.package) !== message.revision)
+          return page.link.send({
+            type: 'answer',
+            call: message.call,
+            error: {
+              code: 'revoked',
+              message: `${this.#names(message.package)} was stopped or reloaded while its code still ran, so it cannot run ${message.command}.`,
+            },
+          });
         const generation = page.generation;
         void onBehalfOf(this.#programsAt(id, message.outside), () => this.#runFor(message.package, message.command, message.args, id)).then((answer) => {
           if (this.#pages.get(id) !== page || page.generation !== generation) return;
@@ -805,7 +909,12 @@ export class PackagePages {
         // Only a package this page runs may ask, as itself, and only in the code it runs now:
         // code since replaced hears that it was stopped, as it would from the page.
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
-        if (current(message.package) !== message.revision) return page.link.send({ type: 'answer', call: message.call, error: { code: 'off', message: `${message.package} was stopped while its code still ran.` } });
+        if (current(message.package) !== message.revision)
+          return page.link.send({
+            type: 'answer',
+            call: message.call,
+            error: { code: 'off', message: `${message.package} was stopped while its code still ran.` },
+          });
         const generation = page.generation;
         void onBehalfOf(this.#programsAt(id, message.outside), () => this.#serve(message.package, message.request, id)).then((answer) => {
           if (this.#pages.get(id) !== page || page.generation !== generation) return;
@@ -837,9 +946,17 @@ export class PackagePages {
       }
       case 'screenFailed': {
         if (message.revision !== current(message.package)) return;
-        const entry = this.#packageLog.add({ package: message.package, kind: 'screen', name: message.package, error: loggedError({ message: message.message }, this.#locate(message.package, message.frames ?? [])) });
+        const entry = this.#packageLog.add({
+          package: message.package,
+          kind: 'screen',
+          name: message.package,
+          error: loggedError({ message: message.message }, this.#locate(message.package, message.frames ?? [])),
+        });
         this.#log('error', message.package, `Its interface was turned off in a tab: ${failureLine(entry)}`);
-        this.say(`${this.#names(message.package)}'s interface was turned off in this tab: ${message.message.replace(/\.+$/, '')}. Its commands still work; turn the package off and on, or reload the tab, to bring it back.`, 'warning');
+        this.say(
+          `${this.#names(message.package)}'s interface was turned off in this tab: ${message.message.replace(/\.+$/, '')}. Its commands still work; turn the package off and on, or reload the tab, to bring it back.`,
+          'warning',
+        );
         page.topRow.delete(message.package);
         break;
       }
@@ -876,7 +993,10 @@ export class PackagePages {
         break;
       case 'panels': {
         // Kept by package, so a package whose manifest broke still clears what it had open.
-        const declared = this.#source().find((p) => p.id === message.package)?.panels.map((p) => p.id) ?? [];
+        const declared =
+          this.#source()
+            .find((p) => p.id === message.package)
+            ?.panels.map((p) => p.id) ?? [];
         const open = message.open.filter((panel) => declared.includes(panel));
         if (open.length > 0) page.panels.set(message.package, new Set(open));
         else page.panels.delete(message.package);
@@ -916,10 +1036,16 @@ export class PackagePages {
   whyNot(pkg: string, title: string, places: readonly Place[], pageId?: number): { code: string; message: string } | undefined {
     const page = pageId === undefined ? this.#activePage() : this.#pages.get(pageId);
     const where = pageId === undefined ? 'the active tab' : 'the tab named';
-    if (!page || !isOnshapeDocument(page.link.url())) return { code: 'not-available', message: `${title} works in an Onshape document, and ${pageId === undefined ? 'the active tab is not one' : 'the tab named is not one, or has no page yet'}.` };
+    if (!page || !isOnshapeDocument(page.link.url()))
+      return {
+        code: 'not-available',
+        message: `${title} works in an Onshape document, and ${pageId === undefined ? 'the active tab is not one' : 'the tab named is not one, or has no page yet'}.`,
+      };
     const revision = this.#source().find((p) => p.id === pkg)?.revision;
-    if (revision !== undefined && page.failed.get(pkg)?.revision === revision) return { code: 'not-available', message: `${title} cannot run: ${this.#names(pkg)} failed as it started in ${where}.` };
-    if (revision === undefined || page.started.get(pkg) !== revision) return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in ${where}.` };
+    if (revision !== undefined && page.failed.get(pkg)?.revision === revision)
+      return { code: 'not-available', message: `${title} cannot run: ${this.#names(pkg)} failed as it started in ${where}.` };
+    if (revision === undefined || page.started.get(pkg) !== revision)
+      return { code: 'not-available', message: `${title} cannot run yet: ${this.#names(pkg)} has not started in ${where}.` };
     // Until the document opens, or with no btTs, cadflow cannot tell its kind, and no tab is told it is the wrong place.
     const opening = { code: 'not-available', message: `${title} cannot run yet: the document in ${where} has not opened.` };
     if (page.place === 'none') return opening;
@@ -992,7 +1118,11 @@ export class PackagePages {
   }
 
   #commandsOf(pkg: string): string[] {
-    return this.#source().find((p) => p.id === pkg)?.commands.map((c) => c.id) ?? [];
+    return (
+      this.#source()
+        .find((p) => p.id === pkg)
+        ?.commands.map((c) => c.id) ?? []
+    );
   }
 
   /** Whether the tab on screen shows an Onshape document, where packages run. */
@@ -1027,10 +1157,22 @@ export class PackagePages {
       // A page loading again counts its load only once it is ready, so one still loading has changed too.
       const loaded = !page.ready || page.generation !== at.load;
       if (loaded || placeOf(page.link.url()) !== at.place) {
-        return Promise.reject(new OperationError('target-changed', `The tab ${loaded ? 'loaded again' : 'moved to another element'} after the command was asked for, so it did not run there.`));
+        return Promise.reject(
+          new OperationError(
+            'target-changed',
+            `The tab ${loaded ? 'loaded again' : 'moved to another element'} after the command was asked for, so it did not run there.`,
+          ),
+        );
       }
     }
-    return this.#ask(at?.page ?? null, this.#names(pkg), false, (call) => ({ type: 'run', call, package: pkg, command, args, ...(from === undefined ? {} : { from }) }));
+    return this.#ask(at?.page ?? null, this.#names(pkg), false, (call) => ({
+      type: 'run',
+      call,
+      package: pkg,
+      command,
+      args,
+      ...(from === undefined ? {} : { from }),
+    }));
   }
 
   /**
@@ -1058,21 +1200,28 @@ export class PackagePages {
    */
   evaluate(pageId: number, pkg: string, code: string): Promise<Evaluation> {
     const page = this.#pages.get(pageId);
-    if (!page || !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', 'The tab is not an Onshape document, where packages run.'));
+    if (!page || !isOnshapeDocument(page.link.url()))
+      return Promise.reject(new OperationError('not-available', 'The tab is not an Onshape document, where packages run.'));
     return this.#ask(pageId, this.#names(pkg), true, (call) => ({ type: 'eval', call, package: pkg, code })) as Promise<Evaluation>;
   }
 
   #ask(pageId: number | null, name: string, keepCode: boolean, message: (call: number) => MainToPage): Promise<unknown> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab it was asked for in closed.'));
-    if (this.#gone.has(page.link.id)) return Promise.reject(new OperationError('failed', `${name}: the tab stopped working. Call again once it has loaded again.`));
+    if (this.#gone.has(page.link.id))
+      return Promise.reject(new OperationError('failed', `${name}: the tab stopped working. Call again once it has loaded again.`));
     const call = this.#nextCall++;
     // Work an outside program asked for says which programs it is for, so its changes wait for the person.
     const programs = programsNow();
     const sent = message(call);
     return new Promise((resolve, reject) => {
       // The package whose code answers it, so the call ends when that package stops.
-      const pkg = sent.type === 'run' || sent.type === 'eval' ? sent.package : sent.type === 'call' ? this.#source().find((p) => p.functions.some((f) => f.id === sent.function))?.id : undefined;
+      const pkg =
+        sent.type === 'run' || sent.type === 'eval'
+          ? sent.package
+          : sent.type === 'call'
+            ? this.#source().find((p) => p.functions.some((f) => f.id === sent.function))?.id
+            : undefined;
       const entry = { page: page.link.id, pkg, resolve, reject, name, keepCode, outside: programs, shown: null as NodeJS.Timeout | null };
       entry.shown = setTimeout(() => {
         entry.shown = null;
@@ -1097,7 +1246,16 @@ export class PackagePages {
   failureProblems(): Problem[] {
     return this.#source().flatMap((p) => {
       const failed = this.failure(p.id);
-      return failed ? [{ file: failed.file ?? p.file, ...(failed.line ? { line: failed.line } : {}), message: `${p.name} was turned off: ${failed.message}`, package: p.id }] : [];
+      return failed
+        ? [
+            {
+              file: failed.file ?? p.file,
+              ...(failed.line ? { line: failed.line } : {}),
+              message: `${p.name} was turned off: ${failed.message}`,
+              package: p.id,
+            },
+          ]
+        : [];
     });
   }
 

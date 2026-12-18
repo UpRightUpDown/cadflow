@@ -1,6 +1,15 @@
 import { useState } from 'react';
 import type { Access } from '@cadflow/contracts/operation';
-import { programsApprove, programsDecline, programsRevoke, programsSetChanges, type ApprovalInfo, type Changes, type PairingInfo, type ProgramInfo } from '@cadflow/contracts/programs';
+import {
+  programsApprove,
+  programsDecline,
+  programsRevoke,
+  programsSetChanges,
+  type ApprovalInfo,
+  type Changes,
+  type PairingInfo,
+  type ProgramInfo,
+} from '@cadflow/contracts/programs';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Empty } from '@cadflow/ui/components/empty';
@@ -127,9 +136,7 @@ function ChangesChoice({ program }: { program: ProgramInfo }) {
       </div>
       {program.documents.map((document) => (
         <div key={document.id} className="flex items-center gap-3">
-          <span className="w-40 shrink-0 truncate text-xs text-muted-foreground">
-            In {document.name}
-          </span>
+          <span className="w-40 shrink-0 truncate text-xs text-muted-foreground">In {document.name}</span>
           {select(`changes-${program.id}-${document.id}`, document.changes, (value) => set(value, document), `What ${program.name} may do in ${document.name}`)}
           <Button size="sm" variant="ghost" onClick={() => set(null, document)}>
             Forget
@@ -154,7 +161,8 @@ function ProgramRow({ program }: { program: ProgramInfo }) {
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">{what[program.access]}</p>
         <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-          Paired {when(program.paired)}{program.lasts === 'connection' ? ' until it disconnects' : ''} · {program.lastActed ? `last acted ${when(program.lastActed)}` : 'has not acted yet'}
+          Paired {when(program.paired)}
+          {program.lasts === 'connection' ? ' until it disconnects' : ''} · {program.lastActed ? `last acted ${when(program.lastActed)}` : 'has not acted yet'}
         </p>
         {program.access === 'act' && <ChangesChoice program={program} />}
         {revoking && (
@@ -196,7 +204,9 @@ export function ProgramsScreen({ state }: { state: ShellState }) {
       {state.programs.length === 0 && !state.pairing && (
         <Empty heading="No programs are paired" line="A program asks to pair, or you run cadflow pair, and it waits here for you to let it in." />
       )}
-      {state.programs.length > 0 && found.length === 0 && <NoMatch what="program" search={search} looksAt="each program's name and access" onClear={() => setSearch('')} />}
+      {state.programs.length > 0 && found.length === 0 && (
+        <NoMatch what="program" search={search} looksAt="each program's name and access" onClear={() => setSearch('')} />
+      )}
       {found.length > 0 && (
         <div className="divide-y divide-border">
           {found.map((program) => (

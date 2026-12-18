@@ -22,7 +22,11 @@ async function cli(...argv: string[]) {
   return { code, out: out.join(''), err: err.join('') };
 }
 
-const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
+const refusal = (work: Promise<unknown>) =>
+  work.then(
+    () => null,
+    (error: unknown) => (error instanceof ControlError ? error.code : String(error)),
+  );
 
 for (const theme of ['light', 'dark'] as const) {
   const app = await launchApp({ theme });

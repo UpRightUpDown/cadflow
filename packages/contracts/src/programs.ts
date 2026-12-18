@@ -9,11 +9,19 @@ const access = z.enum(['read', 'act', 'full']);
 const lasts = z
   .literal('connection')
   .optional()
-  .describe('connection pairs it for one JSON-RPC connection only: cadflow unpairs it when that connection closes, and on its next start if it never connected. Left out, it stays paired until the person unpairs it');
+  .describe(
+    'connection pairs it for one JSON-RPC connection only: cadflow unpairs it when that connection closes, and on its next start if it never connected. Left out, it stays paired until the person unpairs it',
+  );
 
 /** What a program sends first on `/pair`: who it is and the access it asks for. */
 export const pairAsk = z.object({
-  name: z.string().trim().min(1).max(60).regex(/^[^\n\r\u2028\u2029]*$/, 'Keep it on one line').describe('The name the person sees, such as "Bill of materials script"'),
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .regex(/^[^\n\r\u2028\u2029]*$/, 'Keep it on one line')
+    .describe('The name the person sees, such as "Bill of materials script"'),
   access: access.describe('read only looks, act also runs commands and changes tabs and models, full also installs packages'),
   lasts,
 });
@@ -115,12 +123,13 @@ export type ApprovalInfo = z.infer<typeof approvalInfo>;
 
 export const programsRevoke = defineOperation({
   name: 'programs.revoke',
-  description: "Unpair a program: its token stops working at once and its open connections close.",
+  description: 'Unpair a program: its token stops working at once and its open connections close.',
   access: 'full',
   args: z.object({ id: z.string() }),
   result: z.object({}),
   errors: {
     'program-not-found': 'No paired program has that id.',
-    'not-saved': 'programs.json could not be written. The program is unpaired until cadflow closes, and taken out of the file the next time cadflow reads or writes it.',
+    'not-saved':
+      'programs.json could not be written. The program is unpaired until cadflow closes, and taken out of the file the next time cadflow reads or writes it.',
   },
 });
