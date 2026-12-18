@@ -1,4 +1,4 @@
-# Lint, types, tests, the API docs, the prose, the docs site and a build, for every PR and every push to main.
+# Run all checks on Linux. Test and build the desktop app on both platforms.
 # Linux and Windows only: macOS minutes cost ten times as much on a private repo, and the release
 # workflow builds on macOS.
 name: check
@@ -31,6 +31,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # The same checks as npm run check, so a check added there runs here too. budget.yml weighs AGENTS.md.
-      - run: npm run check
+      - if: runner.os == 'Linux'
+        run: npm run check
+      - if: runner.os == 'Windows'
+        run: npm test
       - run: npm run build

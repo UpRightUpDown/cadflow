@@ -42,7 +42,7 @@ To picture the shell in light or dark whatever your system uses, start the app w
 
 ## Check a change
 
-Run `npm run check:changed` before each commit. It compares your branch with `origin/main`, so run `git fetch origin main` first if you have no copy of it. It lints and type-checks the whole repo, runs the tests your branch's changes reach, then the docs' sources, the size of AGENTS.md, spelling, unused code, and the docs site when its sources changed. `npm run check` runs everything, as CI does on Linux and Windows.
+Run `npm run check:changed` before each commit. It compares your branch with `origin/main`, so run `git fetch origin main` first if you have no copy of it. It lints and type-checks the whole repo, runs the tests your branch's changes reach, then the docs' sources, the size of AGENTS.md, spelling, unused code, and the docs site when its sources changed. To run the full suite of checks that CI runs on Linux, use `npm run check`.
 
 A lint suppression names its rule and says why after `--`: `// oxlint-disable-next-line cadflow/tokens-only -- Onshape's own color, which no token holds`.
 
