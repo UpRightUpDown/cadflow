@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { safeStorage } from 'electron';
 import { z } from 'zod';
@@ -32,15 +32,32 @@ export function secretStore(profile: string, warn: (message: string) => void): S
       warn(`${unopened} ${String(error)}`);
     }
   }
+  // One that opens but cannot be read stays as it is, unread, so this run starts with no secrets.
+  // Restarting would not mend it, so secrets can still be saved: the first save keeps it aside.
+  let unreadable: string | null = null;
   if (!unopened) {
     try {
       kept = file.parse(JSON.parse(text));
     } catch (error) {
-      warn(`The saved secrets could not be read, so each one needs setting again: ${String(error)}`);
+      unreadable = join(profile, `secrets.unreadable-${Date.now()}.json`);
+      warn(`The saved secrets could not be read, so each one needs setting again. cadflow keeps the file as ${unreadable} when it next saves a secret: ${String(error)}`);
     }
   }
   const opened = () => {
     if (unopened) throw new Error(unopened);
+  };
+  const save = (next: z.infer<typeof file>) => {
+    if (unreadable) {
+      try {
+        renameSync(path, unreadable);
+      } catch (error) {
+        // Gone since, as when the person deleted it, it needs no keeping.
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      unreadable = null;
+    }
+    writeWhole(path, JSON.stringify(next));
+    kept = next;
   };
   return {
     has: (id) => {
@@ -69,8 +86,7 @@ export function secretStore(profile: string, warn: (message: string) => void): S
       if (value === null) delete next[id];
       else if (encrypts()) next[id] = { owner, sealed: safeStorage.encryptString(value).toString('base64') };
       else throw new Error('This system has no key store to encrypt it with.');
-      writeWhole(path, JSON.stringify(next));
-      kept = next;
+      save(next);
     },
     forget: (owner) => {
       opened();
@@ -78,8 +94,7 @@ export function secretStore(profile: string, warn: (message: string) => void): S
       if (ids.length === 0) return [];
       const next = { ...kept };
       for (const id of ids) delete next[id];
-      writeWhole(path, JSON.stringify(next));
-      kept = next;
+      save(next);
       return ids;
     },
   };
