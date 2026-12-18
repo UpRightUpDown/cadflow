@@ -725,7 +725,6 @@ function described(name: string, args: unknown): string[] {
     if (kinds) return Array.isArray(given.changes) ? given.changes.map((change) => changeLine(change, kinds)) : [];
     if (name === 'document.addVariableStudio') return ['Add a Variable Studio'];
     if (name === 'document.branch') return [`Make the branch ${String(given.name)} from version ${String(given.version)}`];
-    if (name === 'document.deleteWorkspace') return [`Delete the workspace ${String(given.workspace)}`];
     if (name === 'document.import') return [`Import ${String(isJsonObject(given.file) ? given.file.name : 'a file')}`];
     if (name === 'onshape.run') return [`Run Onshape's ${String(given.id)} command`];
     if (name === 'onshape.closeDialog') return ['Close the open dialog'];
@@ -1243,14 +1242,14 @@ export function startPage(host: PageHost): void {
         const send = () => (alive(pkg) ? toolkit!.call(name, { ...given, keep }) : off(pkg.name));
         if (asking.length === 0) return gatedTurn(given, send);
         // The person is asked about one workspace by its id and name, and the id they saw is the one
-        // deleted; one that cannot be named so is refused without asking.
-        return Promise.resolve(toolkit.call('document.workspaces', {})).then((listed): ToolkitAnswer | Promise<ToolkitAnswer> => {
-          if ('error' in listed) return listed;
-          const found = Array.isArray(listed.value) ? (listed.value as { id: string; name: string }[]).filter((w) => w.id === given.workspace || w.name === given.workspace) : [];
-          if (found.length !== 1) return { error: { code: 'not-found', message: `This document has ${found.length === 0 ? 'no workspace' : 'several workspaces'} named ${String(given.workspace)}: give one of its workspaces' ids, as document.workspaces answers them.` } };
-          const [{ id, name: called }] = found as [{ id: string; name: string }];
+        // deleted. A delete the toolkit would refuse, as of Main or a workspace a tab has open, is
+        // refused with its reason before anyone is asked, so nobody can always allow it.
+        return Promise.resolve(toolkit.call('document.deletable', { ...given, keep })).then((found): ToolkitAnswer | Promise<ToolkitAnswer> => {
+          if ('error' in found) return found;
+          const { id, name: called } = found.value as { id: string; name: string };
           given = { ...given, workspace: id };
-          return gatedTurn(given, send, () => [`Delete the workspace ${id}, ${called.slice(0, 200)}`]);
+          // The warning comes first, as the bar cuts a long line at its end.
+          return gatedTurn(given, send, () => [`Cannot be undone: delete the workspace ${cut(called, 60)} (${id})`]);
         });
       }
       const send = () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name));

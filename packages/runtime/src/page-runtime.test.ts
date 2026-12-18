@@ -2290,6 +2290,7 @@ describe('changes for outside programs', () => {
     const call = (name: string, args: unknown) => {
       if (name === 'document.name') return { value: 'Arm' };
       sent.push({ name, args });
+      if (name === 'document.deletable') return { value: { id: 'w2', name: 'Try' } };
       if (name === 'onshape.commands') return { value: [{ id: 'extrude', label: 'Extrude', feature: 'extrude' }] };
       return { value: name === 'document.info' ? { name: 'Arm' } : { added: ['F1'], refs: {} } };
     };
@@ -2311,24 +2312,41 @@ describe('changes for outside programs', () => {
 
   it("asks the person before an outside program's delete of a workspace, by its name and id, and deletes the id they saw", async () => {
     const deleted: unknown[] = [];
+    // As the toolkit does, document.deletable reads what the tabs keep and refuses Main and what they keep.
     const call = async (name: string, args: { workspace?: string; keep?: () => Promise<unknown> }) => {
       if (name === 'document.name') return { value: 'Arm' };
-      if (name === 'document.workspaces') return { value: [{ id: 'aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Main' }, { id: 'bbbbbbbbbbbbbbbbbbbbbbbb', name: 'Try' }] };
+      if (name === 'document.deletable') {
+        const kept = (await args.keep!()) as string[];
+        if (args.workspace === 'Main') return { error: { code: 'not-allowed', message: 'Onshape does not let you delete Main. It never lets Main be deleted.' } };
+        if (kept.includes('bbbbbbbbbbbbbbbbbbbbbbbb')) return { error: { code: 'wrong-place', message: 'Try is open in another cadflow tab: close it there before you delete it.' } };
+        return { value: { id: 'bbbbbbbbbbbbbbbbbbbbbbbb', name: 'Try' } };
+      }
       deleted.push({ workspace: args.workspace, keep: await args.keep!() });
       return { value: undefined };
     };
     const page = tab({ element: () => 'e1', workspace: () => 'w1', call: call as OnshapePage['call'] });
+    // The main process answers which workspaces cadflow's tabs have open, each time it is asked.
+    let open: string[] = [];
+    const answerOpen = async (count: number) => {
+      await vi.waitFor(() => expect(page.of('workspacesOpen')).toHaveLength(count));
+      await page.send({ type: 'workspacesOpen', call: page.of('workspacesOpen')[count - 1]!.call, workspaces: open });
+    };
     await page.send(packages([]));
     await page.send({ type: 'call', call: 1, function: 'cadflow.document.deleteWorkspace', args: { workspace: 'Try' }, outside: ['p1'] });
-    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1'], what: ['Delete the workspace bbbbbbbbbbbbbbbbbbbbbbbb, Try'] })]));
+    await answerOpen(1);
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1'], what: ['Cannot be undone: delete the workspace Try (bbbbbbbbbbbbbbbbbbbbbbbb)'] })]));
     expect(deleted).toEqual([]);
     await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: true });
-    await vi.waitFor(() => expect(page.of('workspacesOpen')).toHaveLength(1));
-    await page.send({ type: 'workspacesOpen', call: page.of('workspacesOpen')[0]!.call, workspaces: [] });
+    await answerOpen(2);
     await vi.waitFor(() => expect(deleted).toEqual([{ workspace: 'bbbbbbbbbbbbbbbbbbbbbbbb', keep: [] }]));
-    // One it cannot name as a single workspace, or whose list cannot be read, is refused without asking.
-    await page.send({ type: 'call', call: 2, function: 'cadflow.document.deleteWorkspace', args: { workspace: 'Nowhere' }, outside: ['p1'] });
-    await vi.waitFor(() => expect(page.of('error')).toEqual([expect.objectContaining({ call: 2, code: 'not-found' })]));
+    // Main, or a workspace a tab has open, is refused before anyone is asked, with the reason.
+    await page.send({ type: 'call', call: 2, function: 'cadflow.document.deleteWorkspace', args: { workspace: 'Main' }, outside: ['p1'] });
+    await answerOpen(3);
+    await vi.waitFor(() => expect(page.of('error')).toEqual([expect.objectContaining({ call: 2, code: 'not-allowed', message: expect.stringContaining('never lets Main be deleted') })]));
+    open = ['bbbbbbbbbbbbbbbbbbbbbbbb'];
+    await page.send({ type: 'call', call: 3, function: 'cadflow.document.deleteWorkspace', args: { workspace: 'Try' }, outside: ['p1'] });
+    await answerOpen(4);
+    await vi.waitFor(() => expect(page.of('error')).toEqual([expect.objectContaining({ call: 2 }), expect.objectContaining({ call: 3, code: 'wrong-place' })]));
     expect(page.of('ask')).toHaveLength(1);
   });
 
@@ -2561,6 +2579,8 @@ describe('changes for outside programs', () => {
       'onshape.commands',
       // Read by the runtime itself as a run or close is asked for: which tab and dialog it meant.
       'onshape.pin',
+      // Read by the runtime itself before a delete is asked about: the workspace it would delete.
+      'document.deletable',
     ].toSorted());
   });
 

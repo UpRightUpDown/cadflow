@@ -103,7 +103,7 @@ function page(options: { canEdit?: boolean; landsIn?: string; noUnits?: boolean;
 }
 
 // A delete keeps what other tabs have open, as the page runtime gives them.
-const given: Record<string, Record<string, unknown>> = { 'document.deleteWorkspace': { keep: async () => [] } };
+const given: Record<string, Record<string, unknown>> = { 'document.deleteWorkspace': { keep: async () => [] }, 'document.deletable': { keep: async () => [] } };
 const call = (root: unknown, name: string, args: Record<string, unknown> = {}) => onshapeDocument(root).call(name, { ...given[name], ...args });
 
 // The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
@@ -321,7 +321,7 @@ describe('document.deleteWorkspace', () => {
     expect(moved.deleted).toEqual([]);
   });
 
-  it('never deletes Main, or a workspace open in another cadflow tab', async () => {
+  it('never deletes Main, or a workspace open in another cadflow tab, and says so before anything is asked', async () => {
     const third = '0123456789abcdef01234567';
     const listed = [{ id: workspaces[0], name: 'Main', canDelete: false }, { id: workspaces[1], name: 'Design', canDelete: true }, { id: third, name: 'Try', canDelete: true }];
     const away = page({ listed });
@@ -332,6 +332,10 @@ describe('document.deleteWorkspace', () => {
     expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Try', workspaceId: workspaces[1], keep: async () => [third] })).toEqual({
       error: { code: 'wrong-place', message: 'Try is open in another cadflow tab: close it there before you delete it.' },
     });
+    // The page runtime asks the same before it asks the person, and deletes nothing by asking.
+    expect(await call(away.root, 'document.deletable', { workspace: 'Main', workspaceId: workspaces[1] })).toMatchObject({ error: { code: 'not-allowed' } });
+    expect(await call(away.root, 'document.deletable', { workspace: 'Try', workspaceId: workspaces[1], keep: async () => [third] })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await call(away.root, 'document.deletable', { workspace: 'Try', workspaceId: workspaces[1] })).toEqual({ value: { id: third, name: 'Try' } });
     expect(away.deleted).toEqual([]);
     expect(await call(away.root, 'document.deleteWorkspace', { workspace: 'Try', workspaceId: workspaces[1], keep: async () => [workspaces[0]] })).toEqual({ value: undefined });
     expect(away.deleted).toEqual([{ documentId: 'd1', workspaceId: third }]);

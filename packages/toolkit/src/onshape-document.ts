@@ -256,7 +256,10 @@ export function documentKit(world: PageWorld): void {
     }
   }
 
-  async function deleteWorkspace(args: Any): Promise<unknown> {
+  // The workspace a delete would delete, or the failure that says why none would be. The page runtime
+  // asks it, as document.deletable, before it asks the person, so nobody is asked about a delete
+  // that would be refused, and the delete asks it again.
+  async function deletable(args: Any): Promise<{ documentId: unknown; id: string; name: string }> {
     if (typeof args.workspace !== 'string' || !args.workspace) throw new RangeError("Give deleteWorkspace a workspace's name or id, as document.workspaces answers them.");
     const asked = use('documentModel') as Model;
     // A tab between workspaces has no model, and counts as moved.
@@ -286,7 +289,12 @@ export function documentKit(world: PageWorld): void {
     if (!Array.isArray(kept)) throw fail('not-available', 'cadflow could not tell which workspaces its other tabs have open, so it deletes none.');
     if (kept.includes(workspace)) throw fail('wrong-place', `${target.name} is open in another cadflow tab: close it there before you delete it.`);
     if (moved()) throw fail('wrong-place', movedAway);
-    await served(() => call(use('branching'), 'delete', { documentId, workspaceId: workspace }), 'the workspace', { verb: 'delete', late: 'The workspace may still be deleted: look at the workspaces.' });
+    return { documentId, id: workspace, name: target.name };
+  }
+
+  async function deleteWorkspace(args: Any): Promise<unknown> {
+    const { documentId, id } = await deletable(args);
+    await served(() => call(use('branching'), 'delete', { documentId, workspaceId: id }), 'the workspace', { verb: 'delete', late: 'The workspace may still be deleted: look at the workspaces.' });
     return undefined;
   }
 
@@ -881,6 +889,14 @@ export function documentKit(world: PageWorld): void {
     'document.workspaces': { needs: ['documentModel', 'workspaceList'], run: async () => (await workspacesOf((use('documentModel') as Model).get('documentId'), 'document.workspaces')).map(({ id, name }) => ({ id, name })) },
     'document.switchWorkspace': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'navigation'], run: switchWorkspace },
     'document.branch': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'documentServices', 'branching', 'navigation'], run: makeBranch },
+    'document.deletable': {
+      own: true,
+      needs: ['documentModel', 'workspaceList'],
+      run: async (args) => {
+        const { id, name } = await deletable(args);
+        return { id, name };
+      },
+    },
     'document.deleteWorkspace': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'workspaceList', 'branching'], run: deleteWorkspace },
     'assembly.billOfMaterials': { needs: ['documentModel', 'billOfMaterials'], run: async () => {
         const open = tabNames();
