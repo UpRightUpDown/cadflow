@@ -55,7 +55,9 @@ const classes = new Map(
   }),
 );
 
-function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 'variableType' | 'delete'; canEdit?: boolean; beforeSend?: (name: string) => void; also?: Variable[] } = {}) {
+// `listsRefused` puts a refused edit in the undo list all the same, with the table as it was, as
+// Onshape does with an edit it cannot apply.
+function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 'variableType' | 'delete'; listsRefused?: boolean; canEdit?: boolean; beforeSend?: (name: string) => void; also?: Variable[] } = {}) {
   const sent: string[] = [];
   const base: Variable[] = [{ name: 'width', type: 'LENGTH', expression: '40 mm', id: 'Fwidth' }, ...(options.also ?? [])];
   // Onshape's undo list: each entry with the table after it.
@@ -106,7 +108,10 @@ function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 
       }
       case 'partstudio.GBTUiVariableTableEditCells': {
         const [edit] = message.edits as { rowId: string; columnId: string; cell: { parameter: { expression?: string; value?: string } } }[];
-        if (options.refuses === edit!.columnId) return { message: 'Cannot change it.', allEditsFailed: true };
+        if (options.refuses === edit!.columnId) {
+          if (options.listsRefused) record(String(message.editDescription), list);
+          return { message: 'Cannot change it.', allEditsFailed: true };
+        }
         const variable = list.find((v) => v.name === edit!.rowId)!;
         if (edit!.columnId === 'value') variable.expression = edit!.cell.parameter.expression!;
         else variable.type = edit!.cell.parameter.value!;
@@ -145,7 +150,7 @@ function studio(options: { lag?: number; buildLag?: number; refuses?: 'value' | 
   };
   let tab = 'v1';
   const element = {
-    get: (key: string) => ({ elementId: tab, elementType: 8, name: 'Sizes' })[key],
+    get: (key: string) => ({ elementId: tab, elementType: 8, name: tab === 'v1' ? 'Sizes' : 'Other sizes' })[key],
     get nodes() {
       return built.map(node);
     },
@@ -302,6 +307,23 @@ describe('variableStudio.change', () => {
       expect(await step(kit(page.root), changes)).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Onshape refused it: Cannot') } });
       expect(page.variables()).toEqual(['#width = 40 mm']);
     }
+  });
+
+  it('answers rejected, at once, for a refused edit Onshape still puts in its undo list, and takes it back', async () => {
+    const page = studio({ refuses: 'value', listsRefused: true });
+    const started = Date.now();
+    expect(await step(kit(page.root), [{ add: { name: 'tilt', expression: '15 mm' } }])).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Onshape refused it: Cannot change it.') } });
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(page.variables()).toEqual(['#width = 40 mm']);
+    expect(page.lists.undoStrings).toEqual([]);
+  });
+
+  it('answers wrong-place when the tab on screen changes while the step starts, before any change is planned', async () => {
+    let switched = false;
+    // The person opens another Variable Studio as the step reads its table.
+    const page = studio({ beforeSend: (name) => name === 'ui.GBTUiVariableTableSubscriptionCall' && !switched && ((switched = true), page.switchTab('v2')) });
+    expect(await step(kit(page.root), [{ add: { name: 'width', expression: '1 mm' } }])).toMatchObject({ error: { code: 'wrong-place', message: 'The Variable Studio on screen changed before the step was sent, so nothing was changed.' } });
+    expect(edits(page.sent)).toEqual([]);
   });
 
   it('sends nothing for a variable set to the expression it holds', async () => {

@@ -3972,7 +3972,8 @@ export function changesKit(world: PageWorld): void {
     };
     const made: string[] = [];
     const madeBy: Prepared[] = [];
-    // The strict changes the part list has shown, so a take-back knows the list caught up with each.
+    // The strict changes the part list has shown, so a take-back knows the list caught up with each,
+    // and those Onshape refused, which it may never show.
     const seen = new Set<Prepared>();
     const lists = use('undoList') as { undoStrings: string[] };
     // An edit in flight shows in the undo list only once Onshape answers it, so the step takes the
@@ -3980,7 +3981,9 @@ export function changesKit(world: PageWorld): void {
     // An Assembly step reads the 3D view too, so it starts only in an instant the view also shows
     // the model as it is. Every edit and undo from this tab is a call, and Onshape sends the new
     // version and display data before it answers, so once none waits the view can catch up.
-    await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
+    await quiet(() => !onTab(elementId) || (idle() && (kind !== 'assembly' || viewCurrent())));
+    // The changes are planned from the tab on screen, which must still be the step's.
+    if (!onTab(elementId)) throw fail('wrong-place', `The ${where} on screen changed before the step was sent, so nothing was changed.`);
     // A dialog Onshape opened while the step waited, such as from its toolbar, shows by now.
     editOpen();
     const kept = { parts: new Map<string, string>(), variables: new Map<string, string>() };
@@ -4107,6 +4110,8 @@ export function changesKit(world: PageWorld): void {
           if (started && sure && !foreign() && aligned(lists.undoStrings, [...made, started.description], before)) {
             made.push(started.description);
             madeBy.push(pending);
+            // A refused change may never show, so the take-back waits only for the model as it was.
+            if (error instanceof Failure && codeOf(error) === 'rejected') seen.add(pending);
           }
           throw error instanceof Failure ? fail(codeOf(error), `Change ${index + 1}: ${error.message}`) : error;
         }
@@ -4221,7 +4226,8 @@ export function changesKit(world: PageWorld): void {
         next = await named(next as PlannedChange[], insertable);
       }
       const nextMaterials = kind === 'partStudio' ? await libraryMaterials(next as PlannedChange[], libraries) : new Map<PlannedChange, LibraryMaterial>();
-      await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
+      await quiet(() => !onTab(elementId) || (idle() && (kind !== 'assembly' || viewCurrent())));
+      if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
       editOpen();
       if (kind === 'partStudio') prepared = prepare(next as PlannedChange[], elementId, by, known, nextInserts, nextMaterials, kept);
       if (kind === 'variableStudio') prepared = prepareStudio(next as PlannedStudioChange[], elementId, studioNames, studioAtStart, added);
@@ -4277,7 +4283,7 @@ export function changesKit(world: PageWorld): void {
         // Another tab's features say nothing of this one.
         const builds = () => !onTab(elementId) || [...failingNow()].every((id) => failingBefore.has(id));
         if (made.length > 0 && kind !== 'assembly') {
-          // Onshape sends the model before it answers the undo: once it has, a read sees the undo.
+          // In a Part Studio, Onshape sends the model before it answers the undo: once it has, a read sees the undo.
           if (kind === 'partStudio' && !(await until(() => !onTab(elementId) || (idle() && modelVersion() !== beforeUndo), 5000))) {
             throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape has not shown it yet. Look at the features before you change them again.`);
           }
