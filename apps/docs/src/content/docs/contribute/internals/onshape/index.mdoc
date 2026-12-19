@@ -18,6 +18,7 @@ Onshape's client is one webpack build. Its chunks are pushed onto `window.webpac
 - **Read before requiring.** Requiring a module runs its code, so match on its source first.
 - **A needle holds no minified name**, and a lookup's needles together match no other module: `getOpenDocumentModel(){` alone also matches an empty mirror module, and `case"exit_isolate"` sits in several menus.
 - **`btTs` names survive minification**, but `btTs` exists only once a document loads, and Onshape makes no promise to keep it. The toolkit reaches its pieces through `btTs` alone. Needles find the same objects, but the toolkit does not fall back to them (see below).
+- **The REST API's description shows the model's messages.** `https://cad.onshape.com/api/openapi`, which Onshape's [API Explorer](https://cad.onshape.com/glassworks/explorer/) reads, opens without signing in. Its schemas hold the classes the socket carries for features, parameters, sketches, queries and mates, such as `BTMIndividualQuery`, with their fields. An enum's order there gives the numbers on the wire: `GBTConstraintType` for sketch constraints, `GBTMateType` for mates, `GBTElementType` for tabs. It has none of the `ui.` calls, which only the page's code shows.
 
 ### Onshape's services
 
