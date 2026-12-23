@@ -3752,7 +3752,7 @@ export interface InputKeyEvent {
   ctrlKey: boolean;
   /** Whether the Command key on a Mac, or the Windows key, was held. */
   metaKey: boolean;
-  /** Keeps the key from the box, so an arrow key does not move the cursor and Enter types nothing. */
+  /** Keeps the key from the box, so an arrow key does not move the cursor and a character key types nothing. */
   preventDefault: () => void;
 }
 
