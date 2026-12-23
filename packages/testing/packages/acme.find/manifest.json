@@ -1,0 +1,12 @@
+{
+  // An example package that is typed into: a box that takes the cursor as its panel opens, lists the
+  // Part Studio's features that match what is typed, and chooses one with the arrow keys and Enter.
+  // Its code names nothing inside Onshape: it uses only `cadflow`.
+  "id": "acme.find",
+  "name": "Acme find",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Finds a feature by typing part of its name.",
+  "page": "page.js",
+  "panels": [{ "id": "acme.find.panel", "title": "Find a feature", "place": "float", "corner": "top-left", "keys": ["Alt+Shift+F"] }]
+}
