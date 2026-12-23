@@ -3727,10 +3727,13 @@ export interface InputProps {
   /** What a screen reader says the box is for. */
   'aria-label'?: string;
   /**
-   * Runs on each key pressed in the box, before the box takes it, such as Enter to choose or the
+   * Runs on each key that reaches the box, before the box takes it, such as Enter to choose or the
    * arrow keys to move through a list of your own. Call `event.preventDefault()` to keep a key from
-   * the box. Keys typed in the box run none of cadflow's keys or Onshape's shortcuts, and Esc
-   * reaches you here too, so your panel can close on it.
+   * the box. A key that types a character types it here rather than running a cadflow command,
+   * unless the person set that key to run in text boxes too. A key bound to a command that types
+   * nothing, such as Ctrl+Tab, still runs its command and does not reach you. Onshape's shortcuts
+   * never run from the box, and Esc reaches you unless the person bound it, so your panel can
+   * close on it.
    */
   onKeyDown?: (event: InputKeyEvent) => void;
   /** Puts the cursor in the box when it first shows, so the person can type at once, as after a key opens your panel. */
