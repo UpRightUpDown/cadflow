@@ -3726,6 +3726,31 @@ export interface InputProps {
   disabled?: boolean;
   /** What a screen reader says the box is for. */
   'aria-label'?: string;
+  /**
+   * Runs on each key pressed in the box, before the box takes it, such as Enter to choose or the
+   * arrow keys to move through a list of your own. Call `event.preventDefault()` to keep a key from
+   * the box. Keys typed in the box run none of cadflow's keys or Onshape's shortcuts, and Esc
+   * reaches you here too, so your panel can close on it.
+   */
+  onKeyDown?: (event: InputKeyEvent) => void;
+  /** Puts the cursor in the box when it first shows, so the person can type at once, as after a key opens your panel. */
+  autoFocus?: boolean;
+}
+
+/** A key pressed in a text box, as `InputProps.onKeyDown` gets it. */
+export interface InputKeyEvent {
+  /** The key, as the browser names it, such as `a`, `Enter`, `Escape` or `ArrowDown`. */
+  key: string;
+  /** Whether Shift was held. */
+  shiftKey: boolean;
+  /** Whether Alt, or Option on a Mac, was held. */
+  altKey: boolean;
+  /** Whether Ctrl was held. */
+  ctrlKey: boolean;
+  /** Whether the Command key on a Mac, or the Windows key, was held. */
+  metaKey: boolean;
+  /** Keeps the key from the box, so an arrow key does not move the cursor and Enter types nothing. */
+  preventDefault: () => void;
 }
 
 /** A text box for several lines' props. Enter starts a new line. */
