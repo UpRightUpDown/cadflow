@@ -54,12 +54,13 @@ try {
   // The Part Studio shown in values of each, a length in other units and then as a plain number, by name and by id.
   done(await change([{ configuration: { 'Shaft length': '150 mm', Count: 3, Chamfered: true, Label: 'B' } }]));
   assert.deepEqual((await read()).values, { List_cadflowSize: 'Default', Shaft_length: '150 mm', Count: '3', Chamfered: true, Label: 'B' });
-  // As expressions: one cadflow works out, and one only Onshape does, which it shows worked out. Set
-  // again, it changes nothing that shows.
+  // As expressions: arithmetic, which Onshape shows as it was given, and a function, which it shows
+  // worked out. Set again, it changes nothing.
   for (const [length, shows] of [
     ['3/2 in + 3 in', '3/2 in + 3 in'],
     ['max(1 in, 7 in)', '7 in'],
     ['max(1 in, 7 in)', '7 in'],
+    ['sqrt(16 in^2)', '4 in'],
   ]) {
     done(await change([{ configuration: { Shaft_length: length } }]));
     assert.equal((await read()).values.Shaft_length, shows);

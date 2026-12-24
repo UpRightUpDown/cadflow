@@ -123,6 +123,8 @@ const defaults: Record<string, () => Fields> = {
   'ui.configuration.GBTUiConfigurePassThroughParameters': () => ({ passThroughParametersToConfigure: [] }),
   'ui.document.GBTUiQueryInsertablesForConfiguration': () => ({ filter: {} }),
 };
+// What Onshape works expressions out to, in meters.
+const expressions: Record<string, number> = { 'max(10 mm, 30 mm)': 0.03, '60 mm + 60 mm': 0.12 };
 const names = [
   'ui.GBTUiAddFeatureCall',
   'ui.GBTUiCommit',
@@ -171,6 +173,7 @@ const names = [
   'ui.configuration.GBTUiRenameConfigurationParameters',
   'ui.configuration.GBTUiDeleteConfigurationParameters',
   'ui.configuration.GBTUiChangeCurrentConfiguration',
+  'ui.GBTUiValidateExpressionCall',
   'ui.GBTUiVariableTableSubscriptionCall',
   'ui.GBTUiVariableTableData',
   'partstudio.GBTUiVariableTableVariableStudioReference',
@@ -835,11 +838,19 @@ function studio(
         pushTables();
         return { message: '', allEditsFailed: false };
       }
+      // Onshape's own check of an expression, in meters: these are read, and any other is not.
+      case 'ui.GBTUiValidateExpressionCall': {
+        const n = expressions[String(((message.featureChange as Fields).newNode as Fields).expression)];
+        return n === undefined
+          ? { validationError: 277, evaluatedValue: 0, expressionValidationError: 'Syntax error in expression.' }
+          : { validationError: 0, evaluatedValue: n, expressionValidationError: '' };
+      }
       case 'ui.configuration.GBTUiChangeCurrentConfiguration': {
         const config = copyConfig(nowConfig());
         // The plain configuration gives each value as text.
         for (const [id, value] of Object.entries(message.parameterIdToValue as Record<string, { value: unknown; expression?: string }>))
-          config.current[id] = value.expression ?? String(value.value);
+          // An expression with a call shows as what it comes to.
+          config.current[id] = value.expression! in expressions ? `${expressions[value.expression!]! * 1000} mm` : (value.expression ?? String(value.value));
         return record(String(message.editDescription), list, undefined, config);
       }
       case 'ui.GBTUiUndo':
@@ -2149,8 +2160,17 @@ describe('onshapeChanges', () => {
       await run([
         { addInput: { name: 'Count', type: 'integer', default: 1, min: 1, max: 10 } },
         { addInput: { name: 'Ratio', type: 'real', default: 0, min: 0, max: 1 } },
+        { addInput: { name: 'Gap', type: 'length', default: 20, min: 5, max: 100 } },
       ]),
     ).toHaveProperty('value');
+    // An expression, as Onshape works it out.
+    expect(await run([{ configuration: { Gap: 'max(10 mm, 30 mm)' } }])).toHaveProperty('value');
+    expect(await run([{ configuration: { Gap: '60 mm + 60 mm' } }])).toMatchObject({
+      error: { code: 'invalid-args', message: 'Gap takes 5 mm to 100 mm, and 60 mm + 60 mm is not between them.' },
+    });
+    expect(await run([{ configuration: { Gap: '1 1/2 in' } }])).toMatchObject({
+      error: { code: 'invalid-args', message: 'Gap cannot be 1 1/2 in. Onshape says: Syntax error in expression.' },
+    });
     expect(await run([{ configuration: { Count: 1e-7 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
     expect(await run([{ configuration: { Count: 1e21 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
     expect(await run([{ configuration: { Count: '1e+2' } }])).toMatchObject({

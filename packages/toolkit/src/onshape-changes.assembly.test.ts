@@ -293,6 +293,7 @@ const names = [
   'ui.document.GBTUiInsertableAssembly',
   'ui.document.GBTUiInsertablePartStudio',
   'ui.assembly.GBTUiAssemblyUpdateInstanceConfiguration',
+  'ui.GBTUiValidateExpressionCall',
   'bsedit.GBTMConfigurationParameterEnum',
   'bsedit.GBTMConfigurationParameterQuantity',
   'bsedit.GBTMConfigurationParameterBoolean',
@@ -411,6 +412,8 @@ const inputs: Record<string, () => Message[]> = {
     make('bsedit.GBTMConfigurationParameterString', { parameterId: 'Note', parameterName: 'Note', defaultValue: '' }),
   ],
 };
+// What Onshape works expressions out to, in meters.
+const expressions: Record<string, number> = { '3/2 in + 2 in': 0.0889, 'max(100 mm, 200 mm)': 0.2, '20 in + 20 in': 1.016 };
 // What an instance's configuration keeps of each value, as text: a quantity's expression.
 const kept = (parameters: Fields[]) =>
   Object.fromEntries(
@@ -426,6 +429,7 @@ const kept = (parameters: Fields[]) =>
 const held = (input: Message | undefined, value: string, divide = false) => {
   const kind = input?.getMessageName();
   if (kind === 'bsedit.GBTMConfigurationParameterQuantity' && (input!.rangeAndDefault as Fields).units) {
+    if (value in expressions) return make('fsvalue.GBTFSValueWithUnits', { value: expressions[value] });
     const [n, unit] = value.split(' ');
     const size = ({ mm: 0.001, in: 0.0254 } as Record<string, number>)[unit!]!;
     return make('fsvalue.GBTFSValueWithUnits', { value: divide ? Number(n) / (1 / size) : Number(n) * size });
@@ -547,6 +551,8 @@ function assembly(
   options: {
     without?: string[];
     refuseConfiguration?: boolean;
+    // Onshape takes a change of a configuration and changes nothing.
+    keepConfiguration?: boolean;
     refuse?: string[];
     secondPart?: boolean;
     compositePart?: boolean;
@@ -926,6 +932,13 @@ function assembly(
         record(String(message.editDescription));
         return { errorEnum: 0, error: '' };
       }
+      // Onshape's own check of an expression, in meters: these are read, and any other is not.
+      case 'ui.GBTUiValidateExpressionCall': {
+        const n = expressions[String(((message.featureChange as Fields).newNode as Fields).expression)];
+        return n === undefined
+          ? { validationError: 277, evaluatedValue: 0, expressionValidationError: 'Syntax error in expression.' }
+          : { validationError: 0, evaluatedValue: n, expressionValidationError: '' };
+      }
       case 'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest': {
         options.onRead?.(++reads);
         if (options.unreadable && entries.some((e) => e.description.startsWith('Edit'))) return { error: 'Onshape could not read it.' };
@@ -1000,7 +1013,7 @@ function assembly(
       }
       case 'ui.assembly.GBTUiAssemblyUpdateInstanceConfiguration':
         if (options.refuseConfiguration) return { error: 'Onshape could not build this configuration.' };
-        for (const id of message.instanceNodeIds as string[]) {
+        for (const id of options.keepConfiguration ? [] : (message.instanceNodeIds as string[])) {
           s.instances[id]!.configuration = kept(message.configuration as Fields[]);
         }
         record(String(message.editDescription));
@@ -1467,7 +1480,7 @@ function assembly(
     ),
     ...Object.values(state.parametric).map((f) => `${f.name}${parametricFailing(f) ? ' (failing)' : ''}${f.suppressed ? ' (suppressed)' : ''}`),
   ];
-  const writes = () => sent.filter((name) => !name.endsWith('Request') && !name.endsWith('QueryInsertablesForConfiguration'));
+  const writes = () => sent.filter((name) => !/(Request|QueryInsertablesForConfiguration|ValidateExpressionCall)$/.test(name));
   // A call from the tab, such as the person's own edit, that Onshape answers after `ms`.
   const callPending = (ms: number, description = '') => {
     if (description) tell({ editDescription: description });
@@ -2947,7 +2960,8 @@ describe('onshapeChanges in an Assembly', () => {
   });
 
   it('inserts from and configures a Part Studio with inputs of every kind, each value checked against its input before anything is sent', async () => {
-    const page = assembly();
+    const options = { keepConfiguration: false };
+    const page = assembly(options);
     const changing = onshapeChanges(page.root);
     const made = await step(
       page,
@@ -2992,10 +3006,15 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await refused({ Length: true })).toBe(
       "Length is a number input: give it an expression with its units, such as '100 mm', or a number in millimeter.",
     );
-    // Onshape would set the first to the default, and keep the second without showing it.
-    expect(await refused({ Length: '1 1/2 in' })).toBe("Length takes an expression such as '100 mm', and Onshape cannot read 1 1/2 in.");
+    // Onshape would set the first to its default, and keep the second without showing it.
+    expect(await refused({ Length: '1 1/2 in' })).toBe('Length cannot be 1 1/2 in. Onshape says: Syntax error in expression.');
     expect(await refused({ Length: '20 in + 20 in' })).toBe('Length takes 10 mm to 500 mm, and 20 in + 20 in is not between them.');
     expect(page.writes().length).toBe(before);
+    // An expression lands as what it comes to, and not while the instance holds something else.
+    expect(await step(page, [{ configure: g, values: { Length: 'max(100 mm, 200 mm)' } }], changing)).toHaveProperty('value');
+    expect((await read()).values).toMatchObject({ Length: '200 mm' });
+    options.keepConfiguration = true;
+    expect(await refused({ Length: '3/2 in + 2 in' })).toContain('did not show it in time');
   });
 
   it('keeps a length it was not asked to change as the instance holds it, not as it is read rounded', async () => {
