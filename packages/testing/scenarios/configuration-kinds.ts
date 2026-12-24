@@ -61,9 +61,14 @@ try {
     ['max(1 in, 7 in)', '7 in'],
     ['max(1 in, 7 in)', '7 in'],
     ['sqrt(16 in^2)', '4 in'],
-  ]) {
+    // One whose digits do not end.
+    ['sqrt(2 in^2)', /^1\.41421\d* in$/],
+  ] as const) {
     done(await change([{ configuration: { Shaft_length: length } }]));
-    assert.equal((await read()).values.Shaft_length, shows);
+    const { Shaft_length: held } = (await read()).values;
+    if (typeof shows === 'string') assert.equal(held, shows);
+    else assert.match(String(held), shows);
+    saw(`${length} shows as ${String(held)}`);
   }
   done(await change([{ configuration: { Shaft_length: 6 } }]));
   const shown = (await read()).values;
@@ -111,6 +116,7 @@ try {
   for (const [length, comes] of [
     ['3/2 in + 3 in', '4.5 in'],
     ['max(1 in, 7 in)', '7 in'],
+    ['sqrt(2 in^2)', '1.41421356237 in'],
   ]) {
     done(await evaluate(tab, `return await cadflow.assembly.change([{ configure: ${JSON.stringify(shaft)}, values: { Shaft_length: '${length}' } }]);`));
     assert.equal((await configurationOf(shaft)).Shaft_length, comes);

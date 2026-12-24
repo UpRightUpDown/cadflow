@@ -62,6 +62,12 @@ function otherInsertables(
       ],
       defaultValue: 'M3',
     }),
+    make('bsedit.GBTMConfigurationParameterQuantity', {
+      parameterId: 'Reach',
+      parameterName: 'Reach',
+      quantityType: 3,
+      rangeAndDefault: make('bsedit.GBTQuantityRange', { units: 'millimeter', minValue: 5, maxValue: 100, defaultValue: 20 }),
+    }),
   ],
   own: { elementId: string; name: string; inputs: unknown[] }[] = [],
   refuseVersions: boolean | 'silent' = false,
@@ -838,9 +844,13 @@ function studio(
         pushTables();
         return { message: '', allEditsFailed: false };
       }
-      // Onshape's own check of an expression, in meters: these are read, and any other is not.
+      // Onshape's own check of an expression, in meters: these are read, a variable's name once its
+      // Variable feature is there, here one in mm, and any other is not.
       case 'ui.GBTUiValidateExpressionCall': {
-        const n = expressions[String(((message.featureChange as Fields).newNode as Fields).expression)];
+        const expression = String(((message.featureChange as Fields).newNode as Fields).expression);
+        const holding = (f: Feature, id: string) => f.parameters.find((p) => p.parameterId === id);
+        const set = list.find((f) => f.featureType === 'assignVariable' && `#${String(holding(f, 'name')?.value)}` === expression);
+        const n = set ? Number.parseFloat(String(holding(set, 'lengthValue')?.expression)) / 1000 : expressions[expression];
         return n === undefined
           ? { validationError: 277, evaluatedValue: 0, expressionValidationError: 'Syntax error in expression.' }
           : { validationError: 0, evaluatedValue: n, expressionValidationError: '' };
@@ -2120,6 +2130,35 @@ describe('onshapeChanges', () => {
     });
   });
 
+  it('takes a variable the same step adds as the value of an input of a Derived feature or an insert, and refuses it before then or out of range', async () => {
+    const page = studio({ derived: true, otherStudio: true });
+    const changes = onshapeChanges(page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    const entries = (at: number) =>
+      (page.now()[at]!.parameters.find((p) => p.parameterId === 'partStudio')!.configuration as Fields[]).map((c) => c.expression);
+    const edit = { edit: 'FD', parameters: { partStudio: { Width: '#w' } } };
+    const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+    const insert = { insert: { from, configuration: { List_bolt: 'M3', Reach: '#w' }, name: 'Bolt' } };
+    for (const change of [edit, insert])
+      expect(await run([change])).toMatchObject({
+        error: { code: 'invalid-args', message: expect.stringContaining('cannot be #w. Onshape says: Syntax error') },
+      });
+    expect(page.sent).not.toContain('ui.GBTUiCommit');
+    // Refused a moment ago, it is asked about again.
+    expect(await run([variable('w', '30 mm'), edit, insert])).toHaveProperty('value');
+    expect(entries(0)).toContain('#w');
+    expect(entries(2)).toContain('#w');
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual(['Derived 1']);
+    for (const change of [edit, insert])
+      expect(await run([variable('w', '300 mm'), change])).toMatchObject({
+        error: { code: 'invalid-args', message: expect.stringContaining('takes 5 mm to 100 mm') },
+      });
+    await settle();
+    expect(page.features()).toEqual(['Derived 1']);
+  });
+
   it('commits no reference edit once its tab has left the screen, and refuses a source number without its range', async () => {
     const page: ReturnType<typeof studio> = studio({ derived: true, beforeSend: (name) => name === 'ui.GBTUiBeginEdit' && page.switchTab('e9') });
     const step = { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }]) };
@@ -2999,7 +3038,7 @@ describe('onshapeChanges', () => {
         more,
       });
       expect(answer).toHaveProperty('value');
-      expect((page.now()[0]!.parameters[0]!.configuration as Fields[]).map((c) => [c.parameterId, c.value])).toEqual([['List_bolt', 'M4']]);
+      expect((page.now()[0]!.parameters[0]!.configuration as Fields[]).map((c) => [c.parameterId, c.value])).toContainEqual(['List_bolt', 'M4']);
     });
 
     it('waits past its minute for a part the package has sent while it is held, and not once that hold is let go', async () => {

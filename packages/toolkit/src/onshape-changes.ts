@@ -1093,7 +1093,7 @@ export function changesKit(world: PageWorld): void {
     elementId: string,
     by: string,
     known: Map<string, { featureId: string; type: string; kind?: 'input' | 'folder'; ref?: true }>,
-    inserts: Map<PlannedChange, Insertable>,
+    inserts: Map<PlannedChange, Insertable | (() => Promise<Insertable>)>,
     materials: Map<PlannedChange, LibraryMaterial>,
     kept: { parts: Map<string, string>; variables: Map<string, string>; atStart?: { parts: Set<string>; features: Set<string> } } = {
       parts: new Map(),
@@ -1936,26 +1936,49 @@ export function changesKit(world: PageWorld): void {
       if ('insert' in change) {
         // As the Part Studio's Insert dialog inserts a part: a Derived feature that takes it from
         // where Onshape offers it, in the configuration it was offered in.
-        const { offer, configuration } = inserts.get(change)!;
+        const found = inserts.get(change)!;
         const feature = call(flc, 'createBelScriptFeature', specFor('importDerived')) as Msg;
         const from = (feature.parameters as Msg[]).find((p) => p.parameterId === 'partStudio');
         if (!from) throw fail('rejected', "Onshape's Derived feature has changed, and cadflow cannot fill it in.");
-        const namespace = String(call(offer, 'getImplicitImportNamespace'));
-        from.namespace = namespace;
-        // A list's option names the list it is from and where, as the dialog's do; a list with no name
-        // is named as Onshape names a list input's own: its id and _conf.
-        from.configuration = configuration.map((given) => {
-          if (given.getMessageName() !== 'bsedit.GBTMParameterEnum') return given;
-          const { parameterId, value, enumName } = given;
-          return make('bsedit.GBTMParameterEnum', { parameterId, value, enumName: enumName || `${String(parameterId)}_conf`, namespace });
-        });
-        (from.partQuery as Msg).queries = [call(offer, 'buildMatchingQuery')];
-        return adding(feature, 'importDerived', change.insert.name, change.insert.ref);
+        const take = ({ offer, configuration }: Insertable) => {
+          const namespace = String(call(offer, 'getImplicitImportNamespace'));
+          from.namespace = namespace;
+          // A list's option names the list it is from and where, as the dialog's do; a list with no name
+          // is named as Onshape names a list input's own: its id and _conf.
+          from.configuration = configuration.map((given) => {
+            if (given.getMessageName() !== 'bsedit.GBTMParameterEnum') return given;
+            const { parameterId, value, enumName } = given;
+            return make('bsedit.GBTMParameterEnum', { parameterId, value, enumName: enumName || `${String(parameterId)}_conf`, namespace });
+          });
+          (from.partQuery as Msg).queries = [call(offer, 'buildMatchingQuery')];
+        };
+        if (typeof found !== 'function') take(found);
+        const [add, ...rest] = adding(feature, 'importDerived', change.insert.name, change.insert.ref);
+        if (typeof found !== 'function') return [add!, ...rest];
+        return [
+          {
+            ...add!,
+            async start() {
+              take(await found());
+              return add!.start();
+            },
+          },
+          ...rest,
+        ];
       }
       if ('edit' in change) {
         const { featureId, type } = target(change.edit);
-        if (!variables.has(featureId)) return editing(featureId, type, change.parameters);
         const edited = editing(featureId, type, change.parameters);
+        const check = checks.get(change);
+        if (check)
+          return {
+            ...edited,
+            async start() {
+              await check();
+              return edited.start();
+            },
+          };
+        if (!variables.has(featureId)) return edited;
         // Shown once it holds what was asked, or once what it sets has changed, however Onshape
         // writes it.
         const asked = () =>
@@ -2808,7 +2831,8 @@ export function changesKit(world: PageWorld): void {
   };
   const expressionOf = (n: number, units: string) => (units ? `${n} ${unitWords[units] ?? units}` : String(n));
   // What Onshape says each expression given for a number input comes to, in meters, radians or as a
-  // plain number, or why it takes none, by the kind of number and the expression.
+  // plain number, or why it takes none, by the kind of number and the expression. Each step starts
+  // with none, as what an expression that names a variable comes to changes with the variable.
   const workedOut = new Map<string, { n: number } | { why: string }>();
   // A plain number with its units, or an expression Onshape has worked out, in the units given; null
   // for one Onshape has not been asked about.
@@ -2972,6 +2996,8 @@ export function changesKit(world: PageWorld): void {
       }),
     );
   }
+  // The expressions an edit gives another Part Studio's inputs, asked about and checked as it starts.
+  const checks = new WeakMap<PlannedChange, () => Promise<void>>();
   // The values asked for, by the id of the input each key names, by its id first and then by its
   // name, each checked by its input.
   const valuesFor = (owner: string, inputs: ReturnType<typeof described>, asked: Record<string, Given>) => {
@@ -4821,6 +4847,7 @@ export function changesKit(world: PageWorld): void {
         throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
       }
     }
+    workedOut.clear();
     // What each id and ref of the step names. `kind` marks a configuration input or a folder.
     const known = new Map<string, { featureId: string; type: string; kind?: 'input' | 'folder'; ref?: true }>();
     const knownInAssembly = new Map<string, Known>();
@@ -4847,6 +4874,7 @@ export function changesKit(world: PageWorld): void {
           if (!found) return change;
           const held = (found.get('featureMsg') as Msg).parameters as Msg[];
           const parameters = { ...change.parameters };
+          const asks: (() => Promise<void>)[] = [];
           for (const [id, value] of Object.entries(change.parameters)) {
             const reference = held.find((p) => p.parameterId === id);
             if (
@@ -4862,18 +4890,37 @@ export function changesKit(world: PageWorld): void {
               throw (error as { code?: unknown }).code === 'rejected' ? unread() : error;
             });
             if (!Array.isArray(specs)) throw unread();
-            await workOut(elementId, specs, value.lookup);
             parameters[id] = { lookup: Object.fromEntries(valuesFor(owner, described(specs), value.lookup)) };
+            asks.push(async () => {
+              await workOut(elementId, specs, value.lookup);
+              valuesFor(owner, described(specs), value.lookup);
+            });
           }
-          return { ...change, parameters };
+          const edit = { ...change, parameters };
+          if (asks.length > 0)
+            checks.set(edit, async () => {
+              for (const ask of asks) await ask();
+            });
+          return edit;
         }),
       );
-    // What a Part Studio inserts is looked up here too; the rest of its step does not depend on it.
-    const inserts = new Map<PlannedChange, Insertable>();
+    // What a Part Studio inserts is looked up here too; the rest of its step does not depend on it. One
+    // in a configuration that can name a variable is looked up as it starts, once the variable is there.
+    const insertsOf = async (changes: PlannedChange[], insertable: ReturnType<typeof insertables>) => {
+      const inserts = new Map<PlannedChange, Insertable | (() => Promise<Insertable>)>();
+      for (const change of changes) {
+        if (!('insert' in change)) continue;
+        const { from, part, configuration } = change.insert;
+        const find = () => insertable(from, part, configuration);
+        const names = Object.values(configuration ?? {}).some((value) => typeof value === 'string' && value.includes('#'));
+        inserts.set(change, names ? find : await find());
+      }
+      return inserts;
+    };
+    let inserts: Awaited<ReturnType<typeof insertsOf>> = new Map();
     if (kind === 'partStudio') {
       const insertable = inPartStudio!;
-      for (const change of plan as PlannedChange[])
-        if ('insert' in change) inserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
+      inserts = await insertsOf(plan as PlannedChange[], insertable);
       plan = await named(plan as PlannedChange[], insertable);
     }
     // Read once for the whole step, whatever number of parts it comes in.
@@ -5178,11 +5225,10 @@ export function changesKit(world: PageWorld): void {
         world.need(`${kind}.change`, extrasFor(kind, next));
         if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
         if (kind === 'assembly') prepared = await prepareAssembly(next as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly);
-        const nextInserts = new Map<PlannedChange, Insertable>();
+        let nextInserts: typeof inserts = new Map();
         if (kind === 'partStudio') {
           const insertable = inPartStudio!;
-          for (const change of next as PlannedChange[])
-            if ('insert' in change) nextInserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
+          nextInserts = await insertsOf(next as PlannedChange[], insertable);
           next = await named(next as PlannedChange[], insertable);
         }
         const nextMaterials = kind === 'partStudio' ? await libraryMaterials(next as PlannedChange[], libraries) : new Map<PlannedChange, LibraryMaterial>();
