@@ -119,9 +119,11 @@ try {
   assert.equal(added.length, 1, `One instance was inserted: ${added.join(', ')}`);
   saw(`inserted from a version: ${added[0]}, ${JSON.stringify(large.values)}`);
   await app.screenshot('inserted-from-version');
-  const unconfigured = (await run('acme.pairs.insert', { from, part: 'Part 1' })) as { code: string; message: string };
-  assert.equal(unconfigured.code, 'invalid-args');
-  saw(`refused with no configuration: ${unconfigured.message}`);
+  await run('acme.pairs.delete', { id: inserted.pop() });
+  const unconfigured = (await run('acme.pairs.insert', { from, part: 'Part 1' })) as { id: string; values: Record<string, string> };
+  inserted.push(unconfigured.id);
+  assert.notDeepEqual(unconfigured.values, large.values);
+  saw(`inserted with no configuration, in its default one: ${JSON.stringify(unconfigured.values)}`);
   await run('acme.pairs.delete', { id: inserted.pop() });
   assert.deepEqual(await tree(), before);
 

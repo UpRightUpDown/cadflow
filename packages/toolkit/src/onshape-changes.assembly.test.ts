@@ -80,6 +80,9 @@ const other = {
   documentId: 'dddddddddddddddddddddddd',
   versionId: 'bbbbbbbbbbbbbbbbbbbbbbbb',
   studio: 'eeeeeeeeeeeeeeeeeeeeeeee',
+  plain: '999999999999999999999999',
+  // A Part Studio whose part Onshape lists in its version, but not when asked for the tab alone.
+  unlisted: '888888888888888888888888',
   assembly: 'cccccccccccccccccccccccc',
 };
 
@@ -247,6 +250,16 @@ function classOf(name: string) {
   });
   return made;
 }
+// A part of another document, as Onshape offers it to insert.
+const plate = (source: string) =>
+  make('ui.document.GBTUiInsertablePart', {
+    documentId: other.documentId,
+    documentVersionId: other.versionId,
+    deterministicId: 'JPD',
+    partName: 'Plate',
+    source,
+    getInsertableName: () => 'Plate',
+  });
 const names = [
   // Part Studio classes the toolkit also looks for in the same module.
   'ui.GBTUiAddFeatureCall',
@@ -536,6 +549,8 @@ function assembly(
     refuseConfiguration?: boolean;
     refuse?: string[];
     secondPart?: boolean;
+    compositePart?: boolean;
+    failingInside?: boolean;
     modelLag?: number;
     viewLag?: number;
     versionLag?: number;
@@ -622,6 +637,9 @@ function assembly(
   const resolve = (q: Fields): [number, number, number] | string => {
     if (q.getMessageName && (q as Message).getMessageName() === 'assembly.GBTMFeatureQueryWithOccurrence') {
       if (q.featureId === 'Origin') return q.queryData ? [0, 0, 0] : 'Mate cannot resolve mate connectors.';
+      // A connector made in the Assembly an instance is of, which sits at the instance here.
+      const inside = (q.path as string[])[0];
+      if (inside) return state.instances[inside]?.at ?? 'Mate cannot resolve mate connectors.';
       const f = state.features[String(q.featureId)];
       if (!f || f.featureType !== 'mateConnector') return 'Mate cannot resolve mate connectors.';
       const offset = f.parameters.filter((p) => String(p.parameterId).startsWith('translation')).map((p) => Number.parseFloat(String(p.expression)) / 1000);
@@ -650,12 +668,21 @@ function assembly(
         // Another document, as Onshape answers it: never with its Part Studio's inputs, and with a
         // configured Part Studio's parts only for a configuration, whose unknown inputs it ignores.
         if (message.sourceDocumentId) {
-          if (message.sourceDocumentId !== other.documentId || message.sourceVersionId !== other.versionId || ![other.studio, other.assembly].includes(from)) {
+          if (
+            message.sourceDocumentId !== other.documentId ||
+            message.sourceVersionId !== other.versionId ||
+            ![other.studio, other.plain, other.unlisted, other.assembly].includes(from)
+          ) {
             throw new Error('Onshape encountered a problem with your last operation. If the problem persists, contact support.');
           }
           const where = { documentId: other.documentId, documentVersionId: other.versionId };
           if (from === other.assembly)
             return { contents: [make('ui.document.GBTUiInsertableAssembly', { ...where, source: from, getInsertableName: () => 'Gearbox' })] };
+          // A Part Studio with no inputs holds its parts inside its own offer.
+          if (from === other.plain || from === other.unlisted) {
+            const children = from === other.plain ? [plate(from)] : [];
+            return { contents: [make('ui.document.GBTUiInsertablePartStudio', { ...where, configurationParameters: [], children })] };
+          }
           const options = (message.configuration as Fields[]).filter((p) => p.parameterId === 'List_bolt').map((p) => String(p.value));
           const parts =
             options.length === 1 && ['M3', 'M4'].includes(options[0]!)
@@ -681,6 +708,10 @@ function assembly(
                   make('ui.document.GBTUiInsertablePart', { deterministicId: 'JID', partName: 'Part 1', source: from, getInsertableName: () => 'Part 1' }),
                   ...(options.secondPart
                     ? [make('ui.document.GBTUiInsertablePart', { deterministicId: 'JJD', partName: 'Part 2', source: from, getInsertableName: () => 'Part 2' })]
+                    : []),
+                  // A composite part is offered as a part, but only to a read that asks for them.
+                  ...(options.compositePart && (message.filter as Fields).includeCompositeParts
+                    ? [make('ui.document.GBTUiInsertablePart', { deterministicId: 'JKD', partName: 'Motor', source: from, getInsertableName: () => 'Motor' })]
                     : []),
                 ]
               : []),
@@ -940,7 +971,11 @@ function assembly(
         if (f.sides) {
           const query = parameters.find((p) => p.parameterId === 'mateConnectorsQuery')!;
           query.queries = f.sides.map((side, i) =>
-            make('assembly.GBTMFeatureQueryWithOccurrence', { path: [], featureId: hidden[i]?.featureId ?? side.featureId, queryData: '' }),
+            make('assembly.GBTMFeatureQueryWithOccurrence', {
+              path: hidden[i] ? [] : side.path,
+              featureId: hidden[i]?.featureId ?? side.featureId,
+              queryData: '',
+            }),
           );
         }
         return {
@@ -1141,6 +1176,18 @@ function assembly(
             revisionData: { isValidRevisionReference: () => instance.revision === true },
           }),
         );
+      // Onshape lists what is inside an inserted Assembly too, by its path, such as a replicate that fails there.
+      if (options.failingInside)
+        for (const [id, instance] of Object.entries(state.instances))
+          if (instance.assembly)
+            tree.set(
+              `${id}.R1`,
+              make('assembly.tree.GBTAssemblyTreeParametricInstance', {
+                displayName: 'Replicate 1',
+                status: { statusType: 3, statusMsg: 'One or more seed instances are not valid.', suppressed: false },
+                commonFlags: 0,
+              }),
+            );
       // A hidden row's tree node has the second of its common flags.
       tree.set('Origin', make('assembly.tree.GBTAssemblyTreeOrigin', { displayName: 'Origin', commonFlags: state.originHidden ? 2 : 0 }));
       // The mate list: its folders, and in them or at its top each mate, connector and relation.
@@ -1358,6 +1405,7 @@ function assembly(
                 o.next({
                   items: [
                     { elementId: other.studio, name: 'Bolts' },
+                    { elementId: other.unlisted, name: 'Plates' },
                     { elementId: other.assembly, name: 'Gearbox' },
                   ],
                 });
@@ -1367,6 +1415,8 @@ function assembly(
           restResponseToWebsocketResponse: (answer: { items: { elementId: string; name: string }[] }) => ({
             contents: answer.items.map((i) => ({
               element: { elementId: i.elementId, name: i.name },
+              getMessageName: () => `ui.document.GBTUiInsertable${i.elementId === other.assembly ? 'Assembly' : 'PartStudio'}`,
+              children: i.elementId === other.unlisted ? [plate(i.elementId)] : [],
               configurationParameters:
                 i.elementId === other.studio
                   ? [
@@ -2041,6 +2091,33 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.state().instances[every.value.refs.next!]).toMatchObject({ source: 'p1', fixed: true });
   });
 
+  it('inserts a configured part from another document in its default configuration when none is given', async () => {
+    const page = assembly();
+    const from = { documentId: other.documentId, versionId: other.versionId, elementId: other.studio };
+    const answer = await step(page, [{ insert: { from, part: 'Bolt', ref: 'bolt' } }]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.state().instances[answer.value.refs.bolt!]).toMatchObject({ source: other.studio, configuration: { List_bolt: 'M3' } });
+  });
+
+  it.each(['plain', 'unlisted'] as const)('inserts a part of another document whose Part Studio has no configuration (%s)', async (studio) => {
+    const page = assembly();
+    const from = { documentId: other.documentId, versionId: other.versionId, elementId: other[studio] };
+    const answer = await step(page, [{ insert: { from, ref: 'plate' } }]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.state().instances[answer.value.refs.plate!]).toMatchObject({ source: other[studio], configuration: {} });
+  });
+
+  it('inserts a composite part, as the Insert dialog offers it', async () => {
+    const page = assembly({ compositePart: true });
+    expect(await step(page, [{ insert: { from: 'Part Studio 1', part: 'Motor' } }])).toHaveProperty('value');
+  });
+
+  it('keeps an inserted Assembly that has a pattern failing inside it', async () => {
+    const page = assembly({ failingInside: true });
+    expect(await step(page, [{ insert: { from: 'Assembly 2' } }])).toHaveProperty('value');
+    expect(page.tree()).toEqual(['Assembly 2 <1> at 0,0,0']);
+  });
+
   it('refuses an insert from another document that Onshape offers nothing for, before anything is sent', async () => {
     const page = assembly();
     const from = { documentId: other.documentId, versionId: other.versionId, elementId: other.studio };
@@ -2048,10 +2125,6 @@ describe('onshapeChanges in an Assembly', () => {
       const answer = await step(page, [{ insert: { from, ...insert } }]);
       return 'error' in answer ? answer.error : answer;
     };
-    expect(await refused({ part: 'Bolt' })).toEqual({
-      code: 'invalid-args',
-      message: 'Onshape offers no parts of that tab without a configuration. Give the configuration to insert it in, as `configuration`.',
-    });
     expect(await refused({ part: 'Bolt', configuration: { List_bolt: 'M99' } })).toEqual({
       code: 'not-found',
       message: 'Size has no option named M99. Its options are M3, M4, M5.',
@@ -3272,6 +3345,38 @@ describe('onshapeChanges in an Assembly', () => {
     // A face inside a sub-assembly reads back by its path.
     expect(await onshapeChanges(page.root).call('assembly.connector', { connector: refs.mid! })).toMatchObject({
       value: { align: { primary: { instance: refs.a } }, between: { path: [refs.a, 'Minner'] } },
+    });
+  });
+
+  it('mates by a connector made in the Assembly an instance is of, and by a point on a part inside one, and reads both back', async () => {
+    const page = assembly();
+    const answer = await step(page, [
+      ...pair.slice(0, 2),
+      {
+        mate: {
+          type: 'fastened',
+          between: [
+            { instance: 'b', connector: 'Mmount' },
+            { path: ['a', 'Minner'], id: 'JMB', at: 'center' },
+          ],
+          ref: 'mount',
+        },
+      },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    const { refs } = answer.value;
+    const sides = page.state().features[refs.mount!]!.sides!;
+    expect(sides.map((q) => [q.kind, q.path, q.deterministicIds ?? q.featureId, q.inferenceType ?? q.queryData])).toEqual([
+      ['assembly.GBTMFeatureQueryWithOccurrence', [refs.b], 'Mmount', ''],
+      ['assembly.GBTMInferenceQueryWithOccurrence', [refs.a, 'Minner'], ['JMB'], 3],
+    ]);
+    expect(await onshapeChanges(page.root).call('assembly.mate', { mate: refs.mount! })).toMatchObject({
+      value: {
+        between: [
+          { instance: refs.b, connector: 'Mmount' },
+          { path: [refs.a, 'Minner'], at: 'center' },
+        ],
+      },
     });
   });
 

@@ -128,9 +128,9 @@ try {
   await call('cadflow.view.turnTo', { view: 'top' });
   await call('cadflow.view.fit');
   const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => workspaceIdOf(url) === workspaceIdOf(app.document));
-  const [x, y] = await tab.read<[number, number]>(
+  const [x, y, ...corner] = await tab.read<[number, number, number, number]>(
     // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control has no way to say where a point of the model is on screen
-    `(() => { const viewer = btTs.graphics.viewer.getActiveViewer(); const at = viewer.getCamera().projectWorldPointToCanvas([0.008, 0.01, 0.025]); const box = document.querySelector('canvas#canvas').getBoundingClientRect(); const ratio = viewer.getEffectiveDevicePixelRatio(); return [box.left + at[0] / ratio, box.top + at[1] / ratio]; })()`,
+    `(() => { const viewer = btTs.graphics.viewer.getActiveViewer(); const at = viewer.getCamera().projectWorldPointToCanvas([0.008, 0.01, 0.025]); const box = document.querySelector('canvas#canvas').getBoundingClientRect(); const ratio = viewer.getEffectiveDevicePixelRatio(); return [box.left + at[0] / ratio, box.top + at[1] / ratio, box.left + 40, box.bottom - 40]; })()`,
   );
   // The pointer rests on the top before the pick starts: the pick hears what is under it as it begins.
   await move(tab, { x: x + 1, y });
@@ -141,6 +141,20 @@ try {
     () => tab.read<boolean>(`btTs.selectionMgr.getPreselectionList().models[0]?.selectionId === ${JSON.stringify(top.id)}`),
     10_000,
   );
+  // The line of sight through the pointer runs through the point under it, and is there over empty space too.
+  type Pointer = { item: Item | null; at: Point | null; ray: { from: Point; direction: Point } | null };
+  const over = (await call('cadflow.selection.pointer')) as Pointer;
+  assert.ok(over.at && over.ray, `The pointer is over the top: ${JSON.stringify(over)}`);
+  assert.deepEqual(over.ray.direction.map(Math.round), [0, 0, -1], 'From above, the line of sight runs down.');
+  const down = (at: number) => over.ray!.from.map((n, i) => n + over.ray!.direction[i]! * at);
+  const met = down(over.ray.from[2] - over.at[2]);
+  assert.ok(Math.hypot(...met.map((n, i) => n - over.at![i]!)) < 0.01, `The ray meets the point: ${JSON.stringify(over)}`);
+  await move(tab, { x: corner[0], y: corner[1] });
+  const beside = (await call('cadflow.selection.pointer')) as Pointer;
+  assert.deepEqual([beside.item, beside.at, beside.ray?.direction.map(Math.round)], [null, null, [0, 0, -1]]);
+  saw(`the line of sight over the top and over empty space: ${JSON.stringify([over.ray, beside.ray])}`);
+  await move(tab, { x: x + 1, y });
+  await move(tab, { x, y });
   // Acme views picks, as any package's page code would, with a filter slow enough that the click
   // comes before it has answered for the face under the pointer. Once it holds the pointer it is
   // listening, and one click takes the top. The pointer leaves straight after: the pick keeps the

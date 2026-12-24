@@ -2428,6 +2428,8 @@ export function changesKit(world: PageWorld): void {
       .occurrences[id]?.occurrenceData;
   // A pattern, mirror or replicate sits at the top of the tree by its own id, with what it makes under it.
   const isParametric = (id: string) => kindIn(assembly().tree, id) === 'ParametricInstance';
+  // Only this Assembly's own mates and patterns: one that fails inside an inserted Assembly, which the
+  // tree lists too, was failing there before.
   const failingInAssembly = () =>
     new Set([
       ...mateListItems()
@@ -2441,6 +2443,7 @@ export function changesKit(world: PageWorld): void {
         // A pattern's suppression is the first of its tree node's common flags, as the tree reads it.
         .filter(
           ([path, node]) =>
+            !path.includes('.') &&
             isParametric(path) &&
             (node.status as { statusType?: number } | undefined)?.statusType === 3 &&
             !(node.status as { suppressed?: boolean }).suppressed &&
@@ -3003,12 +3006,12 @@ export function changesKit(world: PageWorld): void {
     // A tab in a version of another document, as the Insert dialog asks for one. Onshape's socket
     // names neither its kind nor its inputs, so what it is comes from what Onshape offers, and its
     // inputs, when a configuration is asked for, from the dialog's own read of the version.
-    // The tabs of a version or workspace and their inputs, as the Insert dialog reads them: one read
-    // in a step, however many changes use it.
+    // The tabs of a version or workspace, with their inputs and parts, as the Insert dialog reads them:
+    // one read in a step, however many changes use it.
     type Offered = Msg & { element?: { elementId?: unknown; name?: unknown }; configurationParameters?: unknown };
     const contents = async (documentId: string, kind: 'v' | 'w', id: string): Promise<Offered[]> => {
       const service = use('otherInputs');
-      const filter = { includeParts: false, includeAssemblies: true, includePartStudios: true };
+      const filter = { includeParts: true, includeCompositeParts: true, includeAssemblies: true, includePartStudios: true };
       const answer = await documents(JSON.stringify(['contents', documentId, kind, id]), () => call(service, 'getInsertables', documentId, kind, id, filter));
       return ((call(service, 'restResponseToWebsocketResponse', answer) as { contents?: Msg[] } | null)?.contents ?? []) as Offered[];
     };
@@ -3019,30 +3022,43 @@ export function changesKit(world: PageWorld): void {
         new RangeError(
           'Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.',
         );
-      let configuration: Msg[] = [];
-      if (Object.keys(asked).length > 0) {
-        const offered = await contents(from.documentId, 'v', from.versionId).catch((error: unknown) => {
-          throw (error as { code?: unknown }).code === 'rejected' ? nothing() : error;
-        });
-        const tab = offered.find((o) => o.element?.elementId === from.elementId);
+      const orNothing = (error: unknown) => {
+        throw (error as { code?: unknown }).code === 'rejected' ? nothing() : error;
+      };
+      const inVersion = async () => {
+        const tab = (await contents(from.documentId, 'v', from.versionId).catch(orNothing)).find((o) => o.element?.elementId === from.elementId);
         if (!tab) throw nothing();
-        configuration = configurationFor(String(tab.element?.name ?? 'That tab'), tab.configurationParameters, asked).parameters;
+        return { tab, configuration: configurationFor(String(tab.element?.name ?? 'That tab'), tab.configurationParameters, asked).parameters };
+      };
+      // What was offered, by kind. The parts of a Part Studio with no inputs come inside its own offer.
+      const byKind = (top: Msg[]) => {
+        const offered = [...top, ...top.flatMap((o) => (Array.isArray(o.children) ? (o.children as Msg[]) : []))];
+        return (kind: string) => offered.filter((o) => o.getMessageName() === `ui.document.GBTUiInsertable${kind}`);
+      };
+      const offers = async (configuration: Msg[]) => {
+        const answer = (await once(JSON.stringify(['other', from, asked, configuration.length]), () => {
+          const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', {
+            elementId,
+            sourceDocumentId: from.documentId,
+            sourceVersionId: from.versionId,
+            sourceElementId: from.elementId,
+            configuration,
+          });
+          Object.assign(query.filter as object, { includeParts: true, includeCompositeParts: true, includeAssemblies: true, includePartStudios: true });
+          return send(query).catch(orNothing);
+        })) as { contents?: Msg[] } | null;
+        return byKind(Array.isArray(answer?.contents) ? answer.contents : []);
+      };
+      let configuration: Msg[] = Object.keys(asked).length > 0 ? (await inVersion()).configuration : [];
+      let named = await offers(configuration);
+      // A Part Studio offered with no parts may be a configured one, whose parts come only for a
+      // configuration: its default one, as the dialog opens it. Of one with no inputs, Onshape can
+      // leave out the parts when asked for the tab alone, and still list them in its version.
+      if (configuration.length === 0 && named('PartStudio').length > 0 && named('Part').length === 0) {
+        const { tab, configuration: defaults } = await inVersion();
+        configuration = defaults;
+        named = defaults.length > 0 ? await offers(defaults) : byKind([tab]);
       }
-      const answer = (await once(JSON.stringify(['other', from, asked]), () => {
-        const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', {
-          elementId,
-          sourceDocumentId: from.documentId,
-          sourceVersionId: from.versionId,
-          sourceElementId: from.elementId,
-          configuration,
-        });
-        Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: true });
-        return send(query).catch((error: unknown) => {
-          throw (error as { code?: unknown }).code === 'rejected' ? nothing() : error;
-        });
-      })) as { contents?: Msg[] } | null;
-      const offered = Array.isArray(answer?.contents) ? answer.contents : [];
-      const named = (kind: string) => offered.filter((o) => o.getMessageName() === `ui.document.GBTUiInsertable${kind}`);
       const parts = named('Part');
       if (named('Assembly').length > 0) {
         if (into === 'partStudio') throw new RangeError('That tab is an Assembly, and a Part Studio inserts only parts.');
@@ -3050,13 +3066,7 @@ export function changesKit(world: PageWorld): void {
         return { offer: named('Assembly')[0]!, configuration };
       }
       if (parts.length === 0 && named('PartStudio').length === 0 && configuration.length === 0) throw nothing();
-      if (parts.length === 0) {
-        throw new RangeError(
-          configuration.length === 0
-            ? 'Onshape offers no parts of that tab without a configuration. Give the configuration to insert it in, as `configuration`.'
-            : 'Onshape offers no parts of that tab in that configuration.',
-        );
-      }
+      if (parts.length === 0) throw new RangeError(`Onshape offers no parts of that tab${configuration.length > 0 ? ' in that configuration' : ''}.`);
       return { offer: partOffered(parts, part, 'That tab'), configuration };
     };
     // Standard content, as its Insert dialog makes it: each choice checked against what the one before
@@ -3184,7 +3194,7 @@ export function changesKit(world: PageWorld): void {
       if (!offers.has(key)) {
         const ask = async (configuration: Msg[]) => {
           const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceElementId: tabId, configuration });
-          Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: isStudio });
+          Object.assign(query.filter as object, { includeParts: true, includeCompositeParts: true, includeAssemblies: true, includePartStudios: isStudio });
           const answer = (await send(query)) as { contents?: Msg[] } | null;
           return Array.isArray(answer?.contents) ? answer.contents : [];
         };
@@ -3394,16 +3404,21 @@ export function changesKit(world: PageWorld): void {
       }
       // A point Onshape infers on a face, edge or vertex, as its mate dialog picks one.
       if ('inference' in given) {
-        const id = instance(given.instance);
+        const owner = ownerOf(given);
         const second = given.second === undefined ? {} : { secondDeterministicId: given.second };
         return () =>
-          make('assembly.GBTMInferenceQueryWithOccurrence', { path: [id()], deterministicIds: [given.id], inferenceType: given.inference, ...second });
+          make('assembly.GBTMInferenceQueryWithOccurrence', { path: owner(), deterministicIds: [given.id], inferenceType: given.inference, ...second });
       }
       // A mate connector of the part's own, by its feature in the part's Part Studio.
       if ('partConnector' in given) {
         use('partConnectors');
         const id = instance(given.instance);
         return () => make('assembly.GBTMPartStudioMateConnectorQuery', { path: [id()], featureId: given.partConnector, queryData: '' });
+      }
+      // A mate connector made in the Assembly the instance is of.
+      if ('instance' in given) {
+        const id = instance(given.instance);
+        return () => make('assembly.GBTMFeatureQueryWithOccurrence', { featureId: given.connector, queryData: '', path: [id()] });
       }
       // The Assembly's origin, with the connector's z along the axis it names.
       if ('assemblyOrigin' in given)
@@ -5273,20 +5288,20 @@ export function changesKit(world: PageWorld): void {
     const path = query.path as string[];
     const kind = query.getMessageName();
     const ids = (query.deterministicIds as string[] | undefined) ?? [];
-    // A face or edge inside a sub-assembly is named by its path; a point on one, by nothing yet.
-    if (kind === 'assembly.GBTMIndividualQueryWithOccurrence' && path.length > 1) return { path, ...(ids[0] ? { id: ids[0] } : {}) };
+    // A face, edge or vertex, or a point on one, is named by its path inside a sub-assembly.
+    const owner = path.length > 1 ? { path } : { instance: path.at(-1) };
+    if (kind === 'assembly.GBTMIndividualQueryWithOccurrence') return { ...owner, ...(ids[0] ? { id: ids[0] } : {}) };
+    const at = kind === 'assembly.GBTMInferenceQueryWithOccurrence' ? inferenceWords[Number(query.inferenceType)] : undefined;
+    if (at) return { ...owner, at, ...(ids[0] ? { id: ids[0] } : {}), ...(query.secondDeterministicId ? { second: query.secondDeterministicId } : {}) };
+    // The rest has a name only at the top.
     if (path.length > 1) return null;
-    if (kind === 'assembly.GBTMPartStudioMateConnectorQuery') return { instance: path.at(-1), partConnector: query.featureId };
+    if (kind === 'assembly.GBTMPartStudioMateConnectorQuery') return { ...owner, partConnector: query.featureId };
     if (kind === 'assembly.GBTMFeatureQueryWithOccurrence') {
       if (query.featureId === 'Origin') return { assemblyOrigin: String(query.queryData).replace('ORIGIN_', '').toLowerCase() };
-      return { connector: query.featureId };
+      return { ...(path.length > 0 ? owner : {}), connector: query.featureId };
     }
-    if (kind === 'assembly.GBTMIndividualQueryWithOccurrence') return { instance: path.at(-1), ...(ids[0] ? { id: ids[0] } : {}) };
-    if (kind !== 'assembly.GBTMInferenceQueryWithOccurrence') return null;
-    if (query.inferenceType === 0 && ids.length === 0) return { origin: path.at(-1) };
-    const at = inferenceWords[Number(query.inferenceType)];
-    if (!at) return null;
-    return { instance: path.at(-1), at, ...(ids[0] ? { id: ids[0] } : {}), ...(query.secondDeterministicId ? { second: query.secondDeterministicId } : {}) };
+    if (kind === 'assembly.GBTMInferenceQueryWithOccurrence' && query.inferenceType === 0 && ids.length === 0) return { origin: path.at(-1) };
+    return null;
   }
   const queriesIn = (node: Msg, id: string) => ((node.parameters as Msg[]).find((p) => p.parameterId === id)?.queries as Msg[] | undefined) ?? [];
   const parameterIn = (node: Msg, id: string) => (node.parameters as Msg[]).find((p) => p.parameterId === id);

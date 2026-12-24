@@ -1625,13 +1625,15 @@ describe('onshapeChanges', () => {
       by: 'Acme',
       plan: plan([
         { insert: { from: 'Part Studio 2', part: 'Bracket', ref: 'bracket' } },
+        // With no configuration, in its default one.
+        { insert: { from, part: 'Bolt', name: 'Bolt' } },
         // Named or not, the only part it offers.
         { insert: { from, configuration: { List_bolt: 'M3' }, name: 'Bolt M3' } },
       ]),
     })) as { value: { added: string[]; refs: Record<string, string> } };
-    expect(answer.value.added).toHaveLength(2);
+    expect(answer.value.added).toHaveLength(3);
     expect(answer.value.refs).toEqual({ bracket: answer.value.added[0] });
-    expect(page.features()).toEqual(['Derived 1', 'Bolt M3']);
+    expect(page.features()).toEqual(['Derived 1', 'Bolt', 'Bolt M3']);
     page.undo();
     await settle();
     expect(page.features()).toEqual([]);
@@ -1661,12 +1663,6 @@ describe('onshapeChanges', () => {
     });
     expect(await refused({ from: 'Variable Studio 1', part: 'Part 1' })).toEqual({
       error: { code: 'not-found', message: 'This document has no Part Studio named Variable Studio 1. Its Part Studios are Part Studio 1, Part Studio 2.' },
-    });
-    expect(await refused({ from, part: 'Bolt' })).toEqual({
-      error: {
-        code: 'invalid-args',
-        message: 'Onshape offers no parts of that tab without a configuration. Give the configuration to insert it in, as `configuration`.',
-      },
     });
     expect(await refused({ from: { ...from, versionId: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, part: 'Bolt', configuration: { List_bolt: 'M3' } })).toEqual({
       error: {
