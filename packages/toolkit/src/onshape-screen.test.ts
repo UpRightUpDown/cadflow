@@ -295,29 +295,31 @@ describe('onshapeScreen, the pointer', () => {
     const { screen, depths, move } = onshape(0, [], [vertex]);
     const item = { kind: 'vertex', id: 'JII', point: [40, 0, 0], part: 'JID', feature: 'Fextrude' };
     // Before the pointer has moved over the page, where it is is not known.
-    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item, at: null } });
+    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item, at: null, ray: null } });
     move(510, 360);
-    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item, at: [10, -10, 20] } });
+    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item, at: [10, -10, 20], ray: { from: [10, -10, 1000], direction: [0, 0, -1] } } });
     expect(depths).toEqual([[410, 310, false]]);
   });
 
   it('puts the point on a flat face exactly, along the line from the eye', async () => {
     const { screen, move } = onshape(0, [], [face('JIK')]);
     move(520, 270);
-    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: [20, 80, 25] } });
+    expect(await screen.call('selection.pointer', {})).toEqual({
+      value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: [20, 80, 25], ray: expect.any(Object) },
+    });
   });
 
   it('answers no point while the pointer is off the view, as over the feature list, where Onshape still keeps what it is over', async () => {
     const { screen, depths, move } = onshape(0, [], [face('JIK')]);
     move(20, 200);
-    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: null } });
+    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: null, ray: null } });
     expect(depths).toEqual([]);
   });
 
-  it('answers nothing over empty space', async () => {
+  it('answers only the line of sight over empty space', async () => {
     const { screen, move } = onshape(0, [], []);
     move(520, 270);
-    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item: null, at: null } });
+    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item: null, at: null, ray: { from: [20, 80, 1000], direction: [0, 0, -1] } } });
   });
 });
 
@@ -430,7 +432,7 @@ describe("the screen beside the page's reader", () => {
 
   it('answers what is under the pointer, and what pick is over, as the selection does', async () => {
     const { screen } = kit([], [hole]);
-    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item: filled, at: null } });
+    expect(await screen.call('selection.pointer', {})).toEqual({ value: { item: filled, at: null, ray: null } });
     expect(await screen.geometry('JHole')).toEqual({ value: filled });
     expect(await screen.geometry('JOther')).toEqual({ value: null });
   });

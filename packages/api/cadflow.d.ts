@@ -746,6 +746,14 @@ export interface ChangeResult {
 /** A point in a Part Studio or an Assembly, in millimeters from its origin: `[x, y, z]`. */
 export type Point = [number, number, number];
 
+/** A line of sight into the model: a point of it nearest the eye, in millimeters, and the way it runs from there, as a unit vector. */
+export interface Ray {
+  /** The point it starts from. */
+  from: Point;
+  /** The way it runs, away from the eye. */
+  direction: [number, number, number];
+}
+
 /** The kinds of mate `assembly.change` makes between two connectors. Tangent and width mates take other sides: see `AssemblyChange`. */
 export type MateType = 'fastened' | 'revolute' | 'slider' | 'cylindrical' | 'pinSlot' | 'planar' | 'ball' | 'parallel';
 
@@ -794,16 +802,22 @@ export type InferredPoint = 'center' | 'centroid' | 'point' | 'midpoint' | 'axis
  * - `{ instance, id, at }`: a point Onshape infers on a face, edge or vertex of an instance, by
  *   Onshape's id of it, as `selection.changed` gives it. It follows the face or edge when the part
  *   changes, as a bolt mated to a hole's rim moves with the hole.
+ * - `{ path, id, at }`: the same, by the ids of the instances from the top down to it, which reaches
+ *   inside sub-assemblies, as an `Item`'s `path` names it.
  * - `{ instance, partConnector }`: a mate connector of the part's own, by the id of its feature in
  *   the part's Part Studio, which `partStudio.features()` there gives with its name. Its name does not
  *   work here.
+ * - `{ instance, connector }`: a mate connector made in the Assembly the instance is of, by the id
+ *   `assembly.tree()` there gives it.
  * - `{ assemblyOrigin }`: the Assembly's own origin, with the connector's z along its x, y or z axis.
- * - `{ connector }`: a mate connector made in the Assembly.
+ * - `{ connector }`: a mate connector made in the Assembly on screen.
  */
 export type Connector =
   | { origin: string }
   | { instance: string; id: string; at: InferredPoint; second?: string }
+  | { path: string[]; id: string; at: InferredPoint; second?: string }
   | { instance: string; partConnector: string }
+  | { instance: string; connector: string }
   | { assemblyOrigin: 'x' | 'y' | 'z' }
   | { connector: string };
 
@@ -1122,9 +1136,7 @@ export type InsertSource = { from: string | OtherDocumentTab | StandardContent; 
  * `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
  *
  * A part from a configured Part Studio is inserted in the `configuration` asked for: a
- * `ConfigurationValue` for each input; inputs left out take their defaults. From another document,
- * a configured Part Studio inserted with no configuration is refused: Onshape offers its parts only
- * for a configuration.
+ * `ConfigurationValue` for each input; inputs left out take their defaults.
  *
  * Standard content takes its `configuration` by the dialog's names or Onshape's ids for its
  * parameters, such as `{ Size: 'M8', Finish: 'Zinc' }`. cadflow sets the lists and text; the rest,
@@ -1296,10 +1308,10 @@ export type EntityRead = { instance: string } | { path: string[] };
 
 /**
  * Where a mate or mate connector attaches, as `assembly.mate` and `assembly.connector` read it
- * back: a `Connector`, but a point Onshape infers comes back as its instance and `at` only, as
- * Onshape answers no id for the face, edge or vertex.
+ * back: a `Connector`, but a point Onshape infers comes back as its instance, or the path to it
+ * inside a sub-assembly, and `at` only, as Onshape answers no id for the face, edge or vertex.
  */
-export type ConnectorRead = Exclude<Connector, { at: InferredPoint }> | { instance: string; at: InferredPoint };
+export type ConnectorRead = Exclude<Connector, { at: InferredPoint }> | { instance: string; at: InferredPoint } | { path: string[]; at: InferredPoint };
 
 /**
  * What `assembly.mate` answers: a mate's sides and settings, in the shapes `assembly.change` takes
@@ -1837,7 +1849,7 @@ export interface FunctionMap extends PackageFunctions {
   /** The same as `cadflow.selection.items()`. */
   'cadflow.selection.items': { args: Record<string, never>; result: Selected[] };
   /** The same as `cadflow.selection.pointer()`. */
-  'cadflow.selection.pointer': { args: Record<string, never>; result: { item: Selected | null; at: Point | null } };
+  'cadflow.selection.pointer': { args: Record<string, never>; result: { item: Selected | null; at: Point | null; ray: Ray | null } };
   /** The same as `cadflow.selection.edgeLengths()`. */
   'cadflow.selection.edgeLengths': { args: Record<string, never>; result: SelectedEdgeLengths };
   /** The same as `cadflow.model.observation()`. */
@@ -3307,6 +3319,8 @@ export interface SelectionTools {
   /**
    * Answers what is under the pointer in the 3D view, or null, and `at`, the point in the model
    * under the pointer, or null over empty space and before the pointer has moved over the page.
+   * `ray` is the line of sight through the pointer, over empty space too, or null off the 3D view:
+   * meet it with a plane of your own to place something where nothing is drawn.
    * `selection.changed` says when the selection changes, and `pointer.moved` when the pointer
    * moves onto another item; `at` changes as it moves over one item, so read again to follow it.
    * @places partStudio, assembly
@@ -3317,7 +3331,7 @@ export interface SelectionTools {
    * const { item, at } = await cadflow.selection.pointer();
    * if (item && at) cadflow.log(`Over a ${item.kind} at ${at.map((n) => n.toFixed(1)).join(', ')} mm.`);
    */
-  pointer(): Promise<{ item: Selected | null; at: Point | null }>;
+  pointer(): Promise<{ item: Selected | null; at: Point | null; ray: Ray | null }>;
   /**
    * Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items`
    * and `partStudio.parts` give, in place of what was selected, as clicking each would. With `add`,

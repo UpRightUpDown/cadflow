@@ -38,7 +38,7 @@ function Counter() {
 const panel = cadflow.screen.panel('acme.panel', () => h(Counter), { onClose: () => cadflow.log('Acme closed.') });
 ```
 
-cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. A `float` panel sits over a corner of the 3D view instead, the one its manifest's `corner` names. The person moves a float panel by its title and sizes it from its lower right corner, or with the arrow keys on its title and Shift with them to size it. It stays where they put it until they run **Put panels back**.
+cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. A `float` panel sits over a corner of the 3D view instead, the one its manifest's `corner` names. The person moves a float panel by its title and sizes it from its lower right corner, or with the arrow keys on its title and Shift with them to size it. It stays where they put it until they run **Put panels back**. A panel taller than the view is as tall as the view, and what you draw in it scrolls.
 
 The close button and the close command take the panel away the same way, and both call `onClose`. Your own code can use the panel too: `panel.show()`, `panel.close()`, `panel.render()` to draw it again, and `panel.shown`. Everything you show goes when your package is turned off.
 

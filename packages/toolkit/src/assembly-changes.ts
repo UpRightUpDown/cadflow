@@ -40,14 +40,15 @@ type RelationType = (typeof relationTypes)[keyof typeof relationTypes];
 const freedoms = { x: 0, y: 1, z: 2, angle: 3 } as const;
 /**
  * Where a mate or connector attaches, in Onshape's terms: an instance's own origin, a point Onshape
- * infers on an instance's face, edge or vertex by its number for the inference, a part's own mate
- * connector, the Assembly's origin with the connector's z along one of its axes, or a mate
- * connector made in the Assembly.
+ * infers on a face, edge or vertex of an instance by its number for the inference, a part's own mate
+ * connector, the Assembly's origin with the connector's z along one of its axes, a mate connector
+ * made in the Assembly an instance is of, or one made in the Assembly on screen.
  */
 type PlannedPlace =
   | { origin: string }
-  | { instance: string; id: string; inference: number; second?: string }
+  | (PlannedEntity & { inference: number; second?: string })
   | { instance: string; partConnector: string }
+  | { instance: string; connector: string }
   | { assemblyOrigin: 'ORIGIN_X' | 'ORIGIN_Y' | 'ORIGIN_Z' };
 export type PlannedConnector = PlannedPlace | { connector: string };
 /** A limit's least and most, each a quantity with its unit, or null for no limit that way. */
@@ -69,7 +70,7 @@ export interface PlannedSettings {
 }
 /** A point in the Assembly, in meters. */
 type Point = [number, number, number];
-/** A face or edge of an instance at the top of the Assembly, by the instance's id and Onshape's id of the face or edge. */
+/** A face, edge or vertex of an instance, by the instance's id at the top or its path from there, and Onshape's id of the face, edge or vertex. */
 type PlannedEntity = { instance: string; id: string } | { path: string[]; id: string };
 /** A part of Onshape's standard content, by the four choices its Insert dialog offers. */
 export interface StandardContent {
@@ -113,22 +114,31 @@ export type PlannedAssemblyChange =
 const id = z.string().min(1).max(200);
 const name = z.string().min(1).max(200);
 const point = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+// The ids of the instances from the top of the Assembly down to one.
+const path = z.array(id).min(1).max(50);
 // A face or edge of an instance, by the instance's id or ref, or by its path from the top as a
 // picked Item has it, whose other fields are let through.
-const entity = z.union([z.strictObject({ instance: id, id }), z.object({ path: z.array(id).min(1).max(50), id, instance: z.never().optional() })], {
+const entity = z.union([z.strictObject({ instance: id, id }), z.object({ path, id, instance: z.never().optional() })], {
   error: 'give a face or edge of an instance as { instance, id }, { path, id } or an Item the selection gives',
 });
+const inferred = z.enum(Object.keys(inferences) as [keyof typeof inferences]);
 const place = z.union(
   [
     z.strictObject({ origin: id }),
-    z.strictObject({ instance: id, id, at: z.enum(Object.keys(inferences) as [keyof typeof inferences]), second: id.optional() }),
+    z.strictObject({ instance: id, id, at: inferred, second: id.optional() }),
+    z.strictObject({ path, id, at: inferred, second: id.optional() }),
     z.strictObject({ instance: id, partConnector: id }),
+    z.strictObject({ instance: id, connector: id }),
     z.strictObject({ assemblyOrigin: z.enum(['x', 'y', 'z']) }),
   ],
-  { error: "give { origin }, { instance, id, at }, { instance, partConnector } or { assemblyOrigin: 'x', 'y' or 'z' }" },
+  {
+    error:
+      "give { origin }, { instance, id, at }, { path, id, at }, { instance, partConnector }, { instance, connector } or { assemblyOrigin: 'x', 'y' or 'z' }",
+  },
 );
 const connector = z.union([...place.options, z.strictObject({ connector: id })], {
-  error: "give { origin }, { instance, id, at }, { instance, partConnector }, { assemblyOrigin: 'x', 'y' or 'z' } or { connector }",
+  error:
+    "give { origin }, { instance, id, at }, { path, id, at }, { instance, partConnector }, { instance, connector }, { assemblyOrigin: 'x', 'y' or 'z' } or { connector }",
 });
 // A length in millimeters or an angle in degrees, as packages give them.
 const amount = z.number().finite();

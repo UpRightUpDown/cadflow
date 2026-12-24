@@ -1027,7 +1027,7 @@ describe('documents.contents', () => {
     const { root, asked } = otherDocuments();
     await otherCall(root, 'documents.contents', { document: d, version: v });
     expect(asked.map((a) => a.name)).toEqual(['getInsertables', 'encode', 'getInsertables', 'encode', 'getInsertables']);
-    expect(asked[0]!.args.slice(0, 3)).toEqual([d, 'v', v]);
+    expect(asked[0]!.args.slice(0, 4)).toEqual([d, 'v', v, expect.objectContaining({ includeCompositeParts: true })]);
     expect(asked[1]!.args.slice(0, 2)).toEqual([d, 'p2']);
     expect(asked[2]!.args.slice(0, 6)).toEqual([d, 'v', v, expect.anything(), 'p2', 'List_size=Small']);
     // A length at its default, with its units, and a checkbox.

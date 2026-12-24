@@ -570,7 +570,7 @@ export function documentKit(world: PageWorld): void {
     if (!isId(args.document)) throw new RangeError('document is a document id, 24 letters and digits as in its address after /documents/.');
     if (!isId(args.version)) throw new RangeError('version is a version id of that document, 24 letters and digits, as documents.versions answers it.');
     const { insertables, encoding } = use('insertables') as { insertables: Any; encoding: Any };
-    const filter = { includeParts: true, includeAssemblies: true, includePartStudios: true };
+    const filter = { includeParts: true, includeCompositeParts: true, includeAssemblies: true, includePartStudios: true };
     const what = 'that version';
     type Offer = Any & { getMessageName(): string; element?: { elementId?: unknown; name?: unknown }; children?: Offer[] };
     const read = async (...more: unknown[]) =>

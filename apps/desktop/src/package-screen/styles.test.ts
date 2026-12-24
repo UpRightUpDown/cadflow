@@ -18,8 +18,8 @@ describe('shadowTokens', () => {
 });
 
 describe('propertyDefaults', () => {
-  it("puts each registered property's initial value on every element", () => {
+  it("puts each registered property's initial value on every element, under the classes that set it", () => {
     const css = '@property --tw-scale-x{syntax:"*";inherits:false;initial-value:1}@property --tw-ring-color{syntax:"*";inherits:false}';
-    expect(propertyDefaults(css)).toBe(':host,*,::before,::after,::backdrop{--tw-scale-x:1}');
+    expect(propertyDefaults(css)).toBe('@layer properties{:host,*,::before,::after,::backdrop{--tw-scale-x:1}}');
   });
 });

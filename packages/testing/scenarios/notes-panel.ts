@@ -3,7 +3,8 @@
 // in the same place after the tab reloads, and in its corner after Put panels back. Then Acme notes
 // marks one part amber and another lilac, with the person's selection over them, in the Part Studio,
 // and two instances in the Assembly. The pointer and keys are real input through DevTools, as a person gives them.
-// Copy details writes the system's clipboard.
+// Copy details writes the system's clipboard. A panel taller than the view, of a small package of
+// this scenario's, stays inside it beside the notes, and scrolls to its last row, a switch.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -14,9 +15,35 @@ import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
 
+// Sixty rows, more than any window shows, and a switch after them.
+const tall = {
+  manifest: {
+    id: 'tall',
+    name: 'Tall',
+    developer: 'Acme',
+    version: '1.0.0',
+    page: 'page.js',
+    panels: [{ id: 'tall.panel', title: 'Sixty rows', place: 'float' }],
+  },
+  page: `const { React, ui } = cadflow.screen;
+const h = React.createElement;
+function Rows() {
+  const [on, setOn] = React.useState(false);
+  return h('div', { className: 'flex flex-col gap-2' },
+    ...Array.from({ length: 60 }, (_, n) => h('span', { key: n }, 'Row ' + (n + 1))),
+    h(ui.Switch, { 'aria-label': 'Last', checked: on, onCheckedChange: setOn }));
+}
+cadflow.screen.panel('tall.panel', () => h(Rows));
+`,
+};
+
 const app = await launchOnshape({
   packages: ['acme.notes', 'acme.pairs'],
-  files: { 'packages.json': '{ "on": ["acme.notes", "acme.pairs"] }\n' },
+  files: {
+    'packages.json': '{ "on": ["acme.notes", "acme.pairs", "tall"] }\n',
+    'packages/tall/manifest.json': JSON.stringify(tall.manifest),
+    'packages/tall/page.js': tall.page,
+  },
 });
 const { client, document, assembly, runCommand: run } = app;
 const evaluate = (code: string) => app.evaluate('acme.notes', code);
@@ -174,6 +201,31 @@ try {
     near(back.left, fresh.left) && near(back.top, fresh.top) && near(back.width, fresh.width) && near(back.height, fresh.height),
     `Put panels back left the panel at ${JSON.stringify(back)}, not where it opens, ${JSON.stringify(fresh)}.`,
   );
+
+  // A panel taller than the view shares it with the notes: both stay inside, and its last row scrolls into view.
+  await run('tall.panel.show');
+  await app.drawn('tall');
+  const inTall = (host: DomNode | null) => host !== null && textOf(host).includes('Sixty rows');
+  const view = await boxOf(page, "Onshape's 3D view", (node) => attribute(node, 'id') === 'canvas' && node.nodeName === 'CANVAS');
+  const inside = (box: Box) => box.top >= view.top && box.top + box.height <= view.top + view.height + 1;
+  const rows = await boxOf(page, 'The tall panel', (node, host) => node === host && inTall(host));
+  const beside = await panelOf(page);
+  assert.ok(
+    inside(rows) && inside(beside),
+    `In a view of ${JSON.stringify(view)}, the tall panel is at ${JSON.stringify(rows)} and the notes at ${JSON.stringify(beside)}.`,
+  );
+  assert.ok(beside.height >= Math.min(fresh.height, 200) - 1, `The tall panel left the notes ${beside.height} px of ${fresh.height}.`);
+  const last = (await nodeOf(page, (node, host) => inTall(host) && attribute(node, 'aria-label') === 'Last'))!;
+  await page.send('DOM.scrollIntoViewIfNeeded', { nodeId: last.nodeId });
+  const lastSwitch = () => boxOf(page, 'The last switch', (node, host) => inTall(host) && attribute(node, 'aria-label') === 'Last');
+  const knob = () => boxOf(page, "The switch's knob", (node, host) => inTall(host) && hasClass(node, 'bg-thumb'));
+  const track = await lastSwitch();
+  assert.ok(track.top > rows.top && track.top + track.height < rows.top + rows.height, `The last switch is at ${JSON.stringify(track)}, outside its panel.`);
+  const off = await knob();
+  await press(page, center(track));
+  await poll('the knob to cross the switch', async () => (await knob()).left - off.left > 8 || null, 5_000);
+  await app.screenshot('tall');
+  await run('tall.panel.close');
   await evaluate('await cadflow.view.fit(); return null;');
 
   // Review marks in two colors, and the person's selection over one of them.
@@ -202,13 +254,13 @@ try {
     const { computedStyle } = (await page.send('CSS.getComputedStyleForNode', { nodeId: node.nodeId })) as { computedStyle: { name: string; value: string }[] };
     return computedStyle.find((style) => style.name === name)?.value;
   };
-  let last = {};
+  let read = {};
   await poll(
-    () => `the panel to take the other theme; last read ${JSON.stringify(last)}`,
+    () => `the panel to take the other theme; last read ${JSON.stringify(read)}`,
     async () => {
       const opacity = await styleOf((node, host) => notes(host) && node.nodeName === 'SECTION', 'opacity');
       const button = await styleOf((node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details', 'background-color');
-      last = { opacity, button };
+      read = { opacity, button };
       return opacity === '1' && button === surface;
     },
     10_000,
