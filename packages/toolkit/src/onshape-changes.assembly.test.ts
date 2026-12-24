@@ -535,6 +535,7 @@ function assembly(
     without?: string[];
     refuseConfiguration?: boolean;
     refuse?: string[];
+    secondPart?: boolean;
     modelLag?: number;
     viewLag?: number;
     versionLag?: number;
@@ -676,7 +677,12 @@ function assembly(
           contents: [
             ...((message.filter as Fields).includePartStudios && from.startsWith('p') ? [studio] : []),
             ...(['p1', 'p3', 'p4'].includes(from) && configured
-              ? [make('ui.document.GBTUiInsertablePart', { deterministicId: 'JID', partName: 'Part 1', source: from, getInsertableName: () => 'Part 1' })]
+              ? [
+                  make('ui.document.GBTUiInsertablePart', { deterministicId: 'JID', partName: 'Part 1', source: from, getInsertableName: () => 'Part 1' }),
+                  ...(options.secondPart
+                    ? [make('ui.document.GBTUiInsertablePart', { deterministicId: 'JJD', partName: 'Part 2', source: from, getInsertableName: () => 'Part 2' })]
+                    : []),
+                ]
               : []),
             ...(from === 'a2' ? [make('ui.document.GBTUiInsertableAssembly', { getInsertableName: () => 'Assembly 2' })] : []),
           ],
@@ -1813,6 +1819,24 @@ describe('onshapeChanges in an Assembly', () => {
     });
   });
 
+  it('inserts the only part a Part Studio offers when none is named, here and from another document, and asks for a name when it offers several', async () => {
+    const page = assembly();
+    const from = { documentId: other.documentId, versionId: other.versionId, elementId: other.studio };
+    const answer = await step(page, [
+      { insert: { from: 'Sizes', configuration: { Size: 'Large' }, ref: 'big' } },
+      { insert: { from, configuration: { Size: 'M4' }, ref: 'bolt' } },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.state().instances[answer.value.refs.big!]!.configuration).toEqual({ List_size: 'Large' });
+    expect(page.state().instances[answer.value.refs.bolt!]).toMatchObject({ source: other.studio, configuration: { List_bolt: 'M4' } });
+
+    const several = assembly({ secondPart: true });
+    expect(await step(several, [{ insert: { from: 'Sizes' } }])).toEqual({
+      error: { code: 'invalid-args', message: 'Sizes has 2 parts, so name the one to insert. Its parts are Part 1, Part 2.' },
+    });
+    expect(several.writes()).toEqual([]);
+  });
+
   it("inserts a part or an Assembly from a version of another document, configured by Onshape's ids, as one step", async () => {
     const page = assembly();
     const from = { documentId: other.documentId, versionId: other.versionId, elementId: other.studio };
@@ -2040,10 +2064,6 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await refused({ part: 'Nut', configuration: { List_bolt: 'M3' } })).toEqual({
       code: 'not-found',
       message: 'That tab has no part named Nut. Its parts are Bolt.',
-    });
-    expect(await refused({ configuration: { List_bolt: 'M3' } })).toEqual({
-      code: 'invalid-args',
-      message: 'That tab is a Part Studio: name the part to insert, such as part: "Bolt".',
     });
     expect(await step(page, [{ insert: { from: { ...from, elementId: other.assembly }, part: 'Bolt' } }])).toEqual({
       error: { code: 'invalid-args', message: 'That tab is an Assembly: it is inserted whole, with no part.' },

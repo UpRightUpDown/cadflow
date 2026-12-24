@@ -604,7 +604,8 @@ export interface NewFolder {
  * - `insert` adds a part from another Part Studio of this document, or from
  *   a tab in a version of another document, by the ids in its address, as a Derived feature, the
  *   way Onshape's Insert dialog does. `name` renames the feature. A part from a configured Part
- *   Studio is inserted in the `configuration` asked for, as an Assembly's `insert` is.
+ *   Studio is inserted in the `configuration` asked for, as an Assembly's `insert` is, and `part`
+ *   can be left out as it can there.
  *
  * A Part Studio's configuration: `addInput` adds an input, as `NewInput` says; `addOption` adds an
  * option to a list input; `renameInput` and `deleteInput` rename and delete one; `configuration`
@@ -649,7 +650,7 @@ export type Change =
   | { configuration: { [input: string]: ConfigurationValue } }
   | { passThrough: string; to: string }
   | { useVariableStudio: string }
-  | { insert: { from: string | OtherDocumentTab; part: string; configuration?: { [input: string]: ConfigurationValue }; name?: string; ref?: string } };
+  | { insert: { from: string | OtherDocumentTab; part?: string; configuration?: { [input: string]: ConfigurationValue }; name?: string; ref?: string } };
 
 /**
  * A configuration input to add, by its name, with a `ref` a later change can name it by. It is one
@@ -1039,7 +1040,9 @@ export interface ImportResult {
 /**
  * What an Assembly's `insert` brings in, and what `replace` puts in an instance's place: a tab of
  * this document, a tab in a version of another document, or standard content; the part, for a Part
- * Studio; and its `configuration`, a `ConfigurationValue` for each input.
+ * Studio; and its `configuration`, a `ConfigurationValue` for each input. Leave `part` out to take the
+ * only part a Part Studio offers in that configuration, whose name and id can both change with the
+ * configuration; one that offers several must have it named.
  */
 export type InsertSource = { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: ConfigurationValue } };
 
@@ -3806,7 +3809,7 @@ export interface Components {
   readonly Input: Component<InputProps>;
   /** Keys as cadflow writes them, such as `Ctrl+Shift+T`. */
   readonly Kbd: Component<{ keys: string }>;
-  /** The system's own list to choose from. */
+  /** The system's own list to choose from. While it has the focus, the arrow keys and letters move it rather than running a cadflow command or an Onshape shortcut. */
   readonly NativeSelect: Component<NativeSelectProps>;
   /** How much of a task is done, from 0 to 1. */
   readonly Progress: Component<{ value: number }>;

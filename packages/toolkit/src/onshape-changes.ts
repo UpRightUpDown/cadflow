@@ -2974,7 +2974,13 @@ export function changesKit(world: PageWorld): void {
   }
 
   // A part Onshape offers to insert, by its id or name.
-  const partOffered = (parts: Msg[], given: string, where: string) => {
+  // With no part named, the only one it offers: a part's id and name can change with the configuration.
+  const partOffered = (parts: Msg[], given: string | undefined, where: string) => {
+    if (given === undefined) {
+      if (parts.length === 1) return parts[0]!;
+      if (parts.length === 0) throw new RangeError(`${where} offers no part to insert.`);
+      throw new RangeError(`${where} has ${parts.length} parts, so name the one to insert. Its parts are ${parts.map((o) => String(o.partName)).join(', ')}.`);
+    }
     const id = oneNamed(
       given,
       parts.map((o) => ({ id: String(o.deterministicId), name: String(o.partName) })),
@@ -3044,8 +3050,6 @@ export function changesKit(world: PageWorld): void {
         return { offer: named('Assembly')[0]!, configuration };
       }
       if (parts.length === 0 && named('PartStudio').length === 0 && configuration.length === 0) throw nothing();
-      if (part === undefined)
-        throw new RangeError(`That tab is a Part Studio: name the part to insert, such as part: "${String(parts[0]?.partName ?? 'Part 1')}".`);
       if (parts.length === 0) {
         throw new RangeError(
           configuration.length === 0
@@ -3174,7 +3178,6 @@ export function changesKit(world: PageWorld): void {
       const tab = tabs.find((t) => t.get('elementId') === tabId)!;
       if (tabId === elementId) throw new RangeError(`${into === 'assembly' ? 'An Assembly' : 'A Part Studio'} cannot be inserted into itself.`);
       const isStudio = tab.get('elementType') === 0;
-      if (isStudio && part === undefined) throw new RangeError(`Name the part to insert from ${String(tab.get('name'))}, such as part: "Part 1".`);
       if (!isStudio && part !== undefined) throw new RangeError(`${String(tab.get('name'))} is an Assembly: it is inserted whole, with no part.`);
       // An input by its id or name, and an option by its id or name; the rest at their defaults.
       const key = `${tabId} ${JSON.stringify(Object.entries(asked).toSorted())}`;
@@ -3198,7 +3201,7 @@ export function changesKit(world: PageWorld): void {
         return { offer: whole, configuration };
       }
       const parts = offered.filter((o) => o.getMessageName() === 'ui.document.GBTUiInsertablePart');
-      return { offer: partOffered(parts, part!, String(tab.get('name'))), configuration };
+      return { offer: partOffered(parts, part, String(tab.get('name'))), configuration };
     };
     // The inputs of the Part Studio a reference points at, by the reference's namespace: a tab in a
     // version of another document, `d<document>::v<version>::e<tab>::m<microversion>`, or one of this
@@ -3626,7 +3629,6 @@ export function changesKit(world: PageWorld): void {
         const { from, part, ref, at, onto } = change.insert;
         const { offer, configuration, standardContentParametersId } = await insertable(from, part, change.insert.configuration);
         const made = keep(ref, 'instance');
-        // Only an Assembly is inserted with no part.
         if (offer.getMessageName() === 'ui.document.GBTUiInsertableAssembly') made.assembly = true;
         prepared.push({
           start: () => {
