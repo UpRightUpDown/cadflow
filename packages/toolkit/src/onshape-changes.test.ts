@@ -62,6 +62,12 @@ function otherInsertables(
       ],
       defaultValue: 'M3',
     }),
+    make('bsedit.GBTMConfigurationParameterQuantity', {
+      parameterId: 'Reach',
+      parameterName: 'Reach',
+      quantityType: 3,
+      rangeAndDefault: make('bsedit.GBTQuantityRange', { units: 'millimeter', minValue: 5, maxValue: 100, defaultValue: 20 }),
+    }),
   ],
   own: { elementId: string; name: string; inputs: unknown[] }[] = [],
   refuseVersions: boolean | 'silent' = false,
@@ -123,6 +129,8 @@ const defaults: Record<string, () => Fields> = {
   'ui.configuration.GBTUiConfigurePassThroughParameters': () => ({ passThroughParametersToConfigure: [] }),
   'ui.document.GBTUiQueryInsertablesForConfiguration': () => ({ filter: {} }),
 };
+// What Onshape works expressions out to, in meters.
+const expressions: Record<string, number> = { 'max(10 mm, 30 mm)': 0.03, '60 mm + 60 mm': 0.12 };
 const names = [
   'ui.GBTUiAddFeatureCall',
   'ui.GBTUiCommit',
@@ -171,6 +179,7 @@ const names = [
   'ui.configuration.GBTUiRenameConfigurationParameters',
   'ui.configuration.GBTUiDeleteConfigurationParameters',
   'ui.configuration.GBTUiChangeCurrentConfiguration',
+  'ui.GBTUiValidateExpressionCall',
   'ui.GBTUiVariableTableSubscriptionCall',
   'ui.GBTUiVariableTableData',
   'partstudio.GBTUiVariableTableVariableStudioReference',
@@ -835,11 +844,23 @@ function studio(
         pushTables();
         return { message: '', allEditsFailed: false };
       }
+      // Onshape's own check of an expression, in meters: these are read, a variable's name once its
+      // Variable feature is there, here one in mm, and any other is not.
+      case 'ui.GBTUiValidateExpressionCall': {
+        const expression = String(((message.featureChange as Fields).newNode as Fields).expression);
+        const holding = (f: Feature, id: string) => f.parameters.find((p) => p.parameterId === id);
+        const set = list.find((f) => f.featureType === 'assignVariable' && `#${String(holding(f, 'name')?.value)}` === expression);
+        const n = set ? Number.parseFloat(String(holding(set, 'lengthValue')?.expression)) / 1000 : expressions[expression];
+        return n === undefined
+          ? { validationError: 277, evaluatedValue: 0, expressionValidationError: 'Syntax error in expression.' }
+          : { validationError: 0, evaluatedValue: n, expressionValidationError: '' };
+      }
       case 'ui.configuration.GBTUiChangeCurrentConfiguration': {
         const config = copyConfig(nowConfig());
         // The plain configuration gives each value as text.
         for (const [id, value] of Object.entries(message.parameterIdToValue as Record<string, { value: unknown; expression?: string }>))
-          config.current[id] = value.expression ?? String(value.value);
+          // An expression with a call shows as what it comes to.
+          config.current[id] = value.expression! in expressions ? `${expressions[value.expression!]! * 1000} mm` : (value.expression ?? String(value.value));
         return record(String(message.editDescription), list, undefined, config);
       }
       case 'ui.GBTUiUndo':
@@ -1625,12 +1646,15 @@ describe('onshapeChanges', () => {
       by: 'Acme',
       plan: plan([
         { insert: { from: 'Part Studio 2', part: 'Bracket', ref: 'bracket' } },
-        { insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' }, name: 'Bolt M3' } },
+        // With no configuration, in its default one.
+        { insert: { from, part: 'Bolt', name: 'Bolt' } },
+        // Named or not, the only part it offers.
+        { insert: { from, configuration: { List_bolt: 'M3' }, name: 'Bolt M3' } },
       ]),
     })) as { value: { added: string[]; refs: Record<string, string> } };
-    expect(answer.value.added).toHaveLength(2);
+    expect(answer.value.added).toHaveLength(3);
     expect(answer.value.refs).toEqual({ bracket: answer.value.added[0] });
-    expect(page.features()).toEqual(['Derived 1', 'Bolt M3']);
+    expect(page.features()).toEqual(['Derived 1', 'Bolt', 'Bolt M3']);
     page.undo();
     await settle();
     expect(page.features()).toEqual([]);
@@ -1660,12 +1684,6 @@ describe('onshapeChanges', () => {
     });
     expect(await refused({ from: 'Variable Studio 1', part: 'Part 1' })).toEqual({
       error: { code: 'not-found', message: 'This document has no Part Studio named Variable Studio 1. Its Part Studios are Part Studio 1, Part Studio 2.' },
-    });
-    expect(await refused({ from, part: 'Bolt' })).toEqual({
-      error: {
-        code: 'invalid-args',
-        message: 'Onshape offers no parts of that tab without a configuration. Give the configuration to insert it in, as `configuration`.',
-      },
     });
     expect(await refused({ from: { ...from, versionId: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, part: 'Bolt', configuration: { List_bolt: 'M3' } })).toEqual({
       error: {
@@ -2112,6 +2130,35 @@ describe('onshapeChanges', () => {
     });
   });
 
+  it('takes a variable the same step adds as the value of an input of a Derived feature or an insert, and refuses it before then or out of range', async () => {
+    const page = studio({ derived: true, otherStudio: true });
+    const changes = onshapeChanges(page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    const entries = (at: number) =>
+      (page.now()[at]!.parameters.find((p) => p.parameterId === 'partStudio')!.configuration as Fields[]).map((c) => c.expression);
+    const edit = { edit: 'FD', parameters: { partStudio: { Width: '#w' } } };
+    const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+    const insert = { insert: { from, configuration: { List_bolt: 'M3', Reach: '#w' }, name: 'Bolt' } };
+    for (const change of [edit, insert])
+      expect(await run([change])).toMatchObject({
+        error: { code: 'invalid-args', message: expect.stringContaining('cannot be #w. Onshape says: Syntax error') },
+      });
+    expect(page.sent).not.toContain('ui.GBTUiCommit');
+    // Refused a moment ago, it is asked about again.
+    expect(await run([variable('w', '30 mm'), edit, insert])).toHaveProperty('value');
+    expect(entries(0)).toContain('#w');
+    expect(entries(2)).toContain('#w');
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual(['Derived 1']);
+    for (const change of [edit, insert])
+      expect(await run([variable('w', '300 mm'), change])).toMatchObject({
+        error: { code: 'invalid-args', message: expect.stringContaining('takes 5 mm to 100 mm') },
+      });
+    await settle();
+    expect(page.features()).toEqual(['Derived 1']);
+  });
+
   it('commits no reference edit once its tab has left the screen, and refuses a source number without its range', async () => {
     const page: ReturnType<typeof studio> = studio({ derived: true, beforeSend: (name) => name === 'ui.GBTUiBeginEdit' && page.switchTab('e9') });
     const step = { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }]) };
@@ -2152,8 +2199,17 @@ describe('onshapeChanges', () => {
       await run([
         { addInput: { name: 'Count', type: 'integer', default: 1, min: 1, max: 10 } },
         { addInput: { name: 'Ratio', type: 'real', default: 0, min: 0, max: 1 } },
+        { addInput: { name: 'Gap', type: 'length', default: 20, min: 5, max: 100 } },
       ]),
     ).toHaveProperty('value');
+    // An expression, as Onshape works it out.
+    expect(await run([{ configuration: { Gap: 'max(10 mm, 30 mm)' } }])).toHaveProperty('value');
+    expect(await run([{ configuration: { Gap: '60 mm + 60 mm' } }])).toMatchObject({
+      error: { code: 'invalid-args', message: 'Gap takes 5 mm to 100 mm, and 60 mm + 60 mm is not between them.' },
+    });
+    expect(await run([{ configuration: { Gap: '1 1/2 in' } }])).toMatchObject({
+      error: { code: 'invalid-args', message: 'Gap cannot be 1 1/2 in. Onshape says: Syntax error in expression.' },
+    });
     expect(await run([{ configuration: { Count: 1e-7 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
     expect(await run([{ configuration: { Count: 1e21 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
     expect(await run([{ configuration: { Count: '1e+2' } }])).toMatchObject({
@@ -2982,7 +3038,7 @@ describe('onshapeChanges', () => {
         more,
       });
       expect(answer).toHaveProperty('value');
-      expect((page.now()[0]!.parameters[0]!.configuration as Fields[]).map((c) => [c.parameterId, c.value])).toEqual([['List_bolt', 'M4']]);
+      expect((page.now()[0]!.parameters[0]!.configuration as Fields[]).map((c) => [c.parameterId, c.value])).toContainEqual(['List_bolt', 'M4']);
     });
 
     it('waits past its minute for a part the package has sent while it is held, and not once that hold is let go', async () => {

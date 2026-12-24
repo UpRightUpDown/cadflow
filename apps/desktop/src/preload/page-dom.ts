@@ -12,6 +12,12 @@ function box(element: HTMLElement, style: Partial<CSSStyleDeclaration>): HTMLEle
   return element;
 }
 
+// A floating panel in its corner's stack: a column that gives up height once the stack fills the
+// view, so the frame inside shrinks with it and its body scrolls. It keeps its first 200 pixels, so
+// a tall panel does not squeeze a short one beside it down to its title.
+const stacked: Partial<CSSStyleDeclaration> = { display: 'flex', flexDirection: 'column', minHeight: 'calc-size(max-content, min(size, 200px))' };
+const isCorner = (slot: Slot) => slot.startsWith('top-') || slot.startsWith('bottom-');
+
 export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boolean) => void }): PageDom {
   const make = (style: Partial<CSSStyleDeclaration>) => box(document.createElement('div'), { position: 'absolute', pointerEvents: 'none', ...style });
   const stack = (style: Partial<CSSStyleDeclaration>) =>
@@ -145,6 +151,7 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
         pointerEvents: 'auto',
         ...(slot === 'side' ? { flex: '1 1 0', minHeight: '0' } : {}),
         ...(slot === 'point' || slot === 'pointer' ? { position: 'absolute', left: '0', top: '0', visibility: 'hidden' } : {}),
+        ...(isCorner(slot) ? stacked : {}),
         // A row in a dialog: the host's stylesheet resets `display` to `inline`, so it is set here.
         ...(slot === 'dialog' ? { display: 'block' } : {}),
       });
@@ -189,6 +196,7 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       delete host.place;
       for (const name of ['position', 'left', 'right', 'top', 'bottom', 'width', 'height', 'maxWidth', 'maxHeight', 'display', 'flexDirection'] as const)
         host.element.style[name] = '';
+      box(host.element, stacked);
     },
     theme(next) {
       theme = next;

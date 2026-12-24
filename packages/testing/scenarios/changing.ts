@@ -90,9 +90,12 @@ try {
   assert.match(derived[0]!, /: ok$/);
   saw(`inserted from a version: ${derived[0]}`);
   await app.screenshot('derived-from-version');
-  const unconfigured = (await run('acme.blocks.insert', { from, part: 'Part 1' })) as { code: string; message: string };
-  assert.equal(unconfigured.code, 'invalid-args');
-  saw(`refused with no configuration: ${unconfigured.message}`);
+  await run('acme.blocks.delete', { id: inserted.pop() });
+  const unconfigured = (await run('acme.blocks.insert', { from, part: 'Part 1' })) as { id: string };
+  inserted.push(unconfigured.id);
+  const byDefault = await features();
+  assert.match(byDefault.join(), /^[^,]+: ok$/);
+  saw(`inserted with no configuration, in its default one: ${byDefault[0]}`);
   await run('acme.blocks.delete', { id: inserted.pop() });
   assert.deepEqual(await features(), []);
 

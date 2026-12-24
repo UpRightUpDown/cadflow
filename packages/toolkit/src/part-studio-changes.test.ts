@@ -309,7 +309,7 @@ describe('planChanges', () => {
         { insert: { from, part: 'Part 2', configuration: { List_size: 'Large' } } },
       ],
     });
-    expect(failure([{ insert: { from: 'Brackets' } }]).message).toMatch(/^Change 1, insert\.part: /);
+    expect(failure([{ insert: { from: 'Brackets', part: 3 } }]).message).toMatch(/^Change 1, insert\.part: /);
     expect(failure([{ insert: { from: { ...from, versionId: 'V3' }, part: 'Part 2' } }]).message).toMatch(/^Change 1, insert\.from/);
   });
 

@@ -148,6 +148,22 @@ try {
   assert.deepEqual(await entries(derived), { failing: false, entries: [['value', length, short, null], ['value', 'Width', '20 mm', null], set[2]!, set[3]!] });
   saw('set to Short, 20 mm, Hollow and B again by name, which takes the pass-through off');
 
+  // A variable the same step adds, first in the list, sets an input of the reference and of an insert.
+  const variable = { add: { type: 'assignVariable', ref: 'w', parameters: { name: 'w', lengthValue: '25 mm' } } };
+  const made = (await change([
+    variable,
+    { move: 'w', after: null },
+    { edit: derived, parameters: { partStudio: { Width: '#w' } } },
+    { insert: { from: 'Part Studio 2', configuration: { Width: '#w' }, ref: 'copy' } },
+  ])) as { refs: Record<string, string> };
+  for (const id of [derived, made.refs.copy!]) {
+    const { failing, entries: held } = await entries(id);
+    assert.equal(failing, false);
+    assert.deepEqual(held[1], ['passed through', 'Width', null, 'w']);
+  }
+  saw('a variable added in the same step sets the Width of Derived 1 and of a new insert, and both build');
+  await change([{ edit: derived, parameters: { partStudio: { Width: '20 mm' } } }, { delete: made.refs.copy! }, { delete: made.refs.w! }]);
+
   // A number out of the other Part Studio's range is refused before anything is sent.
   const far = (await attempt([{ edit: derived, parameters: { partStudio: { Width: '500 mm' } } }])) as { code: string; message: string };
   assert.equal(far.code, 'invalid-args', JSON.stringify(far));
