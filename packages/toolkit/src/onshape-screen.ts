@@ -328,18 +328,36 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     (event) => (pointer = { x: event.clientX, y: event.clientY }),
     { capture: true, passive: true },
   );
+  // How the view sees a point of the page: the canvas's own pixel there, and the point in the model
+  // at a depth of it, in meters, from 0 at the near end of the view to 1 at the far end. Null off the view.
+  function sightAt(x: number, y: number): { px: number; py: number; world: (depth: number) => number[] } | null {
+    const { viewer: found, camera } = use('pointDepth') as { viewer: Any; camera: Any };
+    const canvas = rectOf(use('view') as El);
+    if (!canvas || x < canvas.left || y < canvas.top || x >= canvas.left + canvas.width || y >= canvas.top + canvas.height) return null;
+    const ratio = safely(() => Number(call(found, 'getEffectiveDevicePixelRatio')) || 1, 1);
+    const [px, py] = [(x - canvas.left) * ratio, (y - canvas.top) * ratio];
+    return { px, py, world: (depth) => Array.from(call(camera, 'canvasToWorld', [px, py, depth]) as ArrayLike<number>).slice(0, 3) };
+  }
+  // The line of sight through a point of the page, from the near end of the view, or null off the view.
+  function rayThrough(x: number, y: number): { from: number[]; direction: number[] } | null {
+    const sight = sightAt(x, y);
+    if (!sight) return null;
+    const near = sight.world(0);
+    const along = sight.world(1).map((v, i) => v - near[i]!);
+    const length = Math.hypot(...along);
+    if (near.length !== 3 || !(length > 0) || ![...near, length].every(Number.isFinite)) return null;
+    return { from: near.map(toMillimeters), direction: along.map((v) => v / length) };
+  }
   // The point in the model under a point of the page, in millimeters, or null over empty space.
   // Onshape draws its planes see-through in front of the model, so the depth read leaves them out,
   // and a flat face under the pointer, such as a plane's, is met along the line from the eye.
   function pointUnder(x: number, y: number): number[] | null {
     const { viewer: found, camera } = use('pointDepth') as { viewer: Any; camera: Any };
-    const canvas = rectOf(use('view') as El);
+    const sight = sightAt(x, y);
     const entry = (use('hover') as { models: Record<string, unknown>[] }).models[0];
     // Off the view, as over the feature list, Onshape still keeps what the pointer was over there.
-    if (!canvas || !entry || x < canvas.left || y < canvas.top || x >= canvas.left + canvas.width || y >= canvas.top + canvas.height) return null;
-    const ratio = safely(() => Number(call(found, 'getEffectiveDevicePixelRatio')) || 1, 1);
-    const [px, py] = [(x - canvas.left) * ratio, (y - canvas.top) * ratio];
-    const world = (depth: number) => Array.from(call(camera, 'canvasToWorld', [px, py, depth]) as ArrayLike<number>);
+    if (!sight || !entry) return null;
+    const { px, py, world } = sight;
     const item = read(entry);
     if (item.surface === 'plane' && item.origin && item.normal) {
       const [near, far] = [world(0), world(1)];
@@ -416,7 +434,8 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
       run: async () => {
         const entry = (use('hover') as { models: Record<string, unknown>[] }).models[0];
         const at = entry && pointer ? pointUnder(pointer.x, pointer.y) : null;
-        return { item: entry ? (await described([read(entry)]))[0] : null, at };
+        const ray = pointer ? rayThrough(pointer.x, pointer.y) : null;
+        return { item: entry ? (await described([read(entry)]))[0] : null, at, ray };
       },
     },
     'selection.set': {

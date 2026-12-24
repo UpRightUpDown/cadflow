@@ -2,9 +2,6 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
-import { Server as McpServer } from '@modelcontextprotocol/sdk/server/index.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { z } from 'zod';
 import { rpcCodes, rpcRequest, type RpcResponse } from '@cadflow/contracts/control';
@@ -301,33 +298,41 @@ function toolOf(definition: OperationDefinition) {
 // One MCP server and transport per request, with no session: every request carries the token and
 // nothing is kept between them.
 async function serveMcp(request: IncomingMessage, response: ServerResponse, operations: Operations, caller: Caller, programs: Programs, log: Log) {
-  const server = new McpServer({ name: 'cadflow', version: '1' }, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: operations
-      .list()
-      .filter((d) => allows(caller.access, d.access))
-      .map(toolOf),
-  }));
-  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    // Noted first: saving the time can read a hand edit to programs.json, which the check must see.
-    if (caller.program) programs.acted(caller.program);
-    // The request was let in before its body arrived, and the program may be unpaired since.
-    if (!stillPaired(caller, bearer(request), programs)) return { isError: true, content: [{ type: 'text', text: 'not-allowed: The program was unpaired.' }] };
-    logCall(operations, params.name, 'MCP', log);
-    try {
-      const result = (await operations.call(params.name, params.arguments, caller)) as Record<string, unknown>;
-      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
-    } catch (error) {
-      const failure = asOperationError(error, params.name, log);
-      return { isError: true, content: [{ type: 'text', text: `${failure.code}: ${failure.message}` }] };
-    }
-  });
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-  response.on('close', () => {
-    void transport.close();
-    void server.close();
-  });
   try {
+    // The SDK loads on the first MCP request, as loading it at start would slow the start. It loads
+    // inside the try because nothing awaits this function, so a failure has to end here.
+    const [{ Server: McpServer }, { StreamableHTTPServerTransport }, { CallToolRequestSchema, ListToolsRequestSchema }] = await Promise.all([
+      import('@modelcontextprotocol/sdk/server/index.js'),
+      import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
+      import('@modelcontextprotocol/sdk/types.js'),
+    ]);
+    const server = new McpServer({ name: 'cadflow', version: '1' }, { capabilities: { tools: {} } });
+    server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: operations
+        .list()
+        .filter((d) => allows(caller.access, d.access))
+        .map(toolOf),
+    }));
+    server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+      // Noted first: saving the time can read a hand edit to programs.json, which the check must see.
+      if (caller.program) programs.acted(caller.program);
+      // The request was let in before its body arrived, and the program may be unpaired since.
+      if (!stillPaired(caller, bearer(request), programs))
+        return { isError: true, content: [{ type: 'text', text: 'not-allowed: The program was unpaired.' }] };
+      logCall(operations, params.name, 'MCP', log);
+      try {
+        const result = (await operations.call(params.name, params.arguments, caller)) as Record<string, unknown>;
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+      } catch (error) {
+        const failure = asOperationError(error, params.name, log);
+        return { isError: true, content: [{ type: 'text', text: `${failure.code}: ${failure.message}` }] };
+      }
+    });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    response.on('close', () => {
+      void transport.close();
+      void server.close();
+    });
     await server.connect(transport);
     await transport.handleRequest(request, response);
   } catch (error) {

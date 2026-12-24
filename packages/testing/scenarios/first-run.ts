@@ -7,9 +7,14 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { commandsList, commandsRun, shellShow } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
 import { launchApp } from '../src/launcher.ts';
+import { poll } from '../src/poll.ts';
 
 const touring = async (client: ControlClient) =>
   (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);
+
+// The start page is Onshape's, which can be too busy loading to draw for a few seconds after a start.
+const firstPicture = (app: Awaited<ReturnType<typeof launchApp>>, name: string) =>
+  poll('the window to draw over the start page', async () => (await app.windowShot(name), true), 30_000);
 
 let run = '';
 for (const theme of ['light', 'dark'] as const) {
@@ -17,7 +22,7 @@ for (const theme of ['light', 'dark'] as const) {
   run = app.run;
   try {
     assert.equal(await touring(app.client), true, 'the tour shows on a fresh user folder');
-    await app.windowShot('0-welcome');
+    await firstPicture(app, '0-welcome');
     await app.client.call(commandsRun, { id: 'tour.next' });
     await app.windowShot('1-tabs');
     await app.client.call(tabsOpen, { url: 'https://example.com' });
@@ -55,7 +60,7 @@ for (const theme of ['light', 'dark'] as const) {
 const again = await launchApp({ run, tour: true });
 try {
   assert.equal(await touring(again.client), false, 'the tour shows only once');
-  await again.windowShot('second-start');
+  await firstPicture(again, 'second-start');
 } finally {
   await again.quit();
 }

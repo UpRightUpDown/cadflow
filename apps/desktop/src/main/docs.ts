@@ -1,9 +1,10 @@
 import { docsRead } from '@cadflow/contracts/operations';
 import { OperationError, type Operations } from '@cadflow/runtime/operations';
-import files from 'virtual:cadflow-docs';
 
 export function registerDocs(operations: Operations, version: string): void {
-  operations.handle(docsRead, ({ file }) => {
+  operations.handle(docsRead, async ({ file }) => {
+    // Read on first use: the docs are most of the main bundle, and loading them at start slows it.
+    const { default: files } = await import('virtual:cadflow-docs');
     const text = files.get(file);
     if (text === undefined)
       throw new OperationError(

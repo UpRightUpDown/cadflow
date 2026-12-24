@@ -30,7 +30,6 @@ export default defineConfig({
   },
   renderer: {
     root: resolve('src/renderer'),
-    build: { rollupOptions: { input: { index: 'src/renderer/index.html' } } },
     plugins: [react(), tailwindcss(), packageScreen()],
   },
 });

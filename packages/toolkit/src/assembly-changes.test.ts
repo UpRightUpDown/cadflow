@@ -41,11 +41,13 @@ describe('planAssemblyChanges', () => {
         },
       },
       { mate: { type: 'revolute', between: [{ instance: 'shaft', partConnector: 'Fx1' }, { assemblyOrigin: 'y' }] } },
+      { mate: { type: 'fastened', between: [{ instance: 'motor', connector: 'Mx1' }, { connector: 'top' }] } },
       { mate: { type: 'planar', between: [{ instance: 'plate', id: 'JbW', at: 'loopCenter', second: 'JbR' }, { connector: 'c' }] } },
       { connector: { on: { instance: 'plate', id: 'JTC', at: 'axisMiddle' }, ref: 'bore' } },
       { connector: { on: { connector: 'bore' }, ref: 'above' } },
       { mate: { type: 'fastened', between: [{ instance: 'plate', id: 'JNB', at: 'virtualSharp', second: 'JNF' }, { origin: 'a' }] } },
       { insert: { from: 'Part Studio 1', part: 'Bolt', onto: { instance: 'plate', id: 'JMB', at: 'center' } } },
+      { insert: { from: 'Part Studio 1', part: 'Bolt', onto: { path: ['gearbox', 'plate'], id: 'JMB', at: 'center' } } },
     ]);
     expect(planned).toEqual({
       plan: [
@@ -60,11 +62,13 @@ describe('planAssemblyChanges', () => {
           },
         },
         { mate: { type: 'REVOLUTE', between: [{ instance: 'shaft', partConnector: 'Fx1' }, { assemblyOrigin: 'ORIGIN_Y' }], settings: {} } },
+        { mate: { type: 'FASTENED', between: [{ instance: 'motor', connector: 'Mx1' }, { connector: 'top' }], settings: {} } },
         { mate: { type: 'PLANAR', between: [{ instance: 'plate', id: 'JbW', inference: 11, second: 'JbR' }, { connector: 'c' }], settings: {} } },
         { connector: { on: { instance: 'plate', id: 'JTC', inference: 6 }, ref: 'bore', settings: {} } },
         { connector: { on: { connector: 'bore' }, ref: 'above', settings: {} } },
         { mate: { type: 'FASTENED', between: [{ instance: 'plate', id: 'JNB', second: 'JNF', inference: 12 }, { origin: 'a' }], settings: {} } },
         { insert: { from: 'Part Studio 1', part: 'Bolt', at: [0, 0, 0], onto: { instance: 'plate', id: 'JMB', inference: 3 } } },
+        { insert: { from: 'Part Studio 1', part: 'Bolt', at: [0, 0, 0], onto: { path: ['gearbox', 'plate'], id: 'JMB', inference: 3 } } },
       ],
     });
     expect(failure([{ connector: { on: { instance: 'p', id: 'JbW', at: 'loopCenter' } } }]).message).toBe(
