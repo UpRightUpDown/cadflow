@@ -1,5 +1,6 @@
 // Acme find, an example package that is typed into. Its box takes the cursor as the panel opens, so
-// the person types at once; the arrow keys move through the matches and Enter chooses one.
+// the person types at once; the arrow keys move through the matches and Enter chooses one. A list
+// beside the box keeps to one kind of feature.
 const { React, ui } = cadflow.screen;
 const h = React.createElement;
 
@@ -15,10 +16,11 @@ function Find() {
   const [text, setText] = React.useState('');
   const [features, setFeatures] = React.useState([]);
   const [at, setAt] = React.useState(0);
+  const [kind, setKind] = React.useState('');
   React.useEffect(() => {
     cadflow.partStudio.features().then(setFeatures, () => setFeatures([]));
   }, []);
-  const matches = features.filter((feature) => feature.name.toLowerCase().includes(text.toLowerCase()));
+  const matches = features.filter((feature) => (!kind || feature.type === kind) && feature.name.toLowerCase().includes(text.toLowerCase()));
   const onKeyDown = (event) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -41,6 +43,13 @@ function Find() {
       onKeyDown,
       onChange: (event) => (setText(event.target.value), setAt(0)),
     }),
+    h(
+      ui.NativeSelect,
+      { 'aria-label': 'Kind of feature', value: kind, onChange: (event) => (setKind(event.target.value), setAt(0)) },
+      h('option', { value: '' }, 'Any kind'),
+      h('option', { value: 'newSketch' }, 'Sketches'),
+      h('option', { value: 'extrude' }, 'Extrudes'),
+    ),
     matches.length === 0
       ? h('p', { className: 'text-muted-foreground', role: 'status' }, 'No feature matches that.')
       : h(

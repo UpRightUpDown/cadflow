@@ -1625,7 +1625,8 @@ describe('onshapeChanges', () => {
       by: 'Acme',
       plan: plan([
         { insert: { from: 'Part Studio 2', part: 'Bracket', ref: 'bracket' } },
-        { insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' }, name: 'Bolt M3' } },
+        // Named or not, the only part it offers.
+        { insert: { from, configuration: { List_bolt: 'M3' }, name: 'Bolt M3' } },
       ]),
     })) as { value: { added: string[]; refs: Record<string, string> } };
     expect(answer.value.added).toHaveLength(2);

@@ -1,6 +1,6 @@
 // Acme find's panel, on the scratch document. Opening it puts the cursor in its box, so the person
 // types at once; the arrow keys move through the features that match and Enter chooses one, and Esc
-// closes it. The keys are real input through DevTools, as a person gives them.
+// closes it. Its list of kinds hears the arrow keys too, which Onshape would else take. The keys are real input through DevTools, as a person gives them.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -48,6 +48,24 @@ try {
   await key(page, 'Escape');
   await poll('the panel closed by Esc', async () => (await panelIs()) === 'shut');
   saw('opened again, typed "zz" and pressed Esc: the panel closed');
+
+  // Tab goes on to the list. The arrow keys move it, and a letter goes to the option it starts.
+  const choose = async (keys: string[]) => {
+    await evaluate('globalThis.chosen = null; return null;');
+    await run('acme.find.panel.show');
+    await app.drawn('acme.find');
+    await typeText(page, '1');
+    await key(page, 'Tab');
+    for (const name of keys) await key(page, name);
+    await app.drawn('acme.find');
+    await app.screenshot(`list-${keys.join('-')}`);
+    await key(page, 'Tab', { shift: true });
+    await key(page, 'Enter');
+    return poll('a feature chosen from its kind', async () => (await evaluate('return globalThis.chosen;')) as string | null);
+  };
+  assert.equal(await choose(['ArrowDown', 'ArrowDown']), 'Extrude 1', 'Down twice in the list keeps to extrudes.');
+  assert.equal(await choose(['s']), 'Sketch 1', 'S in the list keeps to sketches.');
+  saw('typed "1", then moved the list with the arrow keys, and by letter: chose Extrude 1, then Sketch 1');
   page.close();
 } finally {
   await app.quit();

@@ -70,7 +70,7 @@ export interface OtherDocumentTab {
   elementId: string;
 }
 export type PlannedChange =
-  | { insert: { from: string | OtherDocumentTab; part: string; configuration?: Record<string, ConfigurationValue>; name?: string; ref?: string } }
+  | { insert: { from: string | OtherDocumentTab; part?: string; configuration?: Record<string, ConfigurationValue>; name?: string; ref?: string } }
   | { add: { type: string; name?: string; ref?: string; parameters: Record<string, PlannedValue> } }
   | { sketch: { plane: { ids: string[] }; name?: string; ref?: string; entities: PlannedEntity[]; tools: PlannedTool[]; constraints: PlannedConstraint[] } }
   | { edit: string; parameters: Record<string, PlannedValue> }
@@ -247,7 +247,7 @@ const kinds = {
   passThrough: z.strictObject({ passThrough: id, to: id }),
   useVariableStudio: z.strictObject({ useVariableStudio: name }),
   insert: z.strictObject({
-    insert: z.strictObject({ from: insertFrom, part: name, configuration: configuration.optional(), name: name.optional(), ref: id.optional() }),
+    insert: z.strictObject({ from: insertFrom, part: name.optional(), configuration: configuration.optional(), name: name.optional(), ref: id.optional() }),
   }),
 };
 /** The keys that name a kind of change, one of which each change has. */

@@ -71,7 +71,7 @@ function makeScreen(raw: ScreenRaw) {
     const container = document.createElement('div');
     container.className = 'contents';
     shadow.append(container);
-    // Keys typed into a text box of the package's own type there: cadflow's bindings and Onshape's
+    // Keys pressed in a text box or a list of the package's own stay there: cadflow's bindings and Onshape's
     // shortcuts leave them alone. Only this world sees inside the closed root, so it says so.
     shadow.addEventListener('focusin', (event) => raw.typing(typesText(event.target)));
     shadow.addEventListener('focusout', () => raw.typing(false));
