@@ -34,7 +34,7 @@ An instance can `move` `to` a point, keeping how it is turned, and be fixed, unf
 
 ## Configurations
 
-`cadflow.partStudio.configuration()` reads the Part Studio's configuration inputs and the value each is set to. In an Assembly, `cadflow.assembly.configuration(instance)` reads the inputs of the tab an instance comes from and the values its configuration sets, and `{ configure: '<instance>', values: { '<input>': <value> } }` sets them, as a change in a step: an option of a list, `true` or `false` for a checkbox, text, or a number with or without its units. A part from a configured Part Studio is inserted in the `configuration` an `insert` names, and in the defaults for inputs it leaves out. This command switches the first instance to the next option of its first list:
+`cadflow.partStudio.configuration()` reads the Part Studio's configuration inputs and the value each is set to. In an Assembly, `cadflow.assembly.configuration(instance)` reads the inputs of the tab an instance comes from and the values its configuration sets, and `{ configure: '<instance>', values: { '<input>': <value> } }` sets them, as a change in a step: an option of a list, `true` or `false` for a checkbox, text, or a number, alone in the input's own units or as an expression, such as `38 mm` or `3/2 in`. An expression Onshape cannot read, such as `1 1/2 in`, is refused. A part from a configured Part Studio is inserted in the `configuration` an `insert` names, and in the defaults for inputs it leaves out. This command switches the first instance to the next option of its first list:
 
 ```ts
 cadflow.commands.handle('acme.nextOption', async () => {

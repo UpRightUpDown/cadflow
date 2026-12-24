@@ -22,6 +22,7 @@ import {
   type Place,
   type ToolkitFunction,
 } from './onshape-base.ts';
+import { unitOf, valueIn, workOut } from './expressions.ts';
 import type { OtherDocumentTab, PlannedChange, PlannedValue } from './part-studio-changes.ts';
 import type { PlannedStudioChange } from './variable-studio-changes.ts';
 
@@ -1555,14 +1556,20 @@ export function changesKit(world: PageWorld): void {
           return [id, found.set(value)] as const;
         });
       // The plain configuration gives each value as text.
+      const plainNow = () => (call(service, 'getElementConfigurationPlainObject', elementId) ?? {}) as Record<string, unknown>;
+      // What the Part Studio showed as the change was sent, and when. Onshape shows what an expression
+      // only it works out comes to, so one has landed once the value shown changes. One that comes to
+      // the value already shown changes nothing, and is given two seconds.
+      let sent: { set: Record<string, unknown>; at: number } | null = null;
       const shown = () => {
-        const set = (call(service, 'getElementConfigurationPlainObject', elementId) ?? {}) as Record<string, unknown>;
+        const set = plainNow();
         const inputs = described(specsNow());
         return wanted().every(([id, value]) => {
           const found = inputs.find((i) => i.id === id);
           // The plain configuration gives each value as text, a checkbox's as 'true' or 'false', and
           // leaves out an input at its default.
           const held = Object.hasOwn(set, id) ? set[id] : undefined;
+          if (sent && found?.unsure(value)) return held !== (Object.hasOwn(sent.set, id) ? sent.set[id] : undefined) || Date.now() - sent.at > 2000;
           return found
             ? found.same(found.type === 'checkbox' && typeof held === 'string' ? held === 'true' : ((held as Given | undefined) ?? found.fallback), value)
             : false;
@@ -1599,6 +1606,7 @@ export function changesKit(world: PageWorld): void {
               (message.parameterIdToValue as Record<string, Msg>)[id] = current.buildGbtParameterWithValue(String(value));
             }
             message.editDescription = label('Change current configuration');
+            sent = { set: { ...plainNow() }, at: Date.now() };
             return sends(message);
           },
           landed: shown,
@@ -2804,20 +2812,6 @@ export function changesKit(world: PageWorld): void {
     radian: 'rad',
   };
   const expressionOf = (n: number, units: string) => (units ? `${n} ${unitWords[units] ?? units}` : String(n));
-  // A plain number with its units, in another of the same kind's, or null for an expression cadflow
-  // cannot work out, which Onshape checks.
-  const unitSizes: Record<string, number> = { mm: 0.001, cm: 0.01, m: 1, in: 0.0254, ft: 0.3048, yd: 0.9144, deg: Math.PI / 180, rad: 1 };
-  const valueIn = (expression: string, units: string): number | null => {
-    const found = /^\s*(-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)\s*$/i.exec(expression);
-    if (!found) return null;
-    const n = Number(found[1]);
-    const from = found[2]!.toLowerCase();
-    const to = unitWords[units] ?? units;
-    if (from === to) return n;
-    if (!from || !to) return null;
-    const [a, b] = [unitSizes[from], unitSizes[to]];
-    return a && b && (from === 'deg' || from === 'rad') === (to === 'deg' || to === 'rad') ? (n * a) / b : null;
-  };
   const described = (specs: unknown) =>
     (Array.isArray(specs) ? (specs as Spec[]) : []).map((spec) => {
       const kind = spec.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
@@ -2853,14 +2847,19 @@ export function changesKit(world: PageWorld): void {
               units ? `an expression with its units, such as '${expressionOf(Number(range.defaultValue ?? 1), units)}', or a number in ${units}` : 'a number',
             );
           const expression = typeof given === 'number' ? expressionOf(given, units) : given;
+          const unit = unitWords[units] ?? units;
+          if (typeof given === 'string' && workOut(given) === undefined)
+            throw new RangeError(
+              `${name} takes an expression such as '${expressionOf(Number(range.defaultValue ?? 1), units)}', and Onshape cannot read ${given}.`,
+            );
           // Onshape keeps a value out of range without showing it, so one cadflow can work out is checked here.
-          const n = typeof given === 'number' ? given : valueIn(expression, units);
+          const n = typeof given === 'number' ? given : valueIn(expression, unit);
           const [min, max] = [Number(range.minValue), Number(range.maxValue)];
-          // An expression in other units may round past a bound by a hair; one in the input's own is exact.
-          const slack = typeof given === 'number' || /([a-z]*)\s*$/i.exec(expression)![1]!.toLowerCase() === (unitWords[units] ?? units) ? 0 : 1e-9;
+          // One worked out, or in other units, may round past a bound by a hair; a number in the input's own is exact.
+          const slack = typeof given === 'number' || /^\s*-?[\d.]+(e[+-]?\d+)?\s*([a-z]*)\s*$/i.exec(expression)?.[2] === unit ? 0 : 1e-9;
           if (n !== null && (n < min - slack || n > max + slack))
             throw new RangeError(`${name} takes ${expressionOf(min, units)} to ${expressionOf(max, units)}, and ${expression} is not between them.`);
-          if (n !== null && spec.quantityType === 1 && !Number.isInteger(n))
+          if (n !== null && spec.quantityType === 1 && Math.abs(n - Math.round(n)) > slack)
             throw new RangeError(`${name} takes a whole number, and ${expression} is not one.`);
           return expression;
         }
@@ -2889,7 +2888,8 @@ export function changesKit(world: PageWorld): void {
       // in other units.
       const same = (a: Given | undefined, b: Given | undefined) => {
         if (type !== 'quantity' || typeof a !== 'string' || typeof b !== 'string') return String(a) === String(b);
-        const [x, y] = [valueIn(a, units), valueIn(b, units)];
+        const unit = unitWords[units] ?? units;
+        const [x, y] = [valueIn(a, unit), valueIn(b, unit)];
         return x !== null && y !== null ? Math.abs(x - y) <= 1e-9 * Math.max(Math.abs(x), Math.abs(y)) : a.trim() === b.trim();
       };
       // A number input is read by its kind, in the words `addInput` takes.
@@ -2897,7 +2897,9 @@ export function changesKit(world: PageWorld): void {
         type === 'quantity'
           ? (quantityWords[spec.quantityType ?? 0] ?? (units === '' ? 'real' : units === 'degree' || units === 'radian' ? 'angle' : 'length'))
           : type;
-      return { id, name, type: shownType, ...about, spec, fallback, set, choose, same };
+      // Whether only Onshape can say what a value comes to, so what it shows cannot be compared with it.
+      const unsure = (value: Given | undefined) => type === 'quantity' && typeof value === 'string' && valueIn(value, unitWords[units] ?? units) === null;
+      return { id, name, type: shownType, ...about, spec, fallback, set, choose, same, unsure };
     });
   // A configuration's value as a parameter, or an instance's definition, holds it, read as `set`
   // answers it. A definition holds a length or an angle in meters or radians, given here in the
@@ -2913,7 +2915,7 @@ export function changesKit(world: PageWorld): void {
           ? expressionOf(p.value, String(p.units ?? ''))
           : undefined;
     if (kind === 'fsvalue.GBTFSValueWithUnits' && typeof p.value === 'number') {
-      const size = unitSizes[unitWords[units] ?? units] ?? 1;
+      const size = unitOf(unitWords[units] ?? units)?.n ?? 1;
       // Meters back in inches or degrees carry noise in the last digits: rounded to 12 figures to
       // read. Written back, the fewest figures up to 15 within one step of a double of the meters,
       // however Onshape turned the typed value into them, or else all that give them exactly.
@@ -2970,7 +2972,7 @@ export function changesKit(world: PageWorld): void {
       );
     return {
       specs: answer?.computedData?.configurationParameters,
-      inputs: inputs.map(({ spec: _s, fallback: _f, set: _set, choose: _c, same: _same, ...input }) => input),
+      inputs: inputs.map(({ spec: _s, fallback: _f, set: _set, choose: _c, same: _same, unsure: _u, ...input }) => input),
       values: held(false),
       exact: held(true),
     };
@@ -4297,11 +4299,14 @@ export function changesKit(world: PageWorld): void {
         const update = 'ui.assembly.GBTUiAssemblyUpdateInstanceConfiguration';
         if (!allClasses().has(update)) throw new Missing("Onshape's message that changes an instance's configuration was not found.");
         // The options asked for, with the rest as the instance has them, checked against its inputs.
-        const configure = async () => {
+        const configure = async (sent = false) => {
           const { specs, exact: values } = await configurationOf(elementId, id());
           const name = instanceName(id());
           const asked = configurationFor(name, specs, change.values, values);
-          return { parameters: asked.parameters, already: asked.inputs.every((input) => input.same(asked.values[input.id], values[input.id])) };
+          return {
+            parameters: asked.parameters,
+            already: asked.inputs.every((input) => input.same(asked.values[input.id], values[input.id]) || (sent && input.unsure(asked.values[input.id]))),
+          };
         };
         // Checked now when the instance is already there; one this step inserts is checked as it is sent.
         if (!known.has(change.configure)) await configure();
@@ -4314,7 +4319,7 @@ export function changesKit(world: PageWorld): void {
             message.editDescription = label(message.constructEditMessage('Change configuration', instanceName(id())));
             return sends(message);
           },
-          landed: async () => (await configure()).already,
+          landed: async () => (await configure(true)).already,
         });
       } else if ('update' in change) {
         use('instanceUpdates');

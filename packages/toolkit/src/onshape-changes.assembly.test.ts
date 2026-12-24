@@ -2992,6 +2992,9 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await refused({ Length: true })).toBe(
       "Length is a number input: give it an expression with its units, such as '100 mm', or a number in millimeter.",
     );
+    // Onshape would set the first to the default, and keep the second without showing it.
+    expect(await refused({ Length: '1 1/2 in' })).toBe("Length takes an expression such as '100 mm', and Onshape cannot read 1 1/2 in.");
+    expect(await refused({ Length: '20 in + 20 in' })).toBe('Length takes 10 mm to 500 mm, and 20 in + 20 in is not between them.');
     expect(page.writes().length).toBe(before);
   });
 

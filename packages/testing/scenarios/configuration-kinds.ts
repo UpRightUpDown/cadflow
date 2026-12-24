@@ -1,6 +1,6 @@
 // Every kind of configuration input, on the scratch document. A package adds a length, a count, a
 // checkbox and text to Part Studio 1 and shows the Part Studio in values of each; is refused a length
-// out of its range; inserts Part 1 into Assembly 1 in values of each, by the inputs' names; and
+// out of its range or written as Onshape cannot read it, and takes expressions; inserts Part 1 into Assembly 1 in values of each, by the inputs' names; and
 // sets the instance's configuration again. The branch the run works on is deleted at the end.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -54,6 +54,16 @@ try {
   // The Part Studio shown in values of each, a length in other units and then as a plain number, by name and by id.
   done(await change([{ configuration: { 'Shaft length': '150 mm', Count: 3, Chamfered: true, Label: 'B' } }]));
   assert.deepEqual((await read()).values, { List_cadflowSize: 'Default', Shaft_length: '150 mm', Count: '3', Chamfered: true, Label: 'B' });
+  // As expressions: one cadflow works out, and one only Onshape does, which it shows worked out. Set
+  // again, it changes nothing that shows.
+  for (const [length, shows] of [
+    ['3/2 in + 3 in', '3/2 in + 3 in'],
+    ['max(1 in, 7 in)', '7 in'],
+    ['max(1 in, 7 in)', '7 in'],
+  ]) {
+    done(await change([{ configuration: { Shaft_length: length } }]));
+    assert.equal((await read()).values.Shaft_length, shows);
+  }
   done(await change([{ configuration: { Shaft_length: 6 } }]));
   const shown = (await read()).values;
   assert.equal(shown.Shaft_length, '6 in');
@@ -63,10 +73,12 @@ try {
   // A length out of range, and a checkbox given text, are refused before anything is sent.
   const tooLong = (await change([{ configuration: { Shaft_length: '100 in' } }])) as { code: string; message: string };
   assert.equal(tooLong.code, 'invalid-args', JSON.stringify(tooLong));
+  const unreadable = (await change([{ configuration: { Shaft_length: '1 1/2 in' } }])) as { code: string; message: string };
+  assert.equal(unreadable.code, 'invalid-args', JSON.stringify(unreadable));
   const notBoolean = (await change([{ configuration: { Chamfered: 'yes' } }])) as { code: string; message: string };
   assert.equal(notBoolean.code, 'invalid-args', JSON.stringify(notBoolean));
   assert.deepEqual((await read()).values, shown);
-  saw(`refused: ${tooLong.message} ${notBoolean.message}`);
+  saw(`refused: ${tooLong.message} ${unreadable.message} ${notBoolean.message}`);
 
   // Part 1 into Assembly 1 in values of each kind, by the inputs' names.
   const tab = (await client.call(tabsOpen, { url: assembly })).tab.id;
@@ -94,6 +106,15 @@ try {
   const configured = await configurationOf(shaft);
   assert.deepEqual(configured, { List_cadflowSize: 'Large', Shaft_length: '5 in', Count: '4', Chamfered: false, Label: 'D' });
   saw(`configured to ${JSON.stringify(configured)}`);
+  // An instance holds what an expression comes to.
+  for (const [length, comes] of [
+    ['3/2 in + 3 in', '4.5 in'],
+    ['max(1 in, 7 in)', '7 in'],
+  ]) {
+    done(await evaluate(tab, `return await cadflow.assembly.change([{ configure: ${JSON.stringify(shaft)}, values: { Shaft_length: '${length}' } }]);`));
+    assert.equal((await configurationOf(shaft)).Shaft_length, comes);
+  }
+  saw('configured by expressions');
   await app.screenshot('instance-configured');
   console.log('configuration-kinds: passed');
 } finally {

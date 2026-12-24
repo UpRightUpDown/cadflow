@@ -15,12 +15,13 @@ export function shadowTokens(tokens: string): string {
 /**
  * Tailwind registers some custom properties with `@property`, and a shadow root ignores those
  * rules, so their initial values go on every element instead. Without them a pressed button would
- * not scale and a focus ring would not draw.
+ * not scale and a focus ring would not draw. They go in Tailwind's own first layer: outside every
+ * layer they would win over the classes that set them, and a switch's knob would never move.
  */
 export function propertyDefaults(css: string): string {
   const values = [...css.matchAll(/@property\s+(--[\w-]+)\s*\{([^}]*)\}/g)].flatMap(([, name, body]) => {
     const initial = /initial-value:\s*([^;]+)/.exec(body ?? '')?.[1]?.trim();
     return initial === undefined ? [] : [`${name}:${initial}`];
   });
-  return values.length === 0 ? '' : `:host,*,::before,::after,::backdrop{${values.join(';')}}`;
+  return values.length === 0 ? '' : `@layer properties{:host,*,::before,::after,::backdrop{${values.join(';')}}}`;
 }
