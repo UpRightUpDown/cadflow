@@ -5,6 +5,7 @@ import { mostHighlights, type Picture, pictures, viewNames } from './looking.ts'
 import {
   aKindOf,
   bodies,
+  type Body,
   chosen,
   featureNames,
   type Hands,
@@ -263,7 +264,12 @@ export const tools: Record<string, Tool> = {
     "Writes a Feature Studio's code and answers what Onshape's compiler says of it. Code without an error is committed at once, so its features can be added and those already in Part Studios use it. Code with an error is kept in the studio and not committed: fix it and write again. Change code that is there with edits, after read_code.",
     {
       studio: z.string().describe("The Feature Studio's tab, by name or id. A new one is made when no tab has the name"),
-      text: z.string().optional().describe('The whole code, in place of what is there. Not with edits'),
+      text: z
+        .string()
+        .optional()
+        .describe(
+          'The whole code, in place of what is there. Not with edits. The first two lines name the FeatureScript version: take those read_code gives for a Part Studio',
+        ),
       edits: z
         .array(z.strictObject({ old: z.string().min(1), new: z.string() }))
         .min(1)
@@ -391,22 +397,18 @@ export const tools: Record<string, Tool> = {
       }
       if (parts) {
         const all = chosen(await bodies(hands, info), parts);
-        for (const { name, read } of all) lines.push(`${name}: ${sizeOf(await read())}`);
-        const ids = all.map(({ id }) => id);
-        const { mass, volume, area, centroid, withoutMaterial } =
-          info.place === 'assembly'
-            ? await hands.session.call('cadflow.assembly.massProperties', { instances: ids })
-            : await hands.session.call('cadflow.partStudio.massProperties', { parts: ids });
-        lines.push(
-          `${all.length > 1 ? 'Together: ' : ''}volume ${round(volume)} mm3, area ${round(area)} mm2, ${
-            mass === null
-              ? `no mass until each has a material: ${all
-                  .filter(({ id }) => withoutMaterial.includes(id))
-                  .map(({ name }) => name)
-                  .join(', ')}`
-              : `mass ${round(mass)} kg`
-          }, center ${pointText(centroid)}`,
-        );
+        const massOf = async (some: Body[]) => {
+          const ids = some.map(({ id }) => id);
+          const { mass, volume, area, centroid, withoutMaterial } =
+            info.place === 'assembly'
+              ? await hands.session.call('cadflow.assembly.massProperties', { instances: ids })
+              : await hands.session.call('cadflow.partStudio.massProperties', { parts: ids });
+          const without = some.filter(({ id }) => withoutMaterial.includes(id)).map(({ name }) => name);
+          const weight = mass === null ? `no mass until ${without.join(', ') || 'each part'} has a material` : `mass ${round(mass)} kg`;
+          return `volume ${round(volume)} mm3, area ${round(area)} mm2, ${weight}, center ${pointText(centroid)}`;
+        };
+        for (const body of all) lines.push(`${body.name}: ${sizeOf(await body.read())}${all.length <= mostSized ? `, ${await massOf([body])}` : ''}`);
+        if (all.length > 1) lines.push(`Together: ${await massOf(all)}`);
       }
       return lines.join('\n') || 'Onshape measures nothing there.';
     },
@@ -428,9 +430,9 @@ export const tools: Record<string, Tool> = {
         .optional()
         .describe('Look closely at one place, by a name or a point'),
       section: z
-        .strictObject({ point, normal: direction })
+        .strictObject({ at: point, remove: direction })
         .optional()
-        .describe('Cut the model with a plane, and keep what is on the side the normal points away from'),
+        .describe('Cut the model at a point, square to a direction, and take away the side toward it. To see inside from the front, remove -y'),
       tab,
     },
     async (hands, { views, parts, sketches, highlight, closeUp, section, tab: named }) => {
@@ -459,10 +461,10 @@ export const tools: Record<string, Tool> = {
         parts: only,
         highlight: new Map((highlight ?? []).map((name) => [name, items.get(name)!])),
         closeUp: closeUp && { at: at!, size: closeUp.size },
-        section: section && { point: section.point, normal: directions[section.normal]! },
+        section: section && { point: section.at, normal: directions[section.remove]!.map((n) => -n) as Point },
       });
       return {
-        text: `${info.elementName}${section ? `, cut at ${pointText(section.point)}, with the ${section.normal} side taken away` : ''}`,
+        text: `${info.elementName}${section ? `, cut at ${pointText(section.at)}, with the ${section.remove} side taken away` : ''}`,
         pictures: taken,
       };
     },
@@ -555,7 +557,7 @@ export const tools: Record<string, Tool> = {
     [
       'Changes the Part Studio, Assembly or Variable Studio as one step: all of it happens, or none does, and one undo takes it back. It answers what is new, the faces it made, and any problem.',
       'Each change is an object with one kind. For a Part Studio: { sketch: { on: { plane: "top" } or { id: "F3" }, name, ref, entities: [{ rectangle: "r", from: [0, 0], to: [40, 20] }, { circle: "c", center: [10, 10], radius: 3 }], constraints: [{ diameter: "c", value: "6 mm" }] } }, { add: { type: "extrude", name, ref, parameters: { entities: [{ sketchRegions: ref }], depth: "10 mm" } } }, { edit: "Extrude 1", parameters }, { rename, name }, { move, after }, { suppress }, { delete }, { part: "Part 1", name, material: { name: "Aluminum - 6061" }, color }.',
-      'A cut is an extrude with operationType: "REMOVE", and defaultScope: true for all parts it meets or booleanScope: [{ id }] for some.',
+      'A cut is an extrude with operationType: "REMOVE", and defaultScope: true for all parts it meets or booleanScope: [{ id: "JHD" }] for some, by the ids outline gives.',
       'For an Assembly: { insert: { from: "Part Studio 1", part: "Bracket", at: [0, 0, 0], ref } }, { fix: "Bracket <1>" }, { mate: { type: "fastened", name, between: [{ id: "F8", at: "centroid" }, { id: "F7", at: "centroid" }], flip: true } }. The two z axes of a mate point the same way: flip sets two faces against each other.',
       'A face or edge goes in as { id: "F3" }, by its name from find. A feature is named by its name, its id, or the ref an earlier change in the step gave it. A length is an expression with its unit, such as "10 mm" or "#width / 2".',
       "feature_types gives a feature's parameters, and reference with Change, or AssemblyChange, gives everything else.",
@@ -583,7 +585,8 @@ export const tools: Record<string, Tool> = {
       mustBe(info, 'partStudio', 'assembly', 'variableStudio');
       const before = await stateOf(hands, info);
       const { entries } = await hands.session.call('cadflow.onshape.undo', {});
-      return `Took back ${entries.join(', ')}.\n${await whatChanged(hands, info, before, [])}`;
+      // Onshape's list says who made each entry, which here is the agent itself.
+      return `Took back ${entries.map((entry) => entry.replace(/ \(outside control\)$/, '')).join(', ')}.\n${await whatChanged(hands, info, before, [])}`;
     },
     changed,
   ),

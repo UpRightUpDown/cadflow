@@ -76,11 +76,11 @@ export interface Picture {
   height: number;
 }
 
-/** A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from. */
+/** A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points to. */
 export interface SectionPlane {
   /** A point on the plane, in millimeters. */
   point: Point;
-  /** The direction square to the plane. */
+  /** The direction square to the plane, toward the side that stays. */
   normal: [number, number, number];
 }
 
@@ -566,6 +566,9 @@ export type SketchEntity =
  * A constraint or dimension in a sketch, naming the entities or points it holds. A dimension's
  * `value` is an expression with its unit, such as `'40 mm'`. `distance` measures between two points
  * or entities, at the shortest, or only across (`horizontal`) or up (`vertical`).
+ *
+ * To hold a sketch to its origin, give it a point at `[0, 0]`, `fix` that point, and constrain the
+ * rest to it.
  */
 export type SketchConstraint = { coincident: [string, string] } | { parallel: [string, string] } | { perpendicular: [string, string] } | { equal: [string, string] } | { concentric: [string, string] } | { tangent: [string, string] } | { horizontal: string } | { vertical: string } | { fix: string } | { length: string; value: string } | { radius: string; value: string } | { diameter: string; value: string } | { distance: [string, string]; value: string; direction?: 'minimum' | 'horizontal' | 'vertical' };
 
@@ -4256,11 +4259,12 @@ export type PickKind = 'face' | 'edge' | 'vertex';
  * A round face's `axis` runs through `origin`. A cylinder's `hole` is true when the part is outside
  * it, as in a hole, and false when the part is inside it, as in a boss or a shaft; its `ends` are the
  * two points on its axis where the face starts and stops, so a hole's depth is the distance between
- * them. A circle's `axis` points along its plane's normal, one way or the other: Onshape keeps no
+ * them. A torus, such as the face a fillet leaves round a boss, has the radius of its ring as `radius`
+ * and of its tube as `minorRadius`: that is the fillet's. A circle's `axis` points along its plane's normal, one way or the other: Onshape keeps no
  * direction for it.
  */
 export type Item = (
-  | { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number; hole?: boolean; ends?: [Point, Point] }
+  | { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number; minorRadius?: number; hole?: boolean; ends?: [Point, Point] }
   | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; from?: Point; to?: Point; length?: number; center?: Point; axis?: Point; radius?: number }
   | { kind: 'vertex'; id: string; point?: Point }
 ) & { part?: string; feature?: string; path?: string[] };

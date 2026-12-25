@@ -548,6 +548,8 @@ describe('onshapePage', () => {
           ]),
         },
       },
+      // The round a fillet leaves at the foot of a boss.
+      round: face(4, [0.1, 0, 0.01, 0, 0, 1, 1, 0, 0, 0.009, 0.001], true, []),
       // A face Onshape gives no surface for.
       bare: { bodyId: 'JID', geometries: [{ surfaceType: 3 }] },
       // A face of a plane, which belongs to no part.
@@ -578,7 +580,7 @@ describe('onshapePage', () => {
     const { root, element } = page();
     geometry(element, root);
     const answer = await onshapePage(root).call('partStudio.geometry', {
-      ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'bare', 'planeFace', 'JZZ'],
+      ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'round', 'bare', 'planeFace', 'JZZ'],
     });
     expect(answer).toEqual({
       value: [
@@ -615,6 +617,7 @@ describe('onshapePage', () => {
         { kind: 'edge', id: 'rim', curve: 'circle', center: [12.7, 6.3, 25], axis: [0, 0, 1], radius: 6.35, part: 'JID' },
         { kind: 'edge', id: 'side', curve: 'line', from: [0, 0, 0], to: [40, 0, 0], length: 40, part: 'JID' },
         { kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' },
+        { kind: 'face', id: 'round', surface: 'torus', origin: [100, 0, 10], axis: [0, 0, 1], radius: 9, minorRadius: 1, part: 'JID' },
         { kind: 'face', id: 'bare', surface: 'sphere', part: 'JID' },
         null,
         null,

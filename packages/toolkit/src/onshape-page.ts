@@ -465,7 +465,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
           : [];
       const origin = frame.at(values.slice(0, 3));
       const direction = frame.turn(values.slice(3, 6));
-      const radius = values[9]!;
+      const [radius, minorRadius] = values.slice(9) as [number, number];
       // A part Onshape does not give is left out.
       const at = finite(origin) ? { origin: inMm(origin) } : {};
       const facing = finite(direction) && Math.hypot(...direction) > 0;
@@ -480,6 +480,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         ...at,
         ...(facing ? { axis: unitOf(direction) } : {}),
         ...(Number.isFinite(radius) && radius > 0 ? { radius: roundTo(radius * 1000, 1e4) } : {}),
+        ...(surface === 'torus' && Number.isFinite(minorRadius) ? { minorRadius: roundTo(minorRadius * 1000, 1e4) } : {}),
       };
       if (surface !== 'cylinder') return shape;
       if (!finite(origin) || !facing) return { ...shape, hole: flipped };

@@ -100,6 +100,8 @@ export async function featureNames({ session }: Hands, info: DocumentInfo): Prom
 /** One item as a line: its name, then what it is. */
 export function itemLine(name: string, item: Item, features: Map<string, string>, more: Record<string, unknown> = {}): string {
   const { kind: _kind, ...shape } = shapeOf(item);
+  // A cylinder's ends are on its axis too, and its origin can be anywhere along it, far outside the part.
+  if ('ends' in shape) delete shape.origin;
   return `${name} ${JSON.stringify({ ...shape, ...more, ...(item.feature ? { madeBy: features.get(item.feature) ?? item.feature } : {}) })}`;
 }
 
@@ -107,7 +109,7 @@ export function itemLine(name: string, item: Item, features: Map<string, string>
 export function sizeOf(geometry: PartGeometry): string {
   const box = boxOf(geometry);
   if (!box) return 'size unknown';
-  return `${box.exact ? '' : 'at least '}${box.max.map((far, i) => round(far - box.min[i]!)).join(' x ')} mm, from ${pointText(box.min)} to ${pointText(box.max)}`;
+  return `${box.exact ? '' : 'at least (its curved faces may reach further) '}${box.max.map((far, i) => round(far - box.min[i]!)).join(' x ')} mm, from ${pointText(box.min)} to ${pointText(box.max)}`;
 }
 
 /** The problems a script has, one entry each, with the line of `source` it means. */
@@ -192,7 +194,7 @@ export async function whatChanged(hands: Hands, info: DocumentInfo, before: Stat
   const partNames = (state: State) => state.bodies.map(({ name }) => name).join(', ') || 'none';
   if (info.place === 'partStudio') {
     lines.push(partNames(before) === partNames(after) ? `parts: ${partNames(after)}` : `parts: ${partNames(before)} -> ${partNames(after)}`);
-    if (before.volume !== null && after.volume !== null) lines.push(`volume: ${round(before.volume)} -> ${round(after.volume)} mm3`);
+    if (before.volume !== null && after.volume !== null) lines.push(`volume of all parts: ${round(before.volume)} -> ${round(after.volume)} mm3`);
     const made = new Set(added);
     if (made.size > 0 && after.bodies.length <= mostRead) {
       const features = new Map([...after.rows].map(([id, { name }]) => [id, name]));
