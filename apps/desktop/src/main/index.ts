@@ -57,6 +57,7 @@ import { linkLauncher } from './command-line.ts';
 import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
 import { pickInDialog } from './host-pick.ts';
+import { openBrowser } from './open-browser.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
 import { registerRuns } from './runs.ts';
@@ -198,6 +199,7 @@ const packages = new Packages({
       if (!shell) throw new OperationError('not-available', 'cadflow has no window open.');
       return (await shell.tabs.open(url)).id;
     },
+    openBrowser: openBrowser(testRun, (url) => desktop.openExternal(url)),
     tabs: () => shell?.tabs.list().map((tab) => tab.id) ?? [],
     pageOf: (tab) => tabContents(tab)?.id ?? null,
     tabOf,

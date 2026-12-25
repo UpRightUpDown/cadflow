@@ -83,6 +83,8 @@ interface Running {
   fault: string | null;
   /** The files the person picked for it, by the number it was given; `save` when picked to save. */
   picked: Map<number, { path: string; save: boolean }>;
+  /** Aborted once it has stopped, for work the main process still does for it. */
+  gone: AbortController;
   /** Whether its dialog shows, so it cannot stack another. */
   picking: boolean;
   /** Its progress notes, by number, with when each began among every host's notes. */
@@ -148,7 +150,7 @@ export class Hosts {
   readonly #pick: ((request: PickRequest) => Promise<string | null>) | undefined;
   readonly #onTasks: () => void;
   readonly #notify: (from: string, text: string) => void;
-  readonly #serve: (from: string, request: PackageRequest) => Promise<FunctionAnswer>;
+  readonly #serve: (from: string, request: PackageRequest, stopped: AbortSignal) => Promise<FunctionAnswer>;
   readonly #packageLog: PackageLog;
   readonly #locate: (pkg: string, frames: Frame[]) => Located[];
   #specs = new Map<string, HostSpec>();
@@ -175,8 +177,8 @@ export class Hosts {
     runFor: (from: string, command: string, args: JsonObject, tab: number | undefined) => Promise<FunctionAnswer>;
     /** A package's notice. */
     notify: (from: string, text: string) => void;
-    /** What a host's code asks of cadflow itself, as its package. */
-    serve: (from: string, request: PackageRequest) => Promise<FunctionAnswer>;
+    /** What a host's code asks of cadflow itself, as its package. `stopped` aborts once the host that asked has stopped. */
+    serve: (from: string, request: PackageRequest, stopped: AbortSignal) => Promise<FunctionAnswer>;
     limits?: Partial<HostLimits>;
     /** Hears that a progress note changed. `onChange` hears only when one begins or goes. */
     onTasks?: () => void;
@@ -380,6 +382,7 @@ export class Hosts {
       stopping: null,
       fault: null,
       picked: new Map(),
+      gone: new AbortController(),
       picking: false,
       tasks: new Map(),
       lastTask: 0,
@@ -507,7 +510,7 @@ export class Hosts {
           return answer;
         });
       case 'service':
-        return this.#answer(running, message.call, () => this.#serve(id, message.request));
+        return this.#answer(running, message.call, () => this.#serve(id, message.request, running.gone.signal));
       case 'pick':
         return this.#answer(running, message.call, () => this.#picked(running, message));
       case 'readPicked':
@@ -606,6 +609,7 @@ export class Hosts {
   }
 
   #failCalls(running: Running, code: string, message: string): void {
+    running.gone.abort();
     for (const resolve of running.calls.values()) resolve({ error: { code, message } });
     running.calls.clear();
   }

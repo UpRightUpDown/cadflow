@@ -41,7 +41,7 @@ describe('a manifest with host code', () => {
   it('refuses data, programs, host functions and app commands without host code', () => {
     const { host: _host, ...pageOnly } = hosted;
     expect(problems(pageOnly)).toEqual([
-      'asks: Only host code can use data and programs. Add host',
+      'asks: Only host code can use data, programs and browser. Add host',
       'commands.1.places: A command in the app place runs in host code. Add host',
       'functions.1.host: A host function runs in host code. Add host',
     ]);
@@ -82,6 +82,9 @@ describe('a manifest with host code', () => {
     expect(problems({ ...hosted, asks: { network: ['https://api.acme.example/'] } })).toEqual([expect.stringMatching(/^asks\.network\.0: /)]);
     expect(problems({ ...hosted, asks: { network: ['api.acme.example:8080'] } })).toEqual([expect.stringMatching(/^asks\.network\.0: /)]);
     expect(problems({ ...hosted, asks: { programs: ['C:\\Windows\\cmd.exe'] } })).toEqual([expect.stringMatching(/^asks\.programs\.0: /)]);
+    for (const browser of ['*', 'https://login.acme.example/', 'login.acme.example:443', 'cad.onshape.com'])
+      expect(problems({ ...hosted, asks: { browser: [browser] } })).toEqual([expect.stringMatching(/^asks\.browser\.0: /)]);
+    expect(problems({ ...hosted, asks: { browser: ['login.acme.example', '127.0.0.1'] } })).toEqual([]);
     expect(problems({ ...hosted, asks: { programs: ['../git'] } })).toEqual([expect.stringMatching(/^asks\.programs\.0: /)]);
   });
 

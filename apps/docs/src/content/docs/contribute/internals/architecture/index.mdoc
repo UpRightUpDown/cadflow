@@ -62,7 +62,7 @@ cadflow starts no package in Onshape's own world, the one the toolkit uses, wher
 | Shell | cadflow's own screens: the window's page and the overlay above the tabs. They reach cadflow only through operations | Sandboxed, context isolated |
 | Tab | One page, usually Onshape | Sandboxed, context isolated. Each package's page code runs in its own isolated world |
 | Package tab | A page from a package's folder, which its manifest declares in `tabs` | Sandboxed, in a session of its own with no network and no permissions |
-| Host | One process per package that asked for one: the app's own executable run as Node | Only the files, network and programs its manifest asked for, under Node's permission model |
+| Host | One process per package that asked for one: the app's own executable run as Node | Only the files, network, browser sites and programs its manifest asked for, under Node's permission model |
 
 ## What each kind of page may do
 

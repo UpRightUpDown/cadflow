@@ -156,6 +156,8 @@ export const packageRequest = z.discriminatedUnion('name', [
     value: z.union([z.boolean(), z.string().max(10_000), z.number(), z.array(z.string().max(settingLimits.listText)).max(settingLimits.listTexts)]),
   }),
   z.strictObject({ name: z.literal('tabs.open'), url: z.string().max(4000) }),
+  z.strictObject({ name: z.literal('browser.open'), url: z.string().max(4000) }),
+  z.strictObject({ name: z.literal('browser.signIn'), url: z.string().max(4000) }),
   z.strictObject({ name: z.literal('secrets.get'), id: z.string().max(200) }),
   z.strictObject({ name: z.literal('secrets.set'), id: z.string().max(200), value: z.string().max(settingLimits.secret).nullable() }),
   // The main process reads the model and checks the edges itself: package code can send this too.

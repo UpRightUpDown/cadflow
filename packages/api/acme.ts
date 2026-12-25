@@ -11,7 +11,7 @@ export const acmeManifest = {
   description: 'Counts the features in a Part Studio, turns the model to a chosen view, and reads a parts list.',
   page: 'page.js',
   host: 'host.js',
-  asks: { data: true, network: ['example.com'], programs: ['git'] },
+  asks: { browser: ['example.com'], data: true, network: ['example.com'], programs: ['git'] },
   commands: [
     { id: 'acme.count', title: 'Count the features', places: ['partStudio'], keys: ['Alt+Shift+C'] },
     { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },

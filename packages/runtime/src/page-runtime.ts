@@ -487,6 +487,10 @@ const bootstrap = `(() => {
       partGeometry: (instance) => toolkit('assembly.partGeometry', instance),
       tree: () => toolkit('assembly.tree'),
     }),
+    browser: Object.freeze({
+      open: hostOnly('browser.open'),
+      signIn: hostOnly('browser.signIn'),
+    }),
     clipboard: Object.freeze({
       writeText: (text) => Promise.resolve().then(() => {
         if (typeof text !== 'string') throw Object.assign(new TypeError('Give clipboard.writeText the text to copy.'), { code: 'invalid-args' });
