@@ -224,6 +224,10 @@ export const plate = defineFeature(function(context is Context, id is Id, defini
     feature({ before: 'function make(a is Context, b is Context, id is Id) { opPoint(a, id + "p", {}); opPoint(b, id + "p", {}); }' }),
   ],
   ['a loop over one thing', body('for (var i in [1]) { opPoint(context, id + "a", {}); println(i); }')],
+  [
+    'a loop over a constant set to another',
+    feature({ before: 'const FIRST = [1];\nconst ALL = FIRST;', body: 'for (var i in ALL) { opPoint(context, id + "a", {}); println(i); }' }),
+  ],
   ['a loop over a constant that holds one thing', body('const items = [1]; for (var i in items) { opPoint(context, id + "a", {}); println(i); }')],
   [
     'an id that may be below the one around it',
@@ -256,6 +260,8 @@ export const plate = defineFeature(function(context is Context, id is Id, defini
 test.each([
   ['a constant', body('const width = max(1 2) * inch; println(width);').replace('1 2', '1 {'), 'this has {'],
   ['an import', feature().replace('path :', 'path ='), 'Expected : after path'],
+  ['the parameters of a function', feature({ before: 'function make(Context context, id) {}', body: 'make(context, id);' }), 'context is Context'],
+  ['a list of arguments', body('println(1 2);'), 'Add ,'],
   ['what a stray } cuts off', body('const width = 1; } println(width);'), 'closes nothing'],
   ['what follows a comment that never closes', `${body('println(late);')} /* const late = 1;`, 'Add */'],
 ])('a mistake in %s brings no false ones after it', (_, text, message) => {

@@ -187,9 +187,13 @@ class Path {
 
   /** Whether a loop over this goes round once at most. */
   private holdsOne(node: Expression): boolean {
-    const local = settled(node, this.report.scopes);
-    const [found] = this.report.global(local);
-    const value = found !== undefined && 'studio' in found && found.declaration.kind === 'constant' ? found.declaration.value : local;
+    let value = settled(node, this.report.scopes);
+    // A constant may be set to another, and only text made to be slow does so many times.
+    for (let step = 0; step < 50; step++) {
+      const [found] = this.report.global(value);
+      if (found === undefined || 'std' in found || found.studio !== this.report.studio || found.declaration.kind !== 'constant') break;
+      ({ value } = found.declaration);
+    }
     return value.kind === 'array' && value.items.length < 2;
   }
 

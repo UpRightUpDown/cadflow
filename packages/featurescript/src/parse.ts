@@ -283,6 +283,8 @@ class Parser {
         this.fail(`Expected , or ${close} in ${what}, but ${this.found}.`);
       }
       this.problem({ start: end, end }, `Add , between the items of ${what}.`);
+      // Something else may be missing, and then the items are not what they seem.
+      this.lose({ start: end, end });
     }
     this.index++;
     return items;
@@ -338,6 +340,7 @@ class Parser {
     }
     if (this.is('function') && this.is('(', this.peek())) {
       // A script for Onshape's evaluate call is one function with no name. It is not a Feature Studio.
+      this.lose(this.token);
       this.problem(this.token, 'Give this function a name: function example(...). A Feature Studio cannot hold a function without one.');
       this.expression();
       return undefined;
@@ -437,6 +440,15 @@ class Parser {
   private parameters(): Parameter[] {
     return this.list(')', 'the parameters', () => {
       const { start } = this.token;
+      const following = this.peek();
+      const looksLikeType = ({ text }: Token) => reserved.has(text) || /^[A-Z]/.test(text);
+      if (this.token.kind === 'name' && following.kind === 'name' && looksLikeType(this.token) !== looksLikeType(following)) {
+        const [name, type] = looksLikeType(following) ? [this.token, following] : [following, this.token];
+        this.index += 2;
+        this.problem({ start, end: following.end }, `Write the type of a parameter after its name, with is between them: ${name.text} is ${type.text}.`);
+        const place = ({ start: from, end }: Token) => ({ start: from, end });
+        return { name: { text: name.text, ...place(name) }, type: { name: type.text, ...place(type) }, start, end: following.end };
+      }
       const name = this.newName('the name of a parameter');
       const type = this.declaredType(name);
       return { name, ...(type && { type }), start, end: this.previous.end };

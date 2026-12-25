@@ -147,21 +147,22 @@ function duplicates(report: Report): void {
     return found.studio === studio ? `line ${report.line(found.declaration.name)} has it` : 'a studio this file imports has it';
   };
   for (const [name, declarations] of studio.own) {
-    const imported = studio.findImported(name);
-    declarations.forEach((node, index) => {
-      const earlier: Found[] = declarations.slice(0, index).map((declaration) => ({ studio, declaration }));
-      const others = [...earlier, ...imported];
-      const clash = others.find((other) => !isCallable(node.kind) || !isCallable(kindOf(other)));
+    // What has the name so far, this file's own before what it imports.
+    const own = new Taken([]);
+    const imported = new Taken(studio.findImported(name));
+    for (const node of declarations) {
+      const types = parameterTypes(node);
+      const clash = isCallable(node.kind) ? (own.value ?? imported.value) : (own.first ?? imported.first);
+      const same = types === undefined ? undefined : (own.byTypes.get(types) ?? imported.byTypes.get(types));
+      own.add({ studio, declaration: node });
       if (clash !== undefined && !('std' in clash && clash.std.value && isCallable(node.kind))) {
         const taken = `The name ${name} is taken: ${where(clash)}.`;
         if ('std' in clash && report.older) {
           const unsure = `That is std ${stdVersion}, and this file uses an older one, which may not have it.`;
           report.add('duplicate-symbol', node.name, `${taken} ${unsure} Pick another name to be safe.`, 'warning');
         } else report.add('duplicate-symbol', node.name, `${taken} Pick another name.`);
-        return;
+        continue;
       }
-      const types = parameterTypes(node);
-      const same = others.find((other) => !('std' in other) && types !== undefined && types === parameterTypes(other.declaration));
       if (same !== undefined) {
         report.add(
           'duplicate-overload',
@@ -169,7 +170,25 @@ function duplicates(report: Report): void {
           `Onshape cannot tell this ${name} from another with the same parameter types: ${where(same)}. Take one out, or rename it.`,
         );
       }
-    });
+    }
+  }
+}
+
+/** The things that have one name: the first, the first that is not callable, and the first with each list of parameter types. */
+class Taken {
+  first: Found | undefined;
+  value: Found | undefined;
+  readonly byTypes = new Map<string, Found>();
+
+  constructor(all: Found[]) {
+    for (const each of all) this.add(each);
+  }
+
+  add(found: Found): void {
+    this.first ??= found;
+    if (!isCallable(kindOf(found))) this.value ??= found;
+    const types = 'std' in found ? undefined : parameterTypes(found.declaration);
+    if (types !== undefined && !this.byTypes.has(types)) this.byTypes.set(types, found);
   }
 }
 

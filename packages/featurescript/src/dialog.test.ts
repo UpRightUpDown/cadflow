@@ -264,6 +264,11 @@ export function slot(context is Context, id is Id, value is map) precondition { 
     ],
     ['the default of many fields', many(1500, (i) => `annotation { "Default" : long } definition.s${i} is string;`), long],
     ['conditions', many(1500, (i) => `if (definition.s == long) { definition.s${i} is boolean; }`), `export enum S { A }\n${long}`],
+    [
+      'a condition that predicates repeat',
+      'if (q0(definition)) { definition.x is boolean; }',
+      `${many(16, (i) => `predicate q${i}(d is map) { q${i + 1}(d); q${i + 1}(d); }`)}\npredicate q16(d is map) { f("${'x'.repeat(50_000)}"); }`,
+    ],
     ['groups', many(1500, () => 'annotation { "Group Name" : long } { }'), long],
     ['the names of choices', many(1500, (i) => `definition.s${i} is S;`), `export enum S { annotation { "Name" : "" } A${'x'.repeat(50_000)} }`],
   ])('keeps one long text repeated in %s small enough to draw', (_, precondition, before) => {

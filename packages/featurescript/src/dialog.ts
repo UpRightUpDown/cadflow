@@ -2,7 +2,7 @@
 // anything. The rules follow FRCDesignApp's dialog reader (MIT, Alex Kempen; see ../NOTICE.md).
 import type { Declaration, Expression, FunctionDeclaration, Lambda, MapLiteral, Name, Statement, TypeName } from './ast.ts';
 import type { Span } from './scanner.ts';
-import { Studio, type Studios } from './studio.ts';
+import { type Predicate, Studio, type Studios } from './studio.ts';
 import { callScope, Definition, enumOptions, EnumValue, evaluate, isUnknown, type MapValue, mapValue, type Scope, units, type Value, Work } from './values.ts';
 
 /** When an item shows. Ids are of parameters; one inside an array item is `array.name`, and means the item it is in. */
@@ -173,6 +173,9 @@ export class Reader {
   private readonly studio: Studio;
   /** Each array parameter: where the fields of its rows go, and what must hold for it to show, as text. */
   private readonly arrays = new Map<string, { items: Item[]; conditions: Set<string> }>();
+  private readonly texts = new Map<Expression, string>();
+  /** What a predicate checks, when that is all it holds, or nothing. */
+  private readonly checks = new Map<FunctionDeclaration, Expression[] | undefined>();
   /** Predicates being read, so one that calls itself ends. */
   private readonly inside = new Set<unknown>();
 
@@ -272,7 +275,7 @@ export class Reader {
         const array = id === undefined ? undefined : this.arrays.get(id);
         if (array === undefined) {
           this.complete = false;
-          this.note(`cadflow cannot tell which array this loop is about, so what it adds is missing: ${written(node.of, place)}`);
+          this.note(`cadflow cannot tell which array this loop is about, so what it adds is missing: ${this.written(node.of, place)}`);
           return;
         }
         const locals = new Map(scope.locals).set(node.name.text, new Definition(`${id}.`));
@@ -288,9 +291,10 @@ export class Reader {
     }
   }
 
-  private enter(node: FunctionDeclaration): void {
+  private enter({ node, names }: Predicate): void {
     this.inside.add(node);
     this.predicates.add(node);
+    if (names instanceof Studio && names !== this.studio) this.damaged(names, 'A studio this file imports');
   }
 
   /** A line of a precondition that declares a parameter, or calls a predicate that does. */
@@ -316,8 +320,7 @@ export class Reader {
       return;
     }
     if (this.inside.has(predicate.node)) return;
-    this.enter(predicate.node);
-    if (predicate.names instanceof Studio && predicate.names !== this.studio) this.damaged(predicate.names, 'A studio this file imports');
+    this.enter(predicate);
     const scope = callScope(predicate, node.args, place.scope);
     this.statement(predicate.node.body, { ...place, scope, at, text: predicate.text });
     this.inside.delete(predicate.node);
@@ -328,7 +331,7 @@ export class Reader {
     if (id === undefined) {
       if (node.kind === 'index' && evaluate(node.target, place.scope) instanceof Definition) {
         this.complete = false;
-        this.note(`cadflow cannot work out the name of a parameter, so it is missing: ${written(node, place)}`);
+        this.note(`cadflow cannot work out the name of a parameter, so it is missing: ${this.written(node, place)}`);
       }
       return;
     }
@@ -352,7 +355,7 @@ export class Reader {
     };
     const bounds = boundsNode === undefined ? {} : boundsOf(evaluate(boundsNode, scope));
     if (boundsNode !== undefined && Object.keys(bounds).length === 0) {
-      this.note(`cadflow cannot work out the bounds of ${base.label}, so it starts empty: ${written(boundsNode, place)}`);
+      this.note(`cadflow cannot work out the bounds of ${base.label}, so it starts empty: ${this.written(boundsNode, place)}`);
     }
     const { table, options, ...control } = this.control(type, annotated, annotation, bounds, place);
     // Those two are weighed as they are made.
@@ -387,7 +390,7 @@ export class Reader {
       case 'Query': {
         const most = annotation.get('MaxNumberOfPicks');
         const filter = annotated?.entries.find(({ key }) => key.kind === 'literal' && key.value === 'Filter')?.value;
-        return { kind: 'query', ...(filter && { filter: written(filter, place) }), ...(typeof most === 'number' && { most }) };
+        return { kind: 'query', ...(filter && { filter: this.written(filter, place) }), ...(typeof most === 'number' && { most }) };
       }
       case 'LookupTablePath': {
         const table = this.lookupLevel(annotation.get('Lookup Table'));
@@ -445,7 +448,24 @@ export class Reader {
     return id;
   }
 
+  /** The FeatureScript of an expression, on one line. */
+  private written(node: Expression, { text }: Place): string {
+    const known = this.texts.get(node) ?? text.slice(node.start, node.end).replaceAll(/\s+/g, ' ');
+    this.texts.set(node, known);
+    return known;
+  }
+
+  private checksOf({ node }: Predicate): Expression[] | undefined {
+    if (!this.checks.has(node)) {
+      const { statements } = node.body;
+      const checks = statements.flatMap((statement) => (statement.kind === 'expression' ? statement.value : []));
+      this.checks.set(node, checks.length === statements.length ? checks : undefined);
+    }
+    return this.checks.get(node);
+  }
+
   private condition(node: Expression, place: Place): Condition | boolean {
+    if (this.work.letters <= 0) return { is: 'unknown', text: '' };
     return this.work.deeper(
       () => this.conditionOf(node, place),
       () => ({ is: 'unknown', text: '' }),
@@ -480,14 +500,14 @@ export class Reader {
     }
     if (node.kind === 'call' && node.callee.kind === 'reference' && node.callee.namespace === undefined) {
       const predicate = scope.names.predicate(node.callee.name, node.args.length);
-      const body = predicate?.node.body.statements;
-      if (predicate !== undefined && body !== undefined && !this.inside.has(predicate.node) && body.every(({ kind }) => kind === 'expression')) {
-        this.enter(predicate.node);
+      const checks = predicate && this.checksOf(predicate);
+      if (predicate !== undefined && checks !== undefined && !this.inside.has(predicate.node)) {
+        this.enter(predicate);
         const at = place.at ?? { start: node.start, end: node.end };
         const inner = { ...place, scope: callScope(predicate, node.args, scope), at, text: predicate.text };
         const all = join(
           'all',
-          body.map((statement) => (statement.kind === 'expression' ? this.condition(statement.value, inner) : true)),
+          checks.map((each) => this.condition(each, inner)),
         );
         this.inside.delete(predicate.node);
         return all;
@@ -497,14 +517,13 @@ export class Reader {
   }
 
   private undecided(node: Expression, place: Place): Condition {
-    const text = written(node, place);
+    // Weighed before it is kept, as one condition can hold it any number of times.
+    const text = this.written(node, place);
+    if (!this.affords(text)) return { is: 'unknown', text: '' };
     this.note(`cadflow cannot tell when this holds, so what depends on it always shows: ${text}`);
     return { is: 'unknown', text };
   }
 }
-
-/** The FeatureScript of an expression, on one line. */
-const written = ({ start, end }: Expression, { text }: Place) => text.slice(start, end).replaceAll(/\s+/g, ' ');
 
 const not = (of: Condition): Condition => (of.is === 'not' ? of.of : { is: 'not', of });
 

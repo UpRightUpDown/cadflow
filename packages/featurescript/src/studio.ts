@@ -38,13 +38,18 @@ export class Studio {
   readonly imports: ImportDeclaration[] = [];
   private readonly others: (path: string) => Studio | undefined;
   private visible: Offer | undefined;
+  private readonly found = new Map<string, Found[]>();
 
   private constructor(text: string, others: (path: string) => Studio | undefined) {
     this.source = parse(text);
     this.others = others;
     for (const node of this.source.program.declarations) {
       if (node.kind === 'import') this.imports.push(node);
-      else if (node.kind !== 'operator') this.own.set(node.name.text, [...(this.own.get(node.name.text) ?? []), node]);
+      else if (node.kind !== 'operator') {
+        const same = this.own.get(node.name.text);
+        if (same === undefined) this.own.set(node.name.text, [node]);
+        else same.push(node);
+      }
     }
   }
 
@@ -104,7 +109,12 @@ export class Studio {
 
   /** What a name written at the top level of this file stands for. */
   find(name: string): Found[] {
-    return [...(this.own.get(name) ?? []).map((declaration) => ({ studio: this, declaration })), ...this.findImported(name)];
+    let found = this.found.get(name);
+    if (found === undefined) {
+      found = [...(this.own.get(name) ?? []).map((declaration) => ({ studio: this, declaration })), ...this.findImported(name)];
+      this.found.set(name, found);
+    }
+    return found;
   }
 
   findImported(name: string): Found[] {

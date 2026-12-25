@@ -14,6 +14,7 @@ import { type DeclaredParameter, type Feature, featureOf, Reader } from './dialo
 import type { Report } from './report.ts';
 import { keywords } from './scanner.ts';
 import type { Local } from './scopes.ts';
+import { stdVersion } from './std.ts';
 import type { Found } from './studio.ts';
 import { Work } from './values.ts';
 
@@ -262,7 +263,7 @@ function callableOf(node: Declaration): Callable | undefined {
 function howToExport(report: Report, name: string): string {
   const [found] = report.studio.find(name);
   if (found !== undefined && 'std' in found)
-    return `Add: export import(path : "onshape/std/${found.std.module}", version : "${report.studio.source.program.version?.number ?? ''}.0");`;
+    return `Add: export import(path : "onshape/std/${found.std.module}", version : "${report.studio.source.program.version?.number ?? stdVersion}.0");`;
   return found !== undefined && found.studio === report.studio ? 'Write export before enum.' : 'Write export before the import that brings it.';
 }
 
