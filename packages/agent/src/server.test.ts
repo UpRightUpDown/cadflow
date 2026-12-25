@@ -21,8 +21,21 @@ const flat = (id: string, normal: Point) => ({
   feature: 'x1',
   loops: [],
 });
-const block = (holeRadius: number): PartGeometry => ({
+const block = (holeRadius: number, sweptAt = 0): PartGeometry => ({
   faces: [
+    // A freeform face, which Onshape gives no numbers for.
+    {
+      kind: 'face',
+      id: 'swept',
+      surface: 'other',
+      part: 'P1',
+      feature: 'x1',
+      box: [
+        [sweptAt, 0, 0],
+        [sweptAt + 5, 5, 5],
+      ],
+      loops: [],
+    },
     flat('top', [0, 0, 1]),
     flat('bottom', [0, 0, -1]),
     {
@@ -72,6 +85,11 @@ function studio() {
     elementName: 'Part Studio 1',
     place: 'partStudio',
     holeRadius: 3,
+    sweptAt: 0,
+    /** The planes that cut the view, which all of a document's tabs share. */
+    cut: [] as unknown[],
+    /** How many of cadflow's tabs are open. */
+    tabs: 1,
     version: 'v1',
     text: 'one\ntwo\n',
     changes: [] as unknown[],
@@ -98,10 +116,12 @@ function studio() {
       { elementId: 'e1', name: 'Part Studio 1', type: 'partStudio' },
       { elementId: 'e2', name: 'Gears', type: 'featureStudio' },
     ],
+    'cadflow.document.addFeatureStudio': ({ name }: { name: string }) => ({ elementId: 'e2', name }),
     'cadflow.document.showTab': ({ tab }: { tab: string }) => {
-      if (tab === 'Gears' || tab === 'e2') Object.assign(state, { elementId: 'e2', elementName: 'Gears', place: 'featureStudio' });
+      const studio = tab === 'Gears' || tab === 'e2';
+      if (studio) Object.assign(state, { elementId: 'e2', elementName: 'Gears', place: 'featureStudio' });
       else Object.assign(state, { elementId: 'e1', elementName: 'Part Studio 1', place: 'partStudio' });
-      return {};
+      return { elementId: studio ? 'e2' : 'e1' };
     },
     'cadflow.partStudio.features': () => [
       { id: 'x1', name: 'Extrude 1', type: 'extrude', state: 'ok' },
@@ -110,9 +130,9 @@ function studio() {
     'cadflow.partStudio.parts': () => [{ id: 'P1', name: 'Block', material: null, color: null, opacity: 1, hidden: false }],
     'cadflow.partStudio.problems': () => ({ problems: [], console: '' }),
     'cadflow.partStudio.massProperties': () => ({ mass: null, volume: 8000, area: 1, centroid: [0, 0, 0], inertia: null, withoutMaterial: ['P1'] }),
-    'cadflow.partStudio.partGeometry': () => block(state.holeRadius),
+    'cadflow.partStudio.partGeometry': () => block(state.holeRadius, state.sweptAt),
     'cadflow.partStudio.geometry': ({ ids }: { ids: string[] }) => {
-      const { faces, edges, vertices } = block(state.holeRadius);
+      const { faces, edges, vertices } = block(state.holeRadius, state.sweptAt);
       return ids.map((id) => ([...faces, ...edges, ...vertices] as Item[]).find((each) => each.id === id) ?? null);
     },
     'cadflow.assembly.tree': () => ({
@@ -131,6 +151,11 @@ function studio() {
     },
     'cadflow.assembly.geometry': ({ items }: { items: Item[] }) => items,
     'cadflow.assembly.massProperties': () => ({ mass: 1, volume: 1, area: 1, centroid: [0, 0, 0], inertia: null, withoutMaterial: [] }),
+    'cadflow.view.section': () => state.cut,
+    'cadflow.view.setSection': ({ planes }: { planes: unknown[] }) => {
+      state.cut = planes;
+      return null;
+    },
     'cadflow.view.picture': () => ({ format: 'png', data: '', width: 1, height: 1 }),
     'cadflow.partStudio.change': (args: unknown) => {
       state.changes.push(args);
@@ -144,16 +169,19 @@ function studio() {
     },
   };
   const answer = (method: string, params: unknown) => {
+    if (method === 'tabs.list' && state.tabs === 0) return { result: { tabs: [] } };
     if (method === 'tabs.list')
       return {
         result: { tabs: [{ id: 7, title: 'Bracket', url: 'https://cad.onshape.com/', active: true, loading: false, canGoBack: false, canGoForward: false }] },
       };
     const { id, args } = params as { id: string; args: never };
+    if (state.tabs === 0) return { error: 'tab-not-found' };
     // Which tab is on screen is asked around every call.
     if (id !== 'cadflow.document.info') state.calls.push({ id, args });
     if ((state.changes.length > 0 && state.breaks === id) || state.unreadable.includes(id)) return { error: 'failed' };
+    const result = functions[id]!(args);
     if (state.leavesAt === id) Object.assign(state, { elementId: 'e3', elementName: 'Someone else', leavesAt: '' });
-    return { result: { result: functions[id]!(args) } };
+    return { result: { result } };
   };
   return { state, answer };
 }
@@ -232,9 +260,44 @@ test('names stand for faces in a change, until the model makes the face somethin
   expect(await call('find', { madeBy: 'Hole 9' })).toBe('ERROR not-found: No feature is named Hole 9. outline lists them.');
   await call('change', { changes: [{ sketch: { on: { id: 'F2' }, entities: [] } }] });
   expect(state.changes).toEqual([{ changes: [{ sketch: { on: { id: 'top' }, entities: [] } }], tab: 'e1' }]);
+  // Its id goes to another freeform face, which only the box it fills tells apart.
+  const swept = /(F\d+) /.exec(await call('find', { shape: 'other' }))![1]!;
+  state.sweptAt = 30;
+  expect(await call('change', { changes: [{ add: { type: 'thicken', parameters: { entities: [{ id: swept }] } } }] })).toContain('ERROR stale-name');
   state.holeRadius = 4;
   expect(await call('change', { changes: [{ add: { type: 'thicken', parameters: { entities: [{ id: 'F1' }] } } }] })).toContain('ERROR stale-name');
   expect(state.changes).toHaveLength(1);
+});
+
+test('a change whose agent left, or that lost cadflow, before it was sent is not sent', async () => {
+  for (const way of ['leaves', 'cut']) {
+    const { state, answer } = studio();
+    let looking = false;
+    let waits = 0;
+    const fake = await fakeCadflow({
+      answer: (method, params) => {
+        if (looking && (params as { id?: string }).id === 'cadflow.partStudio.features') {
+          waits++;
+          return 'never';
+        }
+        return answer(method, params);
+      },
+    });
+    runOn(fake.port);
+    const leaving = new AbortController();
+    const call = await agent(5000, leaving.signal);
+    await call('outline');
+    looking = true;
+    const opened = fake.headers.length;
+    const said = call('change', { changes: [{ suppress: 'Hole 1' }] }).catch(() => 'left');
+    await vi.waitFor(() => expect(waits).toBe(1));
+    if (way === 'leaves') leaving.abort();
+    else fake.cut();
+    expect(await said).toMatch(way === 'leaves' ? /^left$/ : /^ERROR lost: /);
+    // oxlint-disable-next-line cadflow/no-wait-in-tests -- this proves nothing is sent, so there is nothing to wait for.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect([state.changes, fake.headers.length]).toEqual([[], opened]);
+  }
 });
 
 /** A document whose changes each wait until the person allows them. */
@@ -360,9 +423,30 @@ test('what is read while the person goes to another tab is refused, and a change
   expect(await call('change', { changes: [{ suppress: 'Hole 1' }] })).toMatch(
     /^Done\.\nIt was made, so do not make it again\..*The person opened Someone else/,
   );
+  // The tab asked for was shown, and the person went on to another before anything was sent.
+  state.leavesAt = 'cadflow.document.showTab';
+  expect(await call('change', { changes: [{ suppress: 'Hole 1' }], tab: 'Part Studio 1' })).toContain('ERROR moved: The person opened Someone else just as');
+  expect(state.changes).toHaveLength(1);
+  // The cut a picture is taken with goes with the person to the next tab, and comes off there.
+  await call('outline', { tab: 'Part Studio 1' });
+  state.leavesAt = 'cadflow.view.picture';
+  expect(await call('look', { views: ['front'], section: { at: [10, 10, 0], remove: '-y' } })).toContain('ERROR moved: The person opened Someone else');
+  expect(state.calls.filter(({ id }) => id === 'cadflow.view.setSection')).toHaveLength(2);
+  expect(state.cut).toEqual([]);
   // The undo names its tab, so cadflow refuses it where the person went meanwhile.
   await call('undo', { tab: 'Part Studio 1' });
   expect(state.calls.find(({ id }) => id === 'cadflow.onshape.undo')).toEqual({ id: 'cadflow.onshape.undo', args: { tab: 'e1' } });
+});
+
+test('an agent is told when no document is on screen, and works again in the next one', async () => {
+  const { state, answer } = studio();
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent();
+  await call('outline');
+  state.tabs = 0;
+  expect(await call('outline')).toContain('ERROR no-document: No tab is open in cadflow.');
+  state.tabs = 1;
+  expect(await call('outline')).toContain('Part Studio 1');
 });
 
 test('code is written only over the code the agent read', async () => {
@@ -379,6 +463,11 @@ test('code is written only over the code the agent read', async () => {
   expect(await call('read_code', { tab: 'Gears' })).toContain('2\ttwo');
   state.version = 'v2';
   expect(await call('write_code', { studio: 'Gears', edits })).toContain('ERROR stale: The code changed since you read it');
+  state.unreadable = ['cadflow.featureStudio.read'];
+  expect(await call('write_code', { studio: 'Shafts', text: 'x' })).toContain(
+    'The Feature Studio Shafts was made: call read_code on it before you write again.',
+  );
+  state.unreadable = [];
   await call('read_code', { tab: 'Gears' });
   expect(await call('write_code', { studio: 'Gears', edits: [{ old: 'four', new: '' }] })).toContain('is in the code 0 times');
   expect(await call('write_code', { studio: 'Gears', edits })).toBe('Written to Gears and committed.');

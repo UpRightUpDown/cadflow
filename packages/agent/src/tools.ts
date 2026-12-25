@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Change, DocumentInfo, FeatureTypeParameter, Item, PartGeometry, Point } from '@cadflow/api/cadflow.d.ts';
+import { CadflowError } from '@cadflow/client/client';
 import { docsRead, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { mostHighlights, type Picture, pictures, viewNames } from './looking.ts';
 import {
@@ -320,33 +321,34 @@ export const tools: Record<string, Tool> = {
           `There is no Feature Studio ${studio} to edit. There is ${tabs.flatMap(({ name, type }) => (type === 'featureStudio' ? [name] : [])).join(', ') || 'none'}. Give text to make a new one.`,
         );
       const made = studios.length > 0 ? null : await session.call('cadflow.document.addFeatureStudio', { name: studio });
-      const info = await session.at(made?.elementId ?? (studios.length === 1 ? studios[0]!.elementId : studio));
-      mustBe(info, 'featureStudio');
-      const now = await session.call('cadflow.featureStudio.read', {});
-      if (!made && versions.get(info.elementId) !== now.version)
-        throw new ToolError(
-          'stale',
-          versions.has(info.elementId)
-            ? 'The code changed since you read it. Call read_code, then write again.'
-            : 'Read the code first with read_code, so nothing in it is lost.',
-        );
-      let text = whole ?? now.text.replaceAll('\r\n', '\n');
-      for (const [i, { old, new: next }] of (edits ?? []).entries()) {
-        const times = text.split(old).length - 1;
-        if (times !== 1) throw new ToolError('not-found', `The old text of edit ${i + 1} is in the code ${times} times, not once. Nothing was written.`);
-        text = text.replace(old, () => next);
-      }
-      const { version, committed, problems } = await session
-        .call('cadflow.featureStudio.write', { text, version: now.version, tab: info.elementId })
-        .catch((error: unknown) => {
-          if (!made || !(error instanceof ToolError)) throw error;
-          throw new ToolError(error.code, `${error.message} The Feature Studio ${studio} was made: call read_code on it before you write again.`);
-        });
-      versions.set(info.elementId, version);
-      return [
-        committed ? `Written to ${info.elementName} and committed.` : `Written to ${info.elementName}, and not committed: it has an error.`,
-        ...problemLines(problems, { elementId: info.elementId, text }),
-      ].join('\n');
+      const write = async () => {
+        const info = await session.at(made?.elementId ?? (studios.length === 1 ? studios[0]!.elementId : studio));
+        mustBe(info, 'featureStudio');
+        const now = await session.call('cadflow.featureStudio.read', {});
+        if (!made && versions.get(info.elementId) !== now.version)
+          throw new ToolError(
+            'stale',
+            versions.has(info.elementId)
+              ? 'The code changed since you read it. Call read_code, then write again.'
+              : 'Read the code first with read_code, so nothing in it is lost.',
+          );
+        let text = whole ?? now.text.replaceAll('\r\n', '\n');
+        for (const [i, { old, new: next }] of (edits ?? []).entries()) {
+          const times = text.split(old).length - 1;
+          if (times !== 1) throw new ToolError('not-found', `The old text of edit ${i + 1} is in the code ${times} times, not once. Nothing was written.`);
+          text = text.replace(old, () => next);
+        }
+        const { version, committed, problems } = await session.call('cadflow.featureStudio.write', { text, version: now.version, tab: info.elementId });
+        versions.set(info.elementId, version);
+        return [
+          committed ? `Written to ${info.elementName} and committed.` : `Written to ${info.elementName}, and not committed: it has an error.`,
+          ...problemLines(problems, { elementId: info.elementId, text }),
+        ].join('\n');
+      };
+      return write().catch((error: unknown) => {
+        if (!made || !(error instanceof ToolError || error instanceof CadflowError)) throw error;
+        throw new ToolError(error.code, `${error.message} The Feature Studio ${studio} was made: call read_code on it before you write again.`);
+      });
     },
     changed,
   ),
@@ -485,7 +487,7 @@ export const tools: Record<string, Tool> = {
       const info = await hands.session.at(named);
       mustBe(info, 'partStudio', 'assembly');
       if (parts && sketches) throw new ToolError('invalid-args', 'Give parts or sketches, not both.');
-      const all = await bodies(hands, info);
+      const all = parts || closeUp?.on ? await bodies(hands, info) : [];
       const items = await itemsOf(hands, info, [...new Set([...(highlight ?? []), ...(closeUp?.on ? [closeUp.on] : [])])]);
       let at = closeUp?.at;
       if (closeUp?.on) {
@@ -498,7 +500,7 @@ export const tools: Record<string, Tool> = {
       if (closeUp && !at) throw new ToolError('invalid-args', 'Say what to look at closely, with on or at.');
       // Planes and sketches reach far past a small part, which would leave it a speck in its own picture.
       const visible =
-        info.place === 'partStudio' && !sketches
+        info.place === 'partStudio' && !sketches && !parts
           ? (await hands.session.call('cadflow.partStudio.parts', {})).filter(({ hidden }) => !hidden).map(({ id }) => id)
           : [];
       const only = parts ? chosen(all, parts).map(({ as }) => as) : visible.length > 0 ? visible : undefined;
@@ -616,6 +618,8 @@ export const tools: Record<string, Tool> = {
       const items = await itemsOf(hands, info, Refs.namesIn(changes));
       const before = await orNull(stateOf(hands, info));
       const args = { changes: withIds(changes, items) as Change[], tab: info.elementId };
+      // Reading the tab can take a while, and another workspace has its tabs by the same ids.
+      await session.at();
       const { added, refs } = await session.call(`cadflow.${info.place as 'partStudio'}.change`, args);
       const by = Object.keys(refs).length > 0 ? `\nrefs: ${JSON.stringify(refs)}` : '';
       return `Done.\n${await reported(hands, () => whatChanged(hands, info, before, added))}${by}`;
@@ -630,6 +634,7 @@ export const tools: Record<string, Tool> = {
       const info = await hands.session.at(named);
       mustBe(info, 'partStudio', 'assembly', 'variableStudio');
       const before = await orNull(stateOf(hands, info));
+      await hands.session.at();
       const { entries } = await hands.session.call('cadflow.onshape.undo', { tab: info.elementId });
       // Onshape's list says who made each entry, which here is the agent itself.
       return `Took back ${entries.map((entry) => entry.replace(/ \(outside control\)$/, '')).join(', ')}.\n${await reported(hands, () => whatChanged(hands, info, before, []))}`;

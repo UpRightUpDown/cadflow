@@ -64,7 +64,7 @@ export async function pictures(
     try {
       if (shown.length > 0) await session.call('cadflow.view.highlight', { items: [] });
     } finally {
-      // The cut goes on whatever tab is on screen, and one the person went to has its own.
+      // All the tabs of a document share one cut, so it comes off in whichever the person went to.
       if (before && (await session.onScreen())) await session.call('cadflow.view.setSection', { planes: before });
     }
   };

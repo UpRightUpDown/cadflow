@@ -19,8 +19,15 @@ export function shapeOf(item: Item): Record<string, unknown> {
   return deep(rest) as Record<string, unknown>;
 }
 
-/** The shape of an item as text, the same however the item was read. */
-const printOf = (item: Item) => JSON.stringify(Object.entries(shapeOf(item)).toSorted(([a], [b]) => (a < b ? -1 : 1)));
+/**
+ * An item as text, the same however the item was read. A freeform face has no numbers of its own, and
+ * two flat ones can share theirs, so the box it fills, its part and its feature tell it apart too.
+ */
+const printOf = (item: Item) => {
+  const { part, feature } = item;
+  const box = 'box' in item ? deep(item.box) : undefined;
+  return JSON.stringify(Object.entries({ ...shapeOf(item), part, feature, box }).toSorted(([a], [b]) => (a < b ? -1 : 1)));
+};
 
 const letter = { face: 'F', edge: 'E', vertex: 'V' } as const;
 const refName = /^[FEV]\d+$/;

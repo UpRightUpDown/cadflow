@@ -4262,7 +4262,8 @@ export type PickKind = 'face' | 'edge' | 'vertex';
  * adds a face's `loops` and an edge's `faces` and `vertices`. Positions are points in the model,
  * directions are unit vectors, and a radius or length is in millimeters. A field cadflow does not
  * know for the item is left out. `part` is the part it is on, by the id `partStudio.parts` gives; a
- * plane or a sketch is on no part. `feature` is the feature that made it.
+ * plane or a sketch is on no part. `feature` is the feature that made it. A face's or an edge's `box` is
+ * the smallest and the largest x, y and z of it, worked out from the points Onshape draws it with.
  *
  * In an Assembly, every instance of a part has the same ids, so `path` says which instance the item
  * is on: the ids of the instances from the top of the Assembly down to the part's. Positions and
@@ -4277,8 +4278,8 @@ export type PickKind = 'face' | 'edge' | 'vertex';
  * direction for it.
  */
 export type Item = (
-  | { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number; minorRadius?: number; hole?: boolean; ends?: [Point, Point] }
-  | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; from?: Point; to?: Point; length?: number; center?: Point; axis?: Point; radius?: number }
+  | { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number; minorRadius?: number; hole?: boolean; ends?: [Point, Point]; box?: [Point, Point] }
+  | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; from?: Point; to?: Point; length?: number; center?: Point; axis?: Point; radius?: number; box?: [Point, Point] }
   | { kind: 'vertex'; id: string; point?: Point }
 ) & { part?: string; feature?: string; path?: string[] };
 
@@ -4292,9 +4293,9 @@ export type Item = (
  */
 export interface PartGeometry {
   /** The part's faces, each with its loops. */
-  faces: (ItemOf<'face'> & { box?: [Point, Point]; loops: Loop[] })[];
+  faces: (ItemOf<'face'> & { loops: Loop[] })[];
   /** The part's edges, each with the faces it bounds and its vertices. */
-  edges: (ItemOf<'edge'> & { box?: [Point, Point]; faces: string[]; vertices: string[] })[];
+  edges: (ItemOf<'edge'> & { faces: string[]; vertices: string[] })[];
   /** The part's vertices. */
   vertices: ItemOf<'vertex'>[];
   /** The box round the whole part. */

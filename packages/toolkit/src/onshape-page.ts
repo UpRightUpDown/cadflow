@@ -446,12 +446,20 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
     return Array.from({ length: Math.floor(flat.length / 3) }, (_, i) => flat.slice(i * 3, i * 3 + 3));
   };
   const furthest = (points: Vec[], from: (p: Vec) => number) => points.reduce((best, p) => (from(p) > from(best) ? p : best), points[0]!);
+  // The box round what is drawn: a curve's own reach, which its ends do not give.
+  const around = (points: Vec[]) => {
+    if (points.length === 0) return {};
+    const reach = (pick: (a: number, b: number) => number) => inMm([0, 1, 2].map((i) => points.reduce((far, p) => pick(far, p[i]!), points[0]![i]!)));
+    return { box: [reach(Math.min), reach(Math.max)] };
+  };
   // What a face, edge or vertex of a part is, where `frame` puts it, with the part it is on and the
   // feature that made it. Selection and pick answer their items from this too, so they read the same.
   const itemOf = (id: string, meta: Meta | undefined, frame: Frame): Record<string, unknown> | null => {
     const shape = shapeOf(id, meta, frame);
     const feature = meta?.featureIds?.[0];
-    return shape && { ...shape, part: String(meta!.bodyId), ...(typeof feature === 'string' ? { feature } : {}) };
+    if (!shape) return null;
+    const reach = shape.kind === 'vertex' ? {} : around(pointsOf(meta!).map(frame.at));
+    return { ...shape, ...reach, part: String(meta!.bodyId), ...(typeof feature === 'string' ? { feature } : {}) };
   };
   const shapeOf = (id: string, meta: Meta | undefined, frame: Frame): Record<string, unknown> | null => {
     const geometry = meta?.geometries?.[0];
@@ -806,18 +814,11 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       return finite(normal) ? normal.map((n) => (geometry.flipComputedNormals === true ? -n : n)) : null;
     };
     const item = (id: string) => itemOf(id, meta[id], frame)!;
-    // The box round what is drawn: a curve's own reach, which its ends do not give.
-    const around = (points: Vec[]) => {
-      if (points.length === 0) return {};
-      const reach = (pick: (a: number, b: number) => number) => inMm([0, 1, 2].map((i) => points.reduce((far, p) => pick(far, p[i]!), points[0]![i]!)));
-      return { box: [reach(Math.min), reach(Math.max)] };
-    };
-    const placed = new Map([...ids.face, ...ids.edge].map((id) => [id, drawn(id).map(frame.at)]));
     return {
-      faces: ids.face.map((face) => ({ ...item(face), ...around(placed.get(face)!), loops: loopsOf(face, normalOf(face)) })),
-      edges: ids.edge.map((edge) => ({ ...item(edge), ...around(placed.get(edge)!), ...meets.get(edge)! })),
+      faces: ids.face.map((face) => ({ ...item(face), loops: loopsOf(face, normalOf(face)) })),
+      edges: ids.edge.map((edge) => ({ ...item(edge), ...meets.get(edge)! })),
       vertices: ids.vertex.map(item).filter(Boolean),
-      ...around([...placed.values()].flat()),
+      ...around([...ids.face, ...ids.edge].flatMap(drawn).map(frame.at)),
     };
   };
   const notDrawn = (where: string[]) =>

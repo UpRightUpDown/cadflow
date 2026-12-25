@@ -11,6 +11,7 @@ import type {
   ScriptProblem,
   Selected,
 } from '@cadflow/api/cadflow.d.ts';
+import { CadflowError } from '@cadflow/client/client';
 import { type Refs, round, shapeOf } from './refs.ts';
 import { ToolError, type Session } from './session.ts';
 
@@ -78,8 +79,15 @@ export const bodyOf = (item: Item) => (item.path ? idOf({ path: item.path }) : i
 export const placeOf = ({ position, axes, ...is }: Instance) =>
   [`at ${pointText(position)}`, `z along ${pointText(axes.z)}`, ...(['fixed', 'suppressed', 'hidden'] as const).filter((each) => is[each])].join(', ');
 
-/** What `read` answers, or null when it fails: one thing cadflow cannot read keeps nothing else from the agent. */
-export const orNull = <T>(read: Promise<T>) => read.catch(() => null);
+/**
+ * What `read` answers, or null when cadflow cannot read it: one such thing keeps nothing else from
+ * the agent. Losing cadflow, or the agent, is no answer, and stops what was going on.
+ */
+export const orNull = <T>(read: Promise<T>) =>
+  read.catch((error: unknown) => {
+    if ((error instanceof ToolError || error instanceof CadflowError) && ['lost', 'closed', 'not-running'].includes(error.code)) throw error;
+    return null;
+  });
 
 // Each mate's values are a question of their own to Onshape.
 const mostMates = 30;
@@ -269,7 +277,11 @@ export async function whatChanged(hands: Hands, info: DocumentInfo, before: Stat
       const features = new Map([...after.rows].map(([id, { name }]) => [id, name]));
       const faces: { face: Item; on: string }[] = [];
       for (const body of after.bodies) {
-        const geometry = await body.read();
+        const geometry = await orNull(body.read());
+        if (!geometry) {
+          lines.push(`${body.name}: cadflow could not read its size and faces`);
+          continue;
+        }
         const mine = geometry.faces.filter(({ feature }) => feature !== undefined && made.has(feature));
         if (mine.length > 0) lines.push(`${body.name} is now ${sizeOf(geometry)}`);
         faces.push(...mine.map((face) => ({ face, on: body.name })));
