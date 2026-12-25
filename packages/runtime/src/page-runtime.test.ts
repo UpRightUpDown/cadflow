@@ -999,6 +999,13 @@ describe('startPage', () => {
       ]);
       await step(write(2), 5000);
       expect(called).toEqual(['featureStudio.write in shafts']);
+      // A new tab goes to the workspace, whichever of its tabs is on screen by then.
+      ready = false;
+      await step(page.send({ type: 'eval', call: 3, package: 'acme.a', code: codeOf('cadflow.document.addFeatureStudio()') }));
+      element = 'gears';
+      ready = true;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(called).toEqual(['featureStudio.write in shafts', 'document.addFeatureStudio in undefined']);
     } finally {
       vi.useRealTimers();
     }

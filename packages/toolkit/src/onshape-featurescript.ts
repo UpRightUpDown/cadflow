@@ -214,11 +214,11 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     }
     const late = `Onshape shows ${name} but has not finished loading it. Try again in a moment.`;
     if (opening) {
-      if (!(await until(() => unanswered() !== null, worksWithin))) throw fail('busy', late);
+      if (!(await until(() => !shows() || unanswered() !== null, worksWithin))) throw fail('busy', late);
       // Onshape asks for the tab's contents a moment after it shows the tab.
-      await until(() => unanswered()?.length !== 0, 300);
+      await until(() => !shows() || unanswered()?.length !== 0, 300);
     }
-    if (!(await until(() => unanswered()?.length === 0, worksWithin))) throw fail('busy', late);
+    if (!(await until(() => !shows() || unanswered()?.length === 0, worksWithin))) throw fail('busy', late);
     if (!shows()) throw fail('wrong-place', `Another tab was opened while Onshape showed ${name}.`);
     return { elementId: id, name, type };
   }
@@ -323,7 +323,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     const open = await studio();
     const { elementId, session } = open;
     const { version, problems } = await compiled(open);
-    return { text: session.aceDocument!.getValue(), version, committed: committed(elementId), problems };
+    return { elementId, text: session.aceDocument!.getValue(), version, committed: committed(elementId), problems };
   }
 
   // The one span two texts differ in, never between the two halves of a character such as an emoji.
@@ -371,6 +371,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
   async function writeStudio(args: Any): Promise<unknown> {
     if (typeof args.text !== 'string') throw new RangeError("Give featureStudio.write the studio's whole text.");
     if (args.version !== undefined && typeof args.version !== 'string') throw new RangeError('version is the one featureStudio.read answered with the text.');
+    if (args.tab !== undefined && typeof args.tab !== 'string') throw new RangeError("tab is the Feature Studio's tab, by its name or id.");
     // Onshape's editor keeps lines apart with \n alone.
     const text = args.text.replace(/\r\n?/g, '\n');
     const asked = () => {
@@ -378,6 +379,14 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       if (tabId() !== args.elementId) throw fail('wrong-place', 'The tab on screen changed before the text was written, so nothing was written.');
     };
     asked();
+    if (typeof args.tab === 'string') {
+      const studios = model()
+        .getElements()
+        .filter((tab) => tabKind(tab) === 'featureStudio')
+        .map((tab) => ({ id: String(tab.get('elementId')), name: String(tab.get('name')) }));
+      if (oneNamed(args.tab, studios, ['Feature Studio', 'Feature Studios'], 'This document') !== args.elementId)
+        throw fail('wrong-place', `${args.tab} is not the tab on screen, so nothing was written. Show it with document.showTab, then write.`);
+    }
     canEdit('write in its Feature Studios');
     const open = await studio();
     const { elementId, session } = open;
@@ -419,7 +428,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       );
     if (!committed(elementId) || old !== text) {
       // The Part Studios that use the studio keep what was committed last, so one that fails stays out of them.
-      if (problems.some((problem) => problem.level === 'error')) return { version, committed: false, problems };
+      if (problems.some((problem) => problem.level === 'error')) return { elementId, version, committed: false, problems };
       await ask(
         connection,
         make('ui.GBTUiCommitFeatureStudios', { commitAllStudios: false, featureStudioIds: [elementId] }),
@@ -429,7 +438,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       if (!(await until(() => committed(elementId), showsWithin)))
         throw fail('failed', 'The text is in the Feature Studio. Onshape did not show it as committed in time: read the Feature Studio.');
     }
-    return { version, committed: true, problems };
+    return { elementId, version, committed: true, problems };
   }
 
   // Onshape sends a tab one table at a time, and its code only while the pane counts as open, so

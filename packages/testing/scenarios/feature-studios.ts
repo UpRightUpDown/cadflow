@@ -87,7 +87,8 @@ try {
   const studio = await cadflow<{ elementId: string; name: string }>('document.addFeatureStudio', { name: 'Posts' });
   assert.equal(studio.name, 'Posts');
   await cadflow('document.showTab', { tab: 'Posts' });
-  const empty = await cadflow<Written & { text: string }>('featureStudio.read');
+  const empty = await cadflow<Written & { text: string; elementId: string }>('featureStudio.read');
+  assert.equal(empty.elementId, studio.elementId);
   assert.deepEqual([empty.committed, errors(empty.problems)], [true, []]);
   const wrong = script('0.25 * inch').replace('definition.fail is boolean;', 'definition.fail is boolean');
   const broken = await cadflow<Written>('featureStudio.write', { text: wrong, version: empty.version });
@@ -105,7 +106,7 @@ try {
   // The text read before the write above is out of date, so it cannot be written over by mistake.
   const stale = await refused(cadflow('featureStudio.write', { text: script('1 * inch'), version: empty.version }));
   assert.equal(stale.code, 'stale');
-  const written = await cadflow<Written>('featureStudio.write', { text: script('0.25 * inch'), version: broken.version });
+  const written = await cadflow<Written>('featureStudio.write', { text: script('0.25 * inch'), version: broken.version, tab: 'Posts' });
   assert.deepEqual([written.committed, errors(written.problems)], [true, []]);
   assert.equal((await cadflow<{ text: string }>('featureStudio.read')).text, script('0.25 * inch'));
   saw(`refused: ${stale.message} The right text is committed.`);
@@ -147,7 +148,7 @@ try {
     await cadflow('document.showTab', { tab: studio.elementId });
     const { text, version } = await cadflow<{ text: string; version: string }>('featureStudio.read');
     assert.ok(text.includes('fCylinder'), 'The studio opened without its text.');
-    assert.equal((await cadflow<Written>('featureStudio.write', { text: script(radius), version })).committed, true);
+    assert.equal((await cadflow<Written>('featureStudio.write', { text: script(radius), version, tab: studio.elementId })).committed, true);
     await cadflow('document.showTab', { tab: partStudio });
   }
   await cadflow('partStudio.change', { changes: [{ edit: refs.post, parameters: { height: '40 mm' } }] });

@@ -379,6 +379,8 @@ export interface ScriptProblem {
 
 /** A Feature Studio's text and what Onshape says of it. */
 export interface FeatureStudioText {
+  /** The id of the Feature Studio's tab. */
+  elementId: string;
   /** The whole text. */
   text: string;
   /** Names this text, for `featureStudio.write` to check that nothing changed since. */
@@ -1876,7 +1878,7 @@ export interface FunctionMap extends PackageFunctions {
   /** The same as `cadflow.featureStudio.read()`. */
   'cadflow.featureStudio.read': { args: Record<string, never>; result: FeatureStudioText };
   /** The same as `cadflow.featureStudio.write(text, options)`. */
-  'cadflow.featureStudio.write': { args: { text: string; version?: string }; result: FeatureStudioWritten };
+  'cadflow.featureStudio.write': { args: { text: string; version?: string; tab?: string }; result: FeatureStudioWritten };
   /** The same as `cadflow.partStudio.features()`. */
   'cadflow.partStudio.features': { args: Record<string, never>; result: Feature[] };
   /** The same as `cadflow.partStudio.feature(id)`. */
@@ -2579,7 +2581,7 @@ export interface VariableStudioTools {
 export interface FeatureStudioTools {
   /**
    * Answers the text of the Feature Studio on screen, whether it is committed, and what Onshape's
-   * compiler says of it, once Onshape has checked it.
+   * compiler says of it, once Onshape has checked it. `elementId` says which studio that was.
    * @places featureStudio
    * @throws wrong-place The tab on screen is not a Feature Studio, or changed before Onshape had loaded and checked its text.
    * @throws failed Onshape did not load or check the text in time.
@@ -2598,22 +2600,26 @@ export interface FeatureStudioTools {
    * it stay. One Ctrl+Z in the Feature Studio takes the text back; it does not take a commit back.
    *
    * With the `version` `read` answered, the write fails with nothing written when the text changed since.
+   * With `tab`, the name or id of the Feature Studio the text is for, it fails with nothing written
+   * when another tab is on screen. Give it whenever anything ran since you showed the tab: the person
+   * may have opened another studio meanwhile.
    * @places featureStudio
-   * @throws invalid-args `text` or `version` is not text.
+   * @throws invalid-args `text`, `version` or `tab` is not text.
+   * @throws not-found No Feature Studio of the document has the name or id `tab` gives, or several have the name.
    * @throws stale The text is not the one `version` names, and nothing was written, or someone edited the text right after it was written, and it was not committed. The message says which. Read it again.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place The tab on screen is not a Feature Studio, or another tab or workspace was opened before the text was written.
+   * @throws wrong-place The tab on screen is not a Feature Studio, is not the one `tab` names, or was left for another tab or workspace before the text was written.
    * @throws rejected Onshape refused the text or the commit. The message says why, and whether the text was written.
    * @throws busy Onshape is still opening the tab. Try again in a moment.
    * @throws failed Onshape did not show, check or commit the text in time. The message says what is known.
    * @throws not-available Onshape's page has changed and cadflow cannot write Feature Studios.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * const { text, version } = await cadflow.featureStudio.read();
-   * const { committed, problems } = await cadflow.featureStudio.write(`${text}\n// Checked by cadflow.\n`, { version });
+   * const { text, version, elementId } = await cadflow.featureStudio.read();
+   * const { committed, problems } = await cadflow.featureStudio.write(`${text}\n// Checked by cadflow.\n`, { version, tab: elementId });
    * cadflow.log(committed ? 'Committed.' : problems.map((p) => `${p.at[0]?.line}: ${p.message}`).join(' '));
    */
-  write(text: string, options?: { version?: string }): Promise<FeatureStudioWritten>;
+  write(text: string, options?: { version?: string; tab?: string }): Promise<FeatureStudioWritten>;
 }
 
 /** The Part Studio on screen. Part of the toolkit. Reading never changes the model. */

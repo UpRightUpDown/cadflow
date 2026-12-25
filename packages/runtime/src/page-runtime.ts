@@ -1262,15 +1262,20 @@ export function startPage(host: PageHost): void {
     if (flags.own) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A call of the document waits for Onshape to open it, however long that takes, and only then
     // binds to what is open, so it never finds the wrong place for being early. A change asked for
-    // while Onshape already shows a tab is for that one.
+    // while Onshape already shows a tab is for that one, or for its workspace when it changes no tab.
     if (flags.document && !isOpen()) {
-      const target = () => (leaves(name) || !toolkit!.element() ? null : `${workspaceNow()} ${toolkit!.element()}`);
+      const target = () => (leaves(name) || !toolkit!.element() ? null : `${workspaceNow()} ${flags.bound === 'workspace' ? '' : toolkit!.element()}`);
       const asked = target();
       return opened().then(
         () => {
           if (!alive(pkg)) return off(pkg.name);
           if (asked !== null && asked !== target())
-            return { error: { code: 'wrong-place', message: `Another tab was opened before ${name} could start, so nothing was changed.` } };
+            return {
+              error: {
+                code: 'wrong-place',
+                message: `Another ${flags.bound === 'workspace' ? 'workspace' : 'tab'} was opened before ${name} could start, so nothing was changed.`,
+              },
+            };
           return toolkitCall(pkg, name, args, asking);
         },
         (error: Error) => ({ error: { code: 'failed', message: `${name} did nothing: ${error.message}.` } }),

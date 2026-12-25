@@ -323,6 +323,18 @@ describe('featureScriptKit', () => {
     expect(on.tab()).toBe(gears);
     on.open('w2');
     expect(await settled(again)).toMatchObject({ error: { code: 'wrong-place' } });
+    // Gone from the tab it shows, it answers at once, whatever Onshape still works on there.
+    on.open('w1');
+    on.show(ps);
+    const left = on.call('document.showTab', { tab: 'Gears', from: 'w1' }) as Promise<unknown>;
+    let answer: unknown;
+    void left.then((value) => (answer = value));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(on.tab()).toBe(gears);
+    on.waiting.build = {};
+    on.show('');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(answer).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it('waits for a tab that Onshape is slow to open, and says it is busy until then', async () => {
@@ -358,7 +370,7 @@ describe('featureScriptKit', () => {
     on.texts[gears]!.text = 'const a = "😀";\n';
     // Both faces share their first half, and the text's lines end as Windows ends them.
     expect(await settled(on.call('featureStudio.write', { ...inStudio, text: 'const a = "😁";\r\n', version: 'm1' }))).toEqual({
-      value: { version: 'm2', committed: true, problems: [] },
+      value: { elementId: gears, version: 'm2', committed: true, problems: [] },
     });
     expect(on.texts[gears]).toMatchObject({ text: 'const a = "😁";\n', committed: true });
     const [edit] = on.named('GBTUiFeatureScriptEdit');
@@ -370,6 +382,7 @@ describe('featureScriptKit', () => {
     on.show(gears);
     expect(await settled(on.call('featureStudio.write', { ...inStudio, text: 'oops' }))).toEqual({
       value: {
+        elementId: gears,
         version: 'm2',
         committed: false,
         problems: [
@@ -378,7 +391,7 @@ describe('featureScriptKit', () => {
       },
     });
     expect(on.named('GBTUiCommitFeatureStudios')).toEqual([]);
-    expect(await settled(on.call('featureStudio.read'))).toMatchObject({ value: { text: 'oops', committed: false } });
+    expect(await settled(on.call('featureStudio.read'))).toMatchObject({ value: { elementId: gears, text: 'oops', committed: false } });
   });
 
   it('leaves a text uncommitted that someone else edits before the compiler has read it', async () => {
@@ -412,7 +425,14 @@ describe('featureScriptKit', () => {
     expect(await settled(on.call('featureStudio.write', { ...inStudio, text: 'new', version: 'm0' }))).toMatchObject({ error: { code: 'stale' } });
     on.show(shafts);
     expect(await settled(on.call('featureStudio.write', { ...inStudio, text: 'new' }))).toMatchObject({ error: { code: 'wrong-place' } });
+    // The text is for the studio it names, by its tab's name or id, whichever studio is on screen now.
+    const inShafts = { ...inStudio, elementId: shafts, text: 'new' };
+    for (const named of ['Gears', gears]) {
+      expect(await settled(on.call('featureStudio.write', { ...inShafts, tab: named }))).toMatchObject({ error: { code: 'wrong-place' } });
+    }
+    expect(await settled(on.call('featureStudio.write', { ...inShafts, tab: 'Part Studio 1' }))).toMatchObject({ error: { code: 'not-found' } });
     expect(on.sent).toEqual([]);
+    expect(await settled(on.call('featureStudio.write', { ...inShafts, tab: 'Shafts' }))).toMatchObject({ value: { elementId: shafts, committed: true } });
     const viewed = page({ canEdit: false });
     viewed.show(gears);
     expect(await settled(viewed.call('featureStudio.write', { ...inStudio, text: 'new' }))).toMatchObject({ error: { code: 'cannot-edit' } });
