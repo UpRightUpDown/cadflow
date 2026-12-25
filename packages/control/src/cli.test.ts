@@ -45,7 +45,7 @@ async function running() {
   const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));
   const operations = new Operations();
   operations.handle(tabsList, () => ({ tabs: [page] }));
-  operations.handle(tabsOpen, ({ url }) => ({ tab: { ...page, id: 2, url } }));
+  operations.handle(tabsOpen, ({ url, background }) => ({ tab: { ...page, id: 2, url, active: !background } }));
   operations.handle(tabsSwitch, () => {
     throw new OperationError('tab-not-found', 'No open tab has that id.');
   });
@@ -101,7 +101,8 @@ describe('the cadflow command line', () => {
 
   it('prints answers for a person without --json', async () => {
     const folder = await running();
-    expect((await cli('tabs', 'open', 'https://example.org', '--user-folder', folder)).out).toContain('https://example.org');
+    expect((await cli('tabs', 'open', 'https://example.org', '--user-folder', folder)).out).toContain('* 2\t');
+    expect((await cli('tabs', 'open', 'https://example.org', '--background', '--user-folder', folder)).out).toBe('  2\tExample Domain\thttps://example.org\n');
     expect((await cli('logs', '--user-folder', folder)).out).toBe('2026-12-06T10:00:00.000Z info cadflow: started\n');
   });
 

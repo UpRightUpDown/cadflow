@@ -45,7 +45,8 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
                                          --background starts any cadflow off screen until you
                                          open it, and closes it once no program uses it
   tabs list                               List the open tabs
-  tabs open <url>                         Open a page in a new tab
+  tabs open <url> [--background]          Open a page in a new tab. --background
+                                          leaves the tab on screen as it is
   tabs switch <id>                        Show a tab
   tabs close <id>                         Close a tab
   tabs navigate <to> [--tab <id>]         Go to an address, or search for words, in the tab on
@@ -475,7 +476,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const answer = await (await connect()).call(tabsList, {});
       print(answer, answer.tabs.map(tabLine).join('') || 'No tabs are open.\n');
     } else if (command === 'tabs' && sub === 'open' && arg) {
-      const answer = await (await connect()).call(tabsOpen, { url: arg });
+      const answer = await (await connect()).call(tabsOpen, { url: arg, ...(values.background ? { background: true } : {}) });
       print(answer, tabLine(answer.tab));
     } else if (command === 'tabs' && sub === 'switch') {
       const answer = await (await connect()).call(tabsSwitch, { id: id(arg) });

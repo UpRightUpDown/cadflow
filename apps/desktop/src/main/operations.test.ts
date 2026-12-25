@@ -315,6 +315,22 @@ describe('key presets', () => {
   });
 });
 
+describe('functions.call', () => {
+  it("runs in the named tab's page, which loads first when the tab has none", async () => {
+    const asked: unknown[] = [];
+    const { operations } = setUp({
+      shell: () => ({ tabs: { loadedPageOf: async (id: number) => id + 100 } }),
+      packages: { pages: {}, callFunction: async (...args: unknown[]) => (asked.push(args), { result: 1 }) },
+    });
+    await operations.call('functions.call', { id: 'cadflow.document.info', args: {}, tab: 3 }, outside);
+    await operations.call('functions.call', { id: 'cadflow.document.info' }, outside);
+    expect(asked).toEqual([
+      ['cadflow.document.info', {}, 103],
+      ['cadflow.document.info', {}, undefined],
+    ]);
+  });
+});
+
 describe('tabs.open', () => {
   it('opens no window again when the window closed while the page had not said where it is', async () => {
     const tab = {

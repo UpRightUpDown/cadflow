@@ -1070,31 +1070,41 @@ export class PackagePages {
     });
   }
 
-  /** What the step of changes running in the tab on screen has done, from 0 to 1, said for the person. */
+  // The page whose step the person sees and can stop: the tab on screen, or else one an outside
+  // program changes out of their sight.
+  #stepping(): PageState | undefined {
+    const shown = this.#activePage();
+    return shown?.step ? shown : [...this.#pages.values()].find(({ step }) => step?.package === 'outside');
+  }
+
+  /** What the step of changes the person can stop has done, from 0 to 1, said for them. */
   step(): { text: string; done: number } | null {
-    const step = this.#activePage()?.step;
+    const page = this.#stepping();
+    const step = page?.step;
     if (!step) return null;
     const who = step.package === 'outside' ? 'An outside program' : this.#names(step.package);
     const where = { partStudio: 'the Part Studio', assembly: 'the Assembly', variableStudio: 'the Variable Studio' }[step.place];
-    return { text: `${who} is changing ${where}: ${step.done} of ${step.of}`, done: step.of === 0 ? 0 : step.done / step.of };
+    const elsewhere = page === this.#activePage() ? '' : ' in another tab';
+    return { text: `${who} is changing ${where}${elsewhere}: ${step.done} of ${step.of}`, done: step.of === 0 ? 0 : step.done / step.of };
   }
 
-  /** Asks the step running in a page, the tab on screen unless named, to stop before its next change, and answers whether one runs. */
-  stopStep(pageId: number | null = this.activeId()): boolean {
-    const page = pageId === null ? undefined : this.#pages.get(pageId);
+  /** Asks the step running in a page, the one the person sees unless named, to stop before its next change, and answers whether one runs. */
+  stopStep(pageId?: number): boolean {
+    const page = pageId === undefined ? this.#stepping() : this.#pages.get(pageId);
     if (!page?.step) return false;
     page.link.send({ type: 'stopStep' });
     return true;
   }
 
   /**
-   * The newest call that has run a second in a page, the tab on screen unless named, or null. A
-   * shorter one is not counted, as the shell hears of a call only then.
+   * The newest call that has run a second in the tab on screen, or else a paired program's in
+   * another, or null. A shorter one is not counted, as the shell hears of a call only then.
    */
-  newestCall(pageId: number | null = this.activeId()): number | null {
-    let newest: number | null = null;
-    for (const [call, pending] of this.#calls) if (pending.page === pageId && pending.shown === null) newest = call;
-    return newest;
+  newestCall(): number | null {
+    const running = [...this.#calls].filter(([, { shown }]) => shown === null);
+    const active = this.activeId();
+    const newest = running.findLast(([, { page }]) => page === active) ?? running.findLast(([, { outside }]) => outside.length > 0);
+    return newest?.[0] ?? null;
   }
 
   /**
@@ -1125,9 +1135,9 @@ export class PackagePages {
     );
   }
 
-  /** Whether the tab on screen shows an Onshape document, where packages run. */
-  onDocument(): boolean {
-    const page = this.#activePage();
+  /** Whether a page, the tab on screen unless named, shows an Onshape document, where packages run. */
+  onDocument(pageId?: number): boolean {
+    const page = pageId === undefined ? this.#activePage() : this.#pages.get(pageId);
     return page !== undefined && isOnshapeDocument(page.link.url());
   }
 
@@ -1176,11 +1186,11 @@ export class PackagePages {
   }
 
   /**
-   * Calls a package's function in the tab on screen for an outside program, or for a
-   * package's host code, named as `caller`, with the page's error codes.
+   * Calls a package's function in a page, the tab on screen unless named, for an outside program,
+   * or for a package's host code, named as `caller`, with the page's error codes.
    */
-  callFunction(id: string, args: JsonObject, caller?: string): Promise<unknown> {
-    return this.#ask(this.activeId(), id, true, (call) => ({ type: 'call', call, function: id, args, ...(caller ? { caller } : {}) }));
+  callFunction(id: string, args: JsonObject, { page = this.activeId(), caller }: { page?: number | null | undefined; caller?: string } = {}): Promise<unknown> {
+    return this.#ask(page, id, true, (call) => ({ type: 'call', call, function: id, args, ...(caller ? { caller } : {}) }));
   }
 
   /**

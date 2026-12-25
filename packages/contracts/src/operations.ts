@@ -42,9 +42,15 @@ export const tabsList = defineOperation({
 export const tabsOpen = defineOperation({
   name: 'tabs.open',
   description:
-    'Open a page in a new tab and show it. Answers once the page has loaded and, for an Onshape document, Onshape has opened it and the page said where it is, or once the page failed to load. It sets no time limit of its own, so it waits as long as Onshape shows no tab of the document.',
+    'Open a page in a new tab and show it, or with background, leave the screen as it is. Answers once the page has loaded and, for an Onshape document, Onshape has opened it and the page said where it is, or once the page failed to load. It sets no time limit of its own, so it waits as long as Onshape shows no tab of the document.',
   access: 'act',
-  args: z.object({ url: z.url({ protocol: /^https?$/ }).describe('An HTTP or HTTPS address') }),
+  args: z.object({
+    url: z.url({ protocol: /^https?$/ }).describe('An HTTP or HTTPS address'),
+    background: z
+      .boolean()
+      .optional()
+      .describe('Leave the tab on screen, and the focus, as they are: the new tab waits in the tab strip. Where no page is on screen, it comes on screen'),
+  }),
   result: z.object({
     tab,
     place: pagePlace

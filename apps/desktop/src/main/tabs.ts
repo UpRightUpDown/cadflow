@@ -201,13 +201,20 @@ export class Tabs {
 
   /**
    * The id of a tab's page, or of the focused one without an id: how packages and the shell know
-   * a page. A tab gets its page when it first shows.
+   * a page. A tab gets its page when it first shows, or a function is called in it.
    */
   pageOf(id?: number): number {
     if (id === undefined && this.activeId === null) throw new OperationError('not-available', 'No tab is open.');
     const page = this.contentsOf(id);
     if (!page) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
     return page.id;
+  }
+
+  /** As pageOf, for a tab that need not be on screen: one that has no page yet, as after a restart, loads its page out of sight. */
+  async loadedPageOf(id: number): Promise<number> {
+    const entry = this.#entry(id);
+    if (!entry.view && !(await this.#createView(entry, true))) throw new OperationError('not-available', 'The page of that tab failed to load.');
+    return this.pageOf(id);
   }
 
   /** The page the focused pane shows, if it has one. */
@@ -224,17 +231,17 @@ export class Tabs {
 
   /**
    * Opens a tab as `open` does, and answers once its page has loaded, so a picture after it shows
-   * the page, or failed to: `loaded` says which.
+   * the page, or failed to: `loaded` says which. In the background it leaves the screen as it is.
    */
-  async load(url: string): Promise<{ tab: Tab; loaded: boolean }> {
-    const { id, loaded } = this.#open(url, {});
+  async load(url: string, background = false): Promise<{ tab: Tab; loaded: boolean }> {
+    const { id, loaded } = this.#open(url, { background });
     const ok = await loaded;
     return { tab: this.#describe(id), loaded: ok };
   }
 
   #open(url: string, options: { background?: boolean; pane?: number; at?: number; shown?: string }): { id: number; loaded: Promise<boolean> } {
     const entry = this.#add(url, options.shown);
-    const loaded = this.#createView(entry);
+    const loaded = this.#createView(entry, options.background);
     if (isPackageTab(url) && this.#places.has(this.#placeOf(entry))) this.#toWindow(entry, this.#places.get(this.#placeOf(entry)));
     else this.#place(entry, { pane: options.pane, index: options.at }, options.background);
     return { id: entry.id, loaded };
@@ -655,15 +662,16 @@ export class Tabs {
     this.#update(background ? layout : show(layout, entry.id));
   }
 
-  #webPreferences(url: string) {
-    const common = { sandbox: true, contextIsolation: true, nodeIntegration: false };
+  #webPreferences(url: string, background: boolean) {
+    // Chromium gives the keyboard to a page as it loads, on screen or not.
+    const common = { sandbox: true, contextIsolation: true, nodeIntegration: false, focusOnNavigation: !background };
     if (isPackageTab(url)) return { ...common, partition: packageTabPartition, preload: this.#options.packagePreload };
     return { ...common, preload: this.#options.preload };
   }
 
   // Whether the page loaded. One that fails to load still has its tab, showing Chromium's error page.
-  #createView(entry: Entry): Promise<boolean> {
-    const view = new WebContentsView({ webPreferences: this.#webPreferences(entry.url) });
+  #createView(entry: Entry, background = false): Promise<boolean> {
+    const view = new WebContentsView({ webPreferences: this.#webPreferences(entry.url, background) });
     entry.packaged = isPackageTab(entry.url);
     this.#attach(entry, view);
     return view.webContents.loadURL(entry.url).then(
@@ -687,7 +695,7 @@ export class Tabs {
       return {
         action: 'allow',
         outlivesOpener: true,
-        overrideBrowserWindowOptions: { webPreferences: this.#webPreferences(url) },
+        overrideBrowserWindowOptions: { webPreferences: this.#webPreferences(url, disposition === 'background-tab') },
         createWindow: (options) => {
           const child = this.#add(url);
           this.#attach(child, new WebContentsView(options as Electron.WebContentsViewConstructorOptions));
@@ -759,8 +767,11 @@ export class Tabs {
     });
   }
 
-  // Hidden until the layout shows it. At the bottom, so the shell's overlay stays above every page.
+  // Hidden until the layout shows it, and as large as a page on screen, so one that opens in the
+  // background lays itself out and can be drawn. At the bottom, so the shell's overlay stays above every page.
   #addView(view: WebContentsView): void {
+    const [shown] = this.#shown.values();
+    if (shown) view.setBounds(shown);
     view.setVisible(false);
     this.#window.contentView.addChildView(view, 0);
   }

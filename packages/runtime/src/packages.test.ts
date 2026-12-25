@@ -318,6 +318,13 @@ describe('Packages', () => {
     active = 1;
     expect(packages.pages.stopStep(2)).toBe(true);
     expect(one.last('stopStep')).toBeUndefined();
+    // A program changes a tab out of sight, so the person hears of it and can stop it from any tab.
+    packages.pages.receive(1, { type: 'step', step: null });
+    expect(packages.pages.step()).toEqual({ text: 'An outside program is changing the Assembly in another tab: 0 of 4', done: 0 });
+    expect(packages.pages.stopStep()).toBe(true);
+    expect(two.sent.filter(({ type }) => type === 'stopStep')).toHaveLength(3);
+    // The person's own step elsewhere is not stopped by surprise.
+    packages.pages.receive(1, { type: 'step', step: { package: 'acme.views', place: 'partStudio', done: 3, of: 12 } });
     active = 2;
     packages.pages.receive(2, { type: 'step', step: null });
     expect(packages.pages.step()).toBeNull();
@@ -1439,18 +1446,38 @@ describe('Packages calling each other', () => {
     await expect(packages.callFunction('cadflow.document.info', {})).rejects.toMatchObject({ code: 'not-available' });
   });
 
-  it('calls a function only in the tab the program named, when that tab is on screen', async () => {
-    const { packages } = setUp({ packagesJson: '{ "on": [] }' });
+  it('calls a function in the tab the program named, whatever tab is on screen', async () => {
+    const { packages } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"], "outside": ["acme.views"] }' });
     const tab = page(packages, 1);
-    page(packages, 2);
-    packages.pages.setActive(() => 1);
+    const shown = page(packages, 2);
+    let active: number | null = 2;
+    packages.pages.setActive(() => active);
+    packages.pages.receive(2, { type: 'hello' });
+    // It has not loaded cadflow's code yet: the call waits for it, awake, though the person goes to another tab.
+    const early = packages.callFunction('cadflow.document.info', {}, 1);
+    await vi.waitFor(() => expect(tab.awake).toEqual([true]));
+    active = null;
+    packages.pages.tabsChanged();
     packages.pages.receive(1, { type: 'hello' });
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
-    await expect(packages.callFunction('cadflow.document.info', {}, 2)).rejects.toMatchObject({ code: 'not-on-screen' });
-    packages.pages.setActive(() => null);
-    await expect(packages.callFunction('cadflow.document.info', {}, 1)).rejects.toMatchObject({ code: 'not-on-screen' });
-    packages.pages.setActive(() => 1);
-    expect(tab.last('call')).toBeUndefined();
+    await vi.waitFor(() => expect(tab.last('call')).toMatchObject({ function: 'cadflow.document.info' }));
+    packages.pages.receive(1, { type: 'result', call: tab.last('call')!.call, value: 'early' });
+    await expect(early).resolves.toEqual({ result: 'early' });
+    expect(tab.awake.at(-1)).toBe(false);
+    // A package's own function too, once the package started there.
+    const counted = packages.callFunction('acme.views.count', {}, 1);
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    await vi.waitFor(() => expect(tab.last('call')).toMatchObject({ function: 'acme.views.count' }));
+    packages.pages.receive(1, { type: 'result', call: tab.last('call')!.call, value: 3 });
+    await expect(counted).resolves.toEqual({ result: 3 });
+    expect(shown.last('call')).toBeUndefined();
+    // The named tab decides whether there is a document, not the one on screen.
+    active = 1;
+    shown.go('https://example.com/');
+    await expect(packages.callFunction('cadflow.document.info', {}, 2)).rejects.toMatchObject({
+      code: 'not-available',
+      message: 'The tab you named is not an Onshape document.',
+    });
     const info = packages.callFunction('cadflow.document.info', {}, 1);
     packages.pages.receive(1, { type: 'result', call: tab.last('call')!.call, value: { elementName: 'Part Studio 1' } });
     await expect(info).resolves.toEqual({ result: { elementName: 'Part Studio 1' } });
@@ -2531,6 +2558,21 @@ describe('how long a call into a tab runs', () => {
     expect(tab.awake.at(-1)).toBe(false);
     packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'late' });
     expect(await settled(elsewhere)).toBe(false);
+  });
+
+  it("stops an outside program's call in a tab out of sight, after what runs in the tab on screen", async () => {
+    const { packages, commands } = setUp();
+    ready(packages);
+    page(packages, 2);
+    packages.pages.receive(2, { type: 'hello' });
+    const here = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
+    const elsewhere = onBehalfOf(['p1'], () => packages.callFunction('cadflow.document.info', {}, 2));
+    await vi.advanceTimersByTimeAsync(1000);
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await here).toMatchObject({ code: 'canceled' });
+    expect(await settled(elsewhere)).toBe(false);
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await elsewhere).toMatchObject({ error: { code: 'canceled' } });
   });
 
   it("fails a command with failed when its tab's process goes, also while the tab waits for Onshape", async () => {

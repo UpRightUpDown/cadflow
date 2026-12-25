@@ -233,8 +233,7 @@ programs.subscribe(() => {
   pairingShown = programs.waiting !== null;
   push();
 });
-// The changes outside programs asked for that wait for the person, named by their document. A tab
-// not on screen is named by its title, which also names the Part Studio or Assembly.
+// The changes outside programs asked for that wait for the person, named by their document, on screen or not.
 const approvals = new Approvals({
   programs,
   documentName: async (page, document) => {
