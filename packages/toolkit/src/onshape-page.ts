@@ -20,6 +20,7 @@ import {
   type Place,
   type ToolkitFunction,
 } from './onshape-base.ts';
+import { inSavedVersion } from './onshape-address.ts';
 import type { Dialogs } from './onshape-dialogs.ts';
 
 /** What can be watched in Onshape's page: the selection, what is under the pointer, the model's version, and a feature's dialog opening. */
@@ -883,6 +884,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
           elementName: String(get(element, 'name') ?? ''),
           place: place(),
           canEdit: get(document, 'canEdit') === true,
+          savedVersion: inSavedVersion(String((any.location as Any | undefined)?.href)),
         };
       },
     },

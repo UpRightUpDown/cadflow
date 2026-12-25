@@ -48,7 +48,7 @@ Only one program can wait to pair at a time, and another that asks meanwhile is 
 
 ## Let an AI agent do CAD work
 
-An AI agent that uses MCP, such as Claude Code or Codex, can work in the Onshape document on your screen. It reads the features, finds and measures faces, looks at pictures of the model, writes FeatureScript and changes the model. To set it up, do the following:
+An AI agent that uses MCP, such as Claude Code or Codex, can work in your Onshape documents, on your screen or not. It reads the features, finds and measures faces, looks at pictures of the model, writes FeatureScript and changes the model. To set it up, do the following:
 
 {% steps %}
 1. Add an MCP server to the agent that runs the command `cadflow mcp`. In Claude Code, run `claude mcp add cadflow -- cadflow mcp`. For an agent with a settings file, add this:
@@ -57,7 +57,7 @@ An AI agent that uses MCP, such as Claude Code or Codex, can work in the Onshape
    { "mcpServers": { "cadflow": { "command": "cadflow", "args": ["mcp"] } } }
    ```
 
-2. Open an Onshape document in cadflow, and ask the agent for something in it.
+2. Open an Onshape document in cadflow and ask the agent for something in it, or paste the document's link to the agent.
 3. The first time, the agent asks to pair under its own name. On the **Programs** screen, click **Pair**.
 4. To let the agent work while cadflow is closed, set **Changes to your models** to **Allow** on its row. Otherwise each change waits for you to open cadflow and answer it, and cadflow refuses it after 5 minutes.
 {% /steps %}
@@ -68,7 +68,15 @@ Pair it at **Act**, the level it asks for: at **Read** it can do nothing in a do
 
 You set this up once. The agent finds cadflow again after either of them starts again, and stays paired until you unpair it.
 
-The agent pairs at **Act**, so each change it makes waits for you until you choose otherwise, as [Answer a change](#answer-a-change) says. A change is one step, and one undo takes it back. The agent works in the tab on your screen, and shows another tab of the document when it needs one. If you open another tab yourself while it works, its next call is refused until it says which tab it means.
+The agent pairs at **Act**, so each change it makes waits for you until you choose otherwise, as [Answer a change](#answer-a-change) says. A change is one step, and one undo takes it back.
+
+### Which document it works in
+
+The agent starts in the document on your screen, unless you give it a link. A link to a workspace, to a saved version or to the document alone all work. If cadflow has the document open, the agent works in that tab. Otherwise it opens the document in a tab of its own in the tab strip, and your screen stays as it is.
+
+From then on the agent stays in its own tab, so you can work in another meanwhile. To bring it to the document you are looking at, tell it to work in the one on your screen. While it works in the document, it goes from one of the document's tabs to another when it needs to, which you see if you are looking at the same cadflow tab. If you open another tab of the document there yourself, its next call is refused until it says which one it means. If you open another document there, it stops until it opens its own again.
+
+The agent can close a tab it opened, unless you are looking at it, and none of yours. In a saved version it can read, measure and take pictures, and nothing can be changed.
 
 If you keep your FeatureScript in `.fs` files, such as in a repository, ask the agent to save a Feature Studio to a file or to write a file to a Feature Studio. It refuses to write over code in Onshape that changed since it last read it. Saving replaces what the file holds, so commit your own edits first. The file must be on this computer and end in `.fs`, and cannot be a link.
 

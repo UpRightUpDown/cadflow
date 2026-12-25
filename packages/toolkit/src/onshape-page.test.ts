@@ -217,8 +217,10 @@ describe('onshapePage', () => {
   it('reads the document and the features, leaving out the default ones and the rollback bar', () => {
     const toolkit = onshapePage(page().root);
     expect(toolkit.call('document.info', {})).toEqual({
-      value: { documentId: 'd1', workspaceId: 'w1', elementId: 'e1', elementName: 'Part Studio 1', place: 'partStudio', canEdit: true },
+      value: { documentId: 'd1', workspaceId: 'w1', elementId: 'e1', elementName: 'Part Studio 1', place: 'partStudio', canEdit: true, savedVersion: false },
     });
+    const saved = `https://cad.onshape.com/documents/${'d'.repeat(24)}/v/${'a'.repeat(24)}/e/${'e'.repeat(24)}`;
+    expect(onshapePage(Object.assign(page().root, { location: { href: saved } })).call('document.info', {})).toMatchObject({ value: { savedVersion: true } });
     expect(toolkit.call('partStudio.features', {})).toEqual({
       value: [
         { id: 'F1', name: 'Sketch 1', type: 'newSketch', state: 'ok' },

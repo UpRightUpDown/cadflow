@@ -9,9 +9,9 @@ import { Session, ToolError } from './session.ts';
 import { type Answer, type Tool, tools } from './tools.ts';
 
 // A client cuts text past 2,000 characters or so, here and in a tool's description.
-const instructions = `cadflow is a browser for Onshape, and these tools work in the document open in it. When cadflow is closed, your first call starts it out of sight with the tabs it had open last, and the person sees your work once they open it.
+const instructions = `cadflow is a browser for Onshape, and these tools work in a document open in it, on the person's screen or not. When cadflow is closed, your first call starts it out of sight with the tabs it had open last.
 
-Start with outline. Then work in small steps, and check each one: plan the sizes and where the origin is, make one change, read what it answers, look at it, and measure what has to be right. A picture shows a mistake; only a measurement shows a size.
+Start with open when the person gives you a link: it opens in a tab of its own, and their screen stays as it is. Otherwise start with outline, which takes the document on their screen. You stay in your document whatever they look at, until open, or outline with onScreen: true. Then work in small steps, and check each one: plan the sizes and where the origin is, make one change, read what it answers, look at it, and measure what has to be right. A picture shows a mistake; only a measurement shows a size.
 
 - Numbers are millimeters and degrees. Z is up, and front looks along +Y.
 - find gives faces and edges names such as F3. A name is refused once the model changed under it: find it again. Pick by what a face is (facing, radius, madeBy, near), never by guessing.

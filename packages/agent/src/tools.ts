@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Change, DocumentInfo, FeatureTypeParameter, Item, PartGeometry, Point } from '@cadflow/api/cadflow.d.ts';
 import { CadflowError } from '@cadflow/client/client';
-import { docsRead, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
+import { docsRead, tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { codeFile, readCodeFile, writeCodeFile } from './code-file.ts';
 import { mostHighlights, type Picture, pictures, viewNames } from './looking.ts';
 import {
@@ -18,6 +18,7 @@ import {
   itemsOf,
   mateStates,
   mustBe,
+  mustEdit,
   orNull,
   placeOf,
   pointText,
@@ -29,7 +30,7 @@ import {
   whatChanged,
 } from './reading.ts';
 import { Refs, round, withIds } from './refs.ts';
-import { ToolError } from './session.ts';
+import { isSignIn, ToolError } from './session.ts';
 
 export type Answer = string | { text: string; pictures: Picture[] };
 
@@ -54,7 +55,7 @@ const tool = <S extends z.ZodRawShape>(
   run: ('tab' in shape && !options.changes ? (hands, args) => hands.session.here(() => run(hands, args)) : run) as Tool['run'],
 });
 
-const tab = z.string().optional().describe('The document tab to work in, by its name or id: it is shown first. Left out, the one you worked in last');
+const tab = z.string().optional().describe('The document tab to work in, by its name or id: cadflow goes to it first. Left out, the one you worked in last');
 const point = z.tuple([z.number(), z.number(), z.number()]);
 const names = z.array(z.string()).min(1);
 const changed = { changes: true } as const;
@@ -129,18 +130,38 @@ const reported = ({ session }: Hands, what: () => Promise<string>) =>
         `It was made, so do not make it again. cadflow could not read what is different: ${error instanceof Error ? error.message : String(error)} outline says what is there now.`,
     );
 
+/** What `work` answers, or an error once Onshape has taken longer than any document does: cadflow itself waits without an end. */
+async function inTime<T>(work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    const error = new ToolError(
+      'timed-out',
+      'Onshape did not open the document in two minutes. Ask the person to look at its tab in cadflow, or call open again.',
+    );
+    timer = setTimeout(reject, 120_000, error);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 const numbered = (lines: string[], from: number) => lines.map((line, i) => `${from + i}\t${line}`).join('\n');
 
 export const tools: Record<string, Tool> = {
   outline: tool(
-    'Where you are and what is there: the document, its tabs and units, then the features and parts of a Part Studio, the instances and mates of an Assembly, or the variables of a Variable Studio. Call it first, and again when the person may have changed something. Without tab, it takes the tab on their screen.',
-    { tab },
-    async (hands, { tab: named }) => {
+    'Where you are and what is there: the document, its tabs and units, then the features and parts of a Part Studio, the instances and mates of an Assembly, or the variables of a Variable Studio. Call it first, and again when the person may have changed something. The first time, it takes the document on their screen.',
+    {
+      tab,
+      onScreen: z
+        .boolean()
+        .default(false)
+        .describe('Go to the document on the person\'s screen and work there from now on, as when they say "this document". Not with tab'),
+    },
+    async (hands, { tab: named, onScreen }) => {
+      if (onScreen && named !== undefined) throw new ToolError('invalid-args', 'Give tab or onScreen, not both.');
       const { session } = hands;
-      const info = await session.at(named, named === undefined);
+      const info = await (onScreen ? session.toScreen() : named === undefined ? session.settle() : session.at(named));
       const units = await session.call('cadflow.document.units', {});
       const lines = [
-        `${info.elementName}, ${aKindOf(info)} of the document ${await session.call('cadflow.document.name', {})}${info.canEdit ? '' : ' (read only)'}`,
+        `${info.elementName}, ${aKindOf(info)} of the document ${await session.call('cadflow.document.name', {})}${info.savedVersion ? ' (a saved version, read only)' : info.canEdit ? '' : ' (read only)'}`,
         `The person's units: ${units.length}, ${units.angle}, ${units.mass}. Numbers here are in millimeters and degrees.`,
         `Tabs: ${(await session.call('cadflow.document.tabs', {})).map(({ name, type }) => `${name} (${type})`).join(', ')}`,
       ];
@@ -195,22 +216,85 @@ export const tools: Record<string, Tool> = {
   ),
 
   open: tool(
-    'Opens an Onshape document by its address, or goes to it if cadflow has it open, and works in the tab the address names.',
-    { url: z.url().describe('Such as https://cad.onshape.com/documents/…/w/…/e/…') },
+    "Opens an Onshape document by a link the person gives you, and works in it from now on, in the tab the link names. A link to a saved version works too, to read only. It leaves the person's screen as it is: a document cadflow has open stays in its tab, and another opens in a tab of its own that waits in the tab strip.",
+    { url: z.url().describe('Such as https://cad.onshape.com/documents/…/w/…/e/…, with /v/… for a saved version, or with the document alone') },
     async ({ session }, { url }) => {
       const to = new URL(url);
-      const ids = /^\/documents\/(\w+)\/w\/(\w+)(?:\/e\/(\w+))?/.exec(to.pathname);
-      if (to.protocol !== 'https:' || !/(^|\.)onshape\.com$/.test(to.hostname) || !ids)
+      const [, documentId, kind, where, element] = /^\/documents\/(\w+)(?:\/([wv])\/(\w+))?(?:\/e\/(\w+))?\/?$/.exec(to.pathname) ?? [];
+      if (to.protocol !== 'https:' || !/(^|\.)onshape\.com$/.test(to.hostname) || !documentId)
         throw new ToolError(
           'invalid-args',
-          'That is not the address of a workspace of an Onshape document, such as https://cad.onshape.com/documents/…/w/…/e/….',
+          'That is not the address of an Onshape document, or of a workspace or saved version of one, such as https://cad.onshape.com/documents/…/w/…/e/….',
         );
       const { tabs } = await session.run(tabsList, {});
-      const there = tabs.find((each) => each.url.startsWith(`${to.origin}/documents/${ids[1]}/w/${ids[2]}`));
-      if (there) await session.run(tabsSwitch, { id: there.id });
-      else await session.run(tabsOpen, { url });
-      const info = await session.at(there ? ids[3] : undefined, true);
-      return `Working in ${info.elementName}, ${aKindOf(info)}. outline says what is there.`;
+      /** The tab that already shows a workspace or version, and best the element: the agent's own, or else one not on screen. */
+      const showing = (place: string) => {
+        const start = `${to.origin}/documents/${documentId}/${place}`;
+        const rank = (each: (typeof tabs)[number]) =>
+          (element && each.url.startsWith(`${start}/e/${element}`) ? 4 : 0) + (each.id === session.tab ? 2 : 0) + (each.active ? 0 : 1);
+        return tabs.filter((each) => each.url.startsWith(start)).toSorted((a, b) => rank(b) - rank(a))[0];
+      };
+      // Onshape opens the main workspace in place of one that is not there, and says so only on the screen.
+      const itself = (info: DocumentInfo) => {
+        if (info.documentId !== documentId || (kind === 'v' && !info.savedVersion) || (kind === 'w' && info.workspaceId !== where))
+          throw new ToolError('not-found', `The document has no such ${kind === 'v' ? 'saved version' : 'workspace'}. Ask the person for another link.`);
+      };
+      const work = async (id: number) => {
+        const info = await inTime(session.work(id, itself, element));
+        return {
+          info,
+          says: `Working in ${info.elementName}, ${aKindOf(info)}${info.savedVersion ? ' of a saved version, to read only' : ''}. outline says what is there.`,
+        };
+      };
+      const there = kind && showing(`${kind}/${where}`);
+      if (there) return (await work(there.id)).says;
+
+      const opening = session.run(tabsOpen, { url, background: true });
+      // Also when it opens too late: the tab is the agent's to close all the same.
+      const { tab: made, place } = await inTime(
+        opening.then((answer) => {
+          session.opened.set(answer.tab.id, documentId);
+          return answer;
+        }),
+      );
+      const close = () => session.run(tabsClose, { id: made.id }).catch(() => {});
+      try {
+        if (place === undefined) throw new ToolError('failed', 'The page did not load. Ask the person whether they are online, then call open again.');
+        const { info, says } = await work(made.id);
+        // A link to the document alone says its workspace only once it is open.
+        const same = kind ? undefined : showing(`w/${info.workspaceId}`);
+        if (!same) return says;
+        const { says: instead } = await work(same.id);
+        await close();
+        return instead;
+      } catch (error) {
+        const code = error instanceof ToolError ? error.code : '';
+        // The person signs in there, so one such tab stays.
+        if (code !== 'signed-out' || tabs.some((each) => isSignIn(each.url))) await close();
+        if (code !== 'no-document') throw error;
+        throw new ToolError(
+          'not-found',
+          "Onshape could not open that document: it does not exist, or the person's account may not see it. Ask them for another link.",
+        );
+      }
+    },
+  ),
+
+  close: tool(
+    'Closes the tab of cadflow you work in, once you are done with its document. Only a tab that open made for you, and that the person is not looking at: the others are theirs.',
+    {},
+    async ({ session }) => {
+      const { elementName, documentId } = await session.inDocument();
+      const id = session.tab!;
+      // The person may have opened a document of their own in it since.
+      if (session.opened.get(id) !== documentId)
+        throw new ToolError('not-yours', `You did not open the tab at ${elementName}, or cadflow started again since. Leave it to the person.`);
+      const { tabs } = await session.run(tabsList, {});
+      if (tabs.some((each) => each.id === id && each.active))
+        throw new ToolError('not-yours', `The person is looking at ${elementName}. Leave the tab to them.`);
+      await session.run(tabsClose, { id });
+      session.opened.delete(id);
+      return `Closed the tab at ${elementName}. Call open, or outline with onScreen: true, before you go on.`;
     },
   ),
 
@@ -328,12 +412,12 @@ export const tools: Record<string, Tool> = {
     async (hands, { studio, text, edits, file }) => {
       if ([text, edits, file].filter((each) => each !== undefined).length !== 1) throw new ToolError('invalid-args', 'Give text, edits or file, one of them.');
       const { session, versions } = hands;
-      await session.inDocument();
+      mustEdit(await session.inDocument());
       const whole = file === undefined ? text : readCodeFile(file);
       const tabs = await session.call('cadflow.document.tabs', {});
       const called = tabs.filter(({ name, elementId }) => name === studio || elementId === studio);
       const studios = called.filter(({ type }) => type === 'featureStudio');
-      // Refused before it is shown, so the person's screen stays where it is.
+      // Refused before cadflow goes to it, so your tab stays where it is.
       if (called.length > 0 && studios.length === 0)
         throw new ToolError('wrong-place', `${studio} is not a Feature Studio. Give the name of one, or a new name.`);
       if (studios.length === 0 && edits)
@@ -486,7 +570,7 @@ export const tools: Record<string, Tool> = {
   ),
 
   look: tool(
-    "Pictures of the model, each from a camera of its own with a caption that says which way the axes run. The person's view stays where it is. Look after each change that matters, and check numbers with measure.",
+    "Pictures of the model, each from a camera of its own with a caption that says which way the axes run. It works in a tab that is not on screen too, and the person's view stays where it is. Look after each change that matters, and check numbers with measure.",
     {
       views: z.array(z.enum(viewNames)).min(1).max(viewNames.length).default(['isometric', 'front', 'top', 'right']),
       parts: names.optional().describe('Show only these parts or instances, by name or id'),
@@ -539,14 +623,17 @@ export const tools: Record<string, Tool> = {
   ),
 
   selection: tool(
-    'What the person has selected on their screen, with names such as F3 for your other calls. Use it when they say "this face" or "here".',
-    { tab },
-    async (hands, { tab: named }) => {
-      const info = await hands.session.at(named);
-      mustBe(info, 'partStudio', 'assembly');
-      const items = await hands.session.call('cadflow.selection.items', {});
-      return items.length === 0 ? 'Nothing is selected.' : (await selected(hands, info, items)).join('\n');
-    },
+    'What the person has selected on their screen, with names such as F3 for your other calls. Use it when they say "this face" or "here". It reads the tab on their screen, which must show the document you work in.',
+    {},
+    (hands) =>
+      hands.session.onScreen(async (info, own) => {
+        mustBe(info, 'partStudio', 'assembly');
+        const items = await hands.session.call('cadflow.selection.items', {});
+        if (items.length === 0) return `Nothing is selected in ${info.elementName}, on their screen.`;
+        const lines = await selected(hands, info, items);
+        if (info.elementId !== own.elementId) lines.push(`These are in ${info.elementName}, and you work in ${own.elementName}: give tab with their names.`);
+        return lines.join('\n');
+      }),
   ),
 
   feature_types: tool(
@@ -634,6 +721,7 @@ export const tools: Record<string, Tool> = {
     async (hands, { changes, tab: named }) => {
       const { session } = hands;
       const info = await session.at(named);
+      mustEdit(info);
       mustBe(info, 'partStudio', 'assembly', 'variableStudio');
       const items = await itemsOf(hands, info, Refs.namesIn(changes));
       const before = await orNull(stateOf(hands, info));
@@ -652,6 +740,7 @@ export const tools: Record<string, Tool> = {
     { tab },
     async (hands, { tab: named }) => {
       const info = await hands.session.at(named);
+      mustEdit(info);
       mustBe(info, 'partStudio', 'assembly', 'variableStudio');
       const before = await orNull(stateOf(hands, info));
       await hands.session.at();

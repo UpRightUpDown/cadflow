@@ -27,6 +27,11 @@ export function workspaceIdOf(url: string): string | null {
   return isOnshapeDocument(url) ? (/\/documents\/[0-9a-f]{24}\/w\/([0-9a-f]{24})(?:[/?#]|$)/.exec(url)?.[1] ?? null) : null;
 }
 
+/** Whether an Onshape document's address shows a saved version, not a workspace. */
+export function inSavedVersion(url: string): boolean {
+  return isOnshapeDocument(url) && /\/documents\/[0-9a-f]{24}\/v\//.test(url);
+}
+
 // A tab's address: the document, then a workspace (w), version (v) or microversion (m), then the tab.
 // An address built from it ends at the tab: a query such as a configuration belongs to one tab.
 const tab = /^(https:\/\/[^/]+\/documents\/[0-9a-f]{24}\/)([wvm])\/([0-9a-f]{24})\/e\/([0-9a-f]{24})(?:[/?#].*)?$/;
