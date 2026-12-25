@@ -501,12 +501,14 @@ const bootstrap = `(() => {
       }).then(unwrap),
     }),
     document: Object.freeze({
+      addFeatureStudio: (name) => toolkit('document.addFeatureStudio', name === undefined ? {} : { name }),
       addVariableStudio: () => toolkit('document.addVariableStudio'),
       branch: (version, name) => toolkit('document.branch', { version, name }),
       deleteWorkspace: (workspace) => toolkit('document.deleteWorkspace', { workspace }),
       import: (file, options) => toolkit('document.import', { ...options, file }),
       info: () => toolkit('document.info'),
       name: () => toolkit('document.name'),
+      showTab: (tab) => toolkit('document.showTab', { tab }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
       tabs: () => toolkit('document.tabs'),
       units: () => toolkit('document.units'),
@@ -520,6 +522,10 @@ const bootstrap = `(() => {
     events: Object.freeze({
       emit,
       on,
+    }),
+    featureStudio: Object.freeze({
+      read: () => toolkit('featureStudio.read'),
+      write: (text, options) => toolkit('featureStudio.write', { ...options, text }),
     }),
     files: Object.freeze({
       dataFolder: () => { throw Object.assign(new Error("cadflow.files.dataFolder works in host code, in your package's host, not in page code."), { code: 'not-available' }); },
@@ -561,7 +567,11 @@ const bootstrap = `(() => {
       measure: (ids) => toolkit('partStudio.measure', { ids }),
       partGeometry: (part) => toolkit('partStudio.partGeometry', { part }),
       parts: () => toolkit('partStudio.parts'),
+      problems: () => toolkit('partStudio.problems'),
       sketch: (id) => toolkit('partStudio.sketch', { id }),
+      source: () => toolkit('partStudio.source'),
+      table: (type, options) => toolkit('partStudio.table', { ...options, type }),
+      tableTypes: () => toolkit('partStudio.tableTypes'),
     }),
     programs: Object.freeze({
       run: hostOnly('programs.run'),
@@ -685,10 +695,12 @@ const leavesModel = new Set([
   'document.tabs',
   'document.workspaces',
   'document.switchWorkspace',
+  'document.showTab',
   'documents.find',
   'documents.versions',
   'documents.contents',
   'variableStudio.variables',
+  'featureStudio.read',
   'partStudio.features',
   'partStudio.feature',
   'partStudio.sketch',
@@ -698,6 +710,10 @@ const leavesModel = new Set([
   'partStudio.folders',
   'partStudio.configuration',
   'partStudio.featureTypes',
+  'partStudio.source',
+  'partStudio.problems',
+  'partStudio.tableTypes',
+  'partStudio.table',
   'partStudio.measure',
   'partStudio.massProperties',
   'partStudio.export',
@@ -733,6 +749,9 @@ function changeLine(change: unknown, kinds: readonly string[]): string {
   // A Variable Studio's new variable, which the person decides on by what it holds.
   if (key === 'add' && isJsonObject(value) && typeof value.expression === 'string') return `Add variable ${cut(String(value.name))} = ${cut(value.expression)}`;
   if (typeof value === 'string') return `${upper(key)} ${cut(value)}`;
+  // A custom feature can have the type of one of Onshape's own, so its Feature Studio is named too.
+  if (key === 'add' && isJsonObject(value) && typeof value.type === 'string' && typeof value.from === 'string')
+    return `Add ${cut(value.type)} from the Feature Studio ${cut(value.from)}`;
   const named = isJsonObject(value) ? (value.type ?? value.part ?? value.name ?? (typeof value.from === 'string' ? value.from : undefined)) : undefined;
   return typeof named === 'string' ? `${upper(key)} ${cut(named)}` : upper(key);
 }
@@ -748,6 +767,7 @@ function described(name: string, args: unknown): string[] {
     const kinds = Object.hasOwn(changeKinds, name) ? changeKinds[name] : undefined;
     if (kinds) return Array.isArray(given.changes) ? given.changes.map((change) => changeLine(change, kinds)) : [];
     if (name === 'document.addVariableStudio') return ['Add a Variable Studio'];
+    if (name === 'document.addFeatureStudio') return [`Add ${typeof given.name === 'string' ? `the Feature Studio ${cut(given.name)}` : 'a Feature Studio'}`];
     if (name === 'document.branch') return [`Make the branch ${String(given.name)} from version ${String(given.version)}`];
     if (name === 'document.import') return [`Import ${String(isJsonObject(given.file) ? given.file.name : 'a file')}`];
     if (name === 'onshape.run') return [`Run Onshape's ${String(given.id)} command`];
@@ -1237,10 +1257,22 @@ export function startPage(host: PageHost): void {
     // Pinning, ending effects, stopping a step and reading what is drawn now are cadflow's own: the page runtime's, or the person's through the main process.
     if (flags.own) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A call of the document waits for Onshape to open it, however long that takes, and only then
-    // binds to what is open, so it never finds the wrong place for being early.
+    // binds to what is open, so it never finds the wrong place for being early. Onshape shows a tab
+    // before it has connected it, so what is on screen already is what the call is for: the tab, the
+    // workspace alone for a call bound to no tab, and neither for a read of the document itself.
     if (flags.document && !isOpen()) {
+      const ofWorkspace = flags.bound === 'workspace' || flags.bound === 'from';
+      const ofTab = !ofWorkspace && !(name.startsWith('document') && !flags.bound);
+      const workspace = ofWorkspace || ofTab ? toolkit.workspace() : null;
+      const element = ofTab ? toolkit.element() : null;
       return opened().then(
-        () => (alive(pkg) ? toolkitCall(pkg, name, args, asking) : off(pkg.name)),
+        () => {
+          if (!alive(pkg)) return off(pkg.name);
+          const moved =
+            workspace !== null && workspace !== toolkit!.workspace() ? 'workspace' : element !== null && element !== toolkit!.element() ? 'tab' : null;
+          if (moved) return { error: { code: 'wrong-place', message: `Another ${moved} was opened before ${name} could start, so it did nothing.` } };
+          return toolkitCall(pkg, name, args, asking);
+        },
         (error: Error) => ({ error: { code: 'failed', message: `${name} did nothing: ${error.message}.` } }),
       );
     }
@@ -1289,10 +1321,22 @@ export function startPage(host: PageHost): void {
       } else {
         given = {
           ...given,
-          // A switch is bound only by the workspace it was asked from, as it moves the tab itself.
+          // A switch or a branch is bound only by the workspace it was asked from, as it moves the tab itself.
           ...(flags.bound === 'from' ? { from: workspaceNow() } : { workspaceId: workspaceNow() }),
           ...(flags.bound === 'tab' ? { elementId: toolkit.element() } : {}),
         } as JsonObject;
+      }
+      let what = () => described(name, given);
+      if (name === 'featureStudio.write') {
+        const unknown = isJsonObject(args) ? Object.keys(args).filter((key) => !['text', 'version', 'tab'].includes(key)) : [];
+        if (unknown.length > 0) return { error: { code: 'invalid-args', message: `${name} takes a text, a version and a tab, not ${unknown.join(', ')}.` } };
+        // A write that cannot go where it is sent is refused here, so nobody is asked to approve one.
+        const aimed = toolkit.call('featureStudio.aim', given);
+        if (!(aimed instanceof Promise) && 'error' in aimed)
+          return { error: { ...aimed.error, message: aimed.error.message.replaceAll('featureStudio.aim', name) } };
+        const studio = !(aimed instanceof Promise) && 'value' in aimed ? String((aimed.value as { name: string }).name) : '';
+        const lines = String(given.text).split(/\r\n?|\n/).length;
+        what = () => [`Write the Feature Studio ${cut(studio)}: ${lines} ${lines === 1 ? 'line' : 'lines'} of FeatureScript`];
       }
       if (name === 'document.deleteWorkspace') {
         // The toolkit reads the workspaces cadflow's tabs have open right before it deletes, and
@@ -1316,9 +1360,15 @@ export function startPage(host: PageHost): void {
           return gatedTurn(given, send, () => [`Cannot be undone: delete the workspace ${cut(called, 60)} (${id})`]);
         });
       }
-      const send = () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name));
+      const send = () => {
+        if (!alive(pkg)) return off(pkg.name);
+        const answer = toolkit!.call(name, given);
+        if (!(answer instanceof Promise)) return answer;
+        // A call that moved the tab answers once cadflow knows the new place, so what the caller asks next works there.
+        return answer.then((done) => (check(), done));
+      };
       // A call that does not wait its turn, as an import that can take minutes, holds up nothing after it.
-      return flags.inTurn ? gatedTurn(given, send) : gated(asking, () => described(name, given), send);
+      return flags.inTurn ? gatedTurn(given, send, what) : gated(asking, what, send);
     }
     const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner)

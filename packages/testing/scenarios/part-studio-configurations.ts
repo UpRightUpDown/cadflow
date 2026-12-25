@@ -25,8 +25,12 @@ let made: string[] = [];
 try {
   await client.call(tabsOpen, { url: document });
 
-  const types = (await evaluate('return await cadflow.partStudio.featureTypes();')) as { type: string; parameters: { id: string; kind: string }[] }[];
-  const kinds = (type: string) => Object.fromEntries(types.find((t) => t.type === type)!.parameters.map((p) => [p.id, p.kind]));
+  const types = (await evaluate('return await cadflow.partStudio.featureTypes();')) as {
+    type: string;
+    from: object | null;
+    parameters: { id: string; kind: string }[];
+  }[];
+  const kinds = (type: string) => Object.fromEntries(types.find((t) => t.type === type && t.from === null)!.parameters.map((p) => [p.id, p.kind]));
   assert.equal(kinds('mirror').instanceFunction, 'features');
   assert.equal(kinds('hole').ansiHoleTableEx, 'lookup');
   assert.equal(kinds('fillet').pointOnEdgeSettings, 'list');

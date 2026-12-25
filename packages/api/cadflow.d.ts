@@ -3,12 +3,12 @@
 
 /**
  * A place a function or command works in. `onshape` is any Onshape document. `partStudio`,
- * `assembly`, `variableStudio` and `drawing` are the kind of tab the document shows. `app` is your host code, which runs in your
- * package's host with or without a document open: a command in the app place runs there. `tab` is
+ * `assembly`, `variableStudio`, `featureStudio` and `drawing` are the kind of tab the document
+ * shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there. `tab` is
  * a page of your package's own tab, which the manifest's `tabs` declares; a command never runs
  * there, so a manifest does not name it.
  */
-export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing' | 'tab';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'featureStudio' | 'drawing' | 'tab';
 
 /** A setting's value: `true` or `false` for an on/off setting, a number for a number, a list of texts for several choices and a list, and text for the rest. */
 export type SettingValue = boolean | string | number | string[];
@@ -255,10 +255,7 @@ export interface Feature {
  * change would set it to, so a value read can be given back to `partStudio.change`.
  */
 export interface FeatureDetails extends Feature {
-  /**
-   * Whether it is a custom feature, from a Feature Studio. cadflow reads a custom feature but does
-   * not change its parameters: `partStudio.change` refuses an edit of one.
-   */
+  /** Whether it is a custom feature, from a Feature Studio. `partStudio.change` edits one as it edits Onshape's own. */
   custom: boolean;
   /**
    * Its parameters, by id. A quantity is its expression as it was typed, such as `'25 mm'` or
@@ -338,8 +335,103 @@ export interface FeatureType {
   type: string;
   /** The name Onshape shows, such as `Extrude`. */
   name: string;
+  /** The Feature Studio a custom feature is from, or null for one of Onshape's own. */
+  from: StudioReference | null;
   /** Its parameters, in the order of its dialog. */
   parameters: FeatureTypeParameter[];
+}
+
+/** The Feature Studio a custom feature or a custom table is from. */
+export interface StudioReference {
+  /** Its tab's id, which a change's `from` takes. */
+  elementId: string;
+  /** Its tab's name, which `from` takes too, or null when it is in another document. */
+  name: string | null;
+}
+
+/** A place in FeatureScript, as Onshape's FeatureScript notices panel names it. */
+export interface ScriptLocation {
+  /** The Feature Studio's name, or the path of a file of Onshape's standard library, such as `onshape/std/extrude.fs`. */
+  file: string;
+  /** The Feature Studio's tab id, or null for a file that is not a tab of this document. */
+  elementId: string | null;
+  /** The function, feature or table it is in, or `''`. */
+  within: string;
+  /** Its line, from 1. */
+  line: number;
+  /** Its column, from 1. */
+  column: number;
+  /** The line it ends on. */
+  endLine: number;
+  /** The column it ends before. */
+  endColumn: number;
+}
+
+/** What Onshape says of a script: an error its compiler found, or one the script reported as it ran. */
+export interface ScriptProblem {
+  /** An `error` stops the script. */
+  level: 'error' | 'warning' | 'info';
+  /** Onshape's own message. */
+  message: string;
+  /** Where it is, then what called that, innermost first. A problem of the whole script has none. */
+  at: ScriptLocation[];
+}
+
+/** A Feature Studio's text and what Onshape says of it. */
+export interface FeatureStudioText {
+  /** The id of the Feature Studio's tab. */
+  elementId: string;
+  /** The whole text. */
+  text: string;
+  /** Names this text, for `featureStudio.write` to check that nothing changed since. */
+  version: string;
+  /** Whether it is committed. Part Studios use the text that was committed last. */
+  committed: boolean;
+  /** What Onshape's compiler says of the text. It can name the call around a mistake before the mistake itself, so show every error. */
+  problems: ScriptProblem[];
+}
+
+/** What `featureStudio.write` answers. */
+export type FeatureStudioWritten = Omit<FeatureStudioText, 'text'>;
+
+/** A custom table a Part Studio offers, as its Custom tables pane lists it. */
+export interface TableType {
+  /** The type `partStudio.table` reads it by, which is its name in the Feature Studio's code. */
+  type: string;
+  /** The name Onshape shows. */
+  name: string;
+  /** The Feature Studio it is from. */
+  from: StudioReference;
+  /** Its parameters. `partStudio.table` sets those that are a `boolean`, `choice`, `quantity` or `text`. */
+  parameters: FeatureTypeParameter[];
+}
+
+/** How `partStudio.table` reads a table. */
+export interface TableOptions {
+  /** The Feature Studio it is from, by its tab's name or id, when several have a table of that type. */
+  from?: string;
+  /** Its parameters, by id, as a change gives a feature's. Those left out keep their defaults. */
+  parameters?: { [id: string]: boolean | string };
+}
+
+/** One table a custom table made. */
+export interface TableContents {
+  /** The title shown above it. */
+  title: string;
+  /** Its columns, in order. */
+  columns: { id: string; name: string }[];
+  /** Its rows: each cell's text as Onshape shows it, such as `'1.22 in³'`, by its column's id. */
+  rows: { [column: string]: string }[];
+}
+
+/** What a custom table worked out. */
+export interface TableResult {
+  /** The tables it made: most make one. */
+  tables: TableContents[];
+  /** What the script printed with `println`. */
+  console: string;
+  /** What went wrong as it ran. A table that failed has no tables and says why here. */
+  problems: ScriptProblem[];
 }
 
 /** A feature's parameters, by the ids Onshape's FeatureScript gives them, such as `depth` for an extrude. */
@@ -348,13 +440,16 @@ export type Parameters = { [id: string]: ParameterValue };
 /**
  * A feature to add at the end of the feature list, before the rollback bar. `type` is Onshape's
  * name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`: a type
- * `partStudio.featureTypes` lists. Parameters left out are what Onshape's own dialog fills in,
+ * `partStudio.featureTypes` lists. A custom feature takes `from` too, the Feature Studio it is
+ * from. Parameters left out are what Onshape's own dialog fills in,
  * which can depend on the model: an extrude over a part adds to it unless its `operationType` is
  * `'NEW'`. Give a `ref` to point at the feature from a later change in the same step.
  */
 export interface NewFeature {
-  /** Onshape's name for the kind of feature, such as `extrude`. */
+  /** The kind of feature, such as `extrude`, or a custom feature's name in its Feature Studio's code. */
   type: string;
+  /** The Feature Studio a custom feature is from, by its tab's name or id. Left out, the feature is one of Onshape's own. */
+  from?: string;
   /** The name in the feature list. Left out, Onshape numbers it, such as `Extrude 2`. */
   name?: string;
   /** A name later changes in the same step use for this feature, and the answer's `refs` key. */
@@ -1764,6 +1859,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.document.deleteWorkspace': { args: { workspace: string }; result: void };
   /** The same as `cadflow.document.addVariableStudio()`. */
   'cadflow.document.addVariableStudio': { args: Record<string, never>; result: { elementId: string; name: string } };
+  /** The same as `cadflow.document.addFeatureStudio(name)`. */
+  'cadflow.document.addFeatureStudio': { args: { name?: string }; result: { elementId: string; name: string } };
+  /** The same as `cadflow.document.showTab(tab)`. */
+  'cadflow.document.showTab': { args: { tab: string }; result: DocumentTab };
   /** The same as `cadflow.documents.find(options)`. */
   'cadflow.documents.find': { args: { search?: string; limit?: number }; result: OtherDocument[] };
   /** The same as `cadflow.documents.versions(document)`. */
@@ -1776,6 +1875,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.variableStudio.variables': { args: Record<string, never>; result: Variable[] };
   /** The same as `cadflow.variableStudio.change(changes, { tab })`. */
   'cadflow.variableStudio.change': { args: { changes: VariableStudioChange[]; tab?: string }; result: ChangeResult };
+  /** The same as `cadflow.featureStudio.read()`. */
+  'cadflow.featureStudio.read': { args: Record<string, never>; result: FeatureStudioText };
+  /** The same as `cadflow.featureStudio.write(text, options)`. */
+  'cadflow.featureStudio.write': { args: { text: string; version?: string; tab?: string }; result: FeatureStudioWritten };
   /** The same as `cadflow.partStudio.features()`. */
   'cadflow.partStudio.features': { args: Record<string, never>; result: Feature[] };
   /** The same as `cadflow.partStudio.feature(id)`. */
@@ -1794,6 +1897,14 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.partStudio.configuration': { args: Record<string, never>; result: Configuration };
   /** The same as `cadflow.partStudio.featureTypes()`. */
   'cadflow.partStudio.featureTypes': { args: Record<string, never>; result: FeatureType[] };
+  /** The same as `cadflow.partStudio.source()`. */
+  'cadflow.partStudio.source': { args: Record<string, never>; result: string };
+  /** The same as `cadflow.partStudio.problems()`. */
+  'cadflow.partStudio.problems': { args: Record<string, never>; result: { problems: ScriptProblem[]; console: string } };
+  /** The same as `cadflow.partStudio.tableTypes()`. */
+  'cadflow.partStudio.tableTypes': { args: Record<string, never>; result: TableType[] };
+  /** The same as `cadflow.partStudio.table(type, options)`. */
+  'cadflow.partStudio.table': { args: TableOptions & { type: string }; result: TableResult };
   /** The same as `cadflow.partStudio.measure(ids)`. */
   'cadflow.partStudio.measure': { args: { ids: string[] }; result: Measurement[] };
   /** The same as `cadflow.partStudio.massProperties(parts)`. */
@@ -2240,6 +2351,39 @@ export interface DocumentTools {
    */
   addVariableStudio(): Promise<{ elementId: string; name: string }>;
   /**
+   * Adds a Feature Studio to the document, as the tab bar's Create Feature Studio does, keeping the
+   * tab on screen, and answers its id and name. Onshape numbers its name unless you give one. A new
+   * tab is not a step: Onshape keeps it in no undo list, so delete the tab in Onshape to take it back.
+   * @places onshape
+   * @throws invalid-args `name` is not text, or is empty.
+   * @throws cannot-edit The person can only view this document.
+   * @throws wrong-place No workspace was open when you asked, or another workspace opened in the tab before the Feature Studio was made. Nothing was made.
+   * @throws rejected Onshape refused the call or made no Feature Studio.
+   * @throws failed Onshape did not answer, or show the new tab or its name, in time. The message says what was made.
+   * @throws not-available Onshape's page has changed and cadflow cannot add tabs.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const studio = await cadflow.document.addFeatureStudio('Brackets');
+   * cadflow.log(`Made ${studio.name}.`);
+   */
+  addFeatureStudio(name?: string): Promise<{ elementId: string; name: string }>;
+  /**
+   * Shows a tab of the open workspace, by its name or id, as a click on it does, and answers it once
+   * Onshape has loaded it, so the next call works in that tab.
+   * @places onshape
+   * @throws invalid-args `tab` is not text, or is empty.
+   * @throws not-found The document has no tab by that name or id, or several have that name. The message lists the tabs, or the ids of those that share the name.
+   * @throws busy A feature, sketch or mate is open for editing, which leaving the tab would close, or Onshape is still working on the tab on screen or loading the one it now shows. The message says which.
+   * @throws wrong-place No workspace was open when you asked, or another workspace or tab was opened meanwhile.
+   * @throws failed Onshape did not show the tab in time.
+   * @throws not-available Onshape's page has changed and cadflow cannot show tabs.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const studio = (await cadflow.document.tabs()).find((tab) => tab.type === 'partStudio');
+   * if (studio) await cadflow.document.showTab(studio.elementId);
+   */
+  showTab(tab: string): Promise<DocumentTab>;
+  /**
    * Imports a file into the open workspace, as Onshape's Import dialog does: a STEP, Parasolid,
    * IGES, SOLIDWORKS or other CAD file, a mesh such as STL or OBJ, an image, a PDF or any other
    * file. Onshape keeps the file in a tab of its own, and translates a model into new Part Studios
@@ -2433,6 +2577,51 @@ export interface VariableStudioTools {
   change(changes: VariableStudioChange[] | ((step: Step<VariableStudioChange>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
 }
 
+/** Read and write the FeatureScript of the Feature Studio on screen. */
+export interface FeatureStudioTools {
+  /**
+   * Answers the text of the Feature Studio on screen, whether it is committed, and what Onshape's
+   * compiler says of it, once Onshape has checked it. `elementId` says which studio that was.
+   * @places featureStudio
+   * @throws wrong-place The tab on screen is not a Feature Studio, or changed before Onshape had loaded and checked its text.
+   * @throws failed Onshape did not load or check the text in time.
+   * @throws not-available Onshape's page has changed and cadflow cannot read Feature Studios.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { text, problems } = await cadflow.featureStudio.read();
+   * cadflow.log(`${text.split('\n').length} lines, ${problems.length} problems`);
+   */
+  read(): Promise<FeatureStudioText>;
+  /**
+   * Writes the whole text of the Feature Studio on screen, waits for Onshape's compiler, and commits
+   * it when the compiler finds no error, so the Part Studios that use it are built again with it. A
+   * text with an error is written but not committed, and those Part Studios keep what they had. Only
+   * the part of the text that differs is sent, so the person's cursor and others' edits elsewhere in
+   * it stay. One Ctrl+Z in the Feature Studio takes the text back; it does not take a commit back.
+   *
+   * With the `version` `read` answered, the write fails with nothing written when the text changed since.
+   * With `tab`, the name or id of the Feature Studio the text is for, it fails with nothing written
+   * when another tab is on screen. Give it whenever anything ran since you showed the tab: the person
+   * may have opened another studio meanwhile.
+   * @places featureStudio
+   * @throws invalid-args `text`, `version` or `tab` is not text, or the options hold anything else.
+   * @throws not-found No Feature Studio of the document has the name or id `tab` gives, or several have the name.
+   * @throws stale The text is not the one `version` names, and nothing was written, or someone edited the text right after it was written, and it was not committed. The message says which. Read it again.
+   * @throws cannot-edit The person can only view this document.
+   * @throws wrong-place The tab on screen is not a Feature Studio, is not the one `tab` names, or was left for another tab or workspace before the text was written.
+   * @throws rejected Onshape refused the text or the commit. The message says why, and whether the text was written.
+   * @throws busy Onshape is still opening the tab. Try again in a moment.
+   * @throws failed Onshape did not show, check or commit the text in time. The message says what is known.
+   * @throws not-available Onshape's page has changed and cadflow cannot write Feature Studios.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { text, version, elementId } = await cadflow.featureStudio.read();
+   * const { committed, problems } = await cadflow.featureStudio.write(`${text}\n// Checked by cadflow.\n`, { version, tab: elementId });
+   * cadflow.log(committed ? 'Committed.' : problems.map((p) => `${p.at[0]?.line}: ${p.message}`).join(' '));
+   */
+  write(text: string, options?: { version?: string; tab?: string }): Promise<FeatureStudioWritten>;
+}
+
 /** The Part Studio on screen. Part of the toolkit. Reading never changes the model. */
 export interface PartStudioTools {
   /**
@@ -2575,8 +2764,9 @@ export interface PartStudioTools {
    */
   configuration(): Promise<Configuration>;
   /**
-   * Answers the kinds of feature the Part Studio on screen offers, Onshape's own, with each one's
-   * parameters and the kind of value each takes in a change.
+   * Answers the kinds of feature the Part Studio on screen offers, with each one's parameters and
+   * the kind of value each takes in a change: Onshape's own, and the custom features of the Feature
+   * Studios of this document and of those its toolbar was given.
    * @places partStudio
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find what the Part Studio offers.
@@ -2584,10 +2774,77 @@ export interface PartStudioTools {
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const types = await cadflow.partStudio.featureTypes();
-   * const fillet = types.find((t) => t.type === 'fillet');
+   * const fillet = types.find((t) => t.type === 'fillet' && t.from === null);
    * cadflow.log(fillet ? fillet.parameters.map((p) => `${p.id} (${p.kind})`).join(', ') : 'No fillet here.');
    */
   featureTypes(): Promise<FeatureType[]>;
+  /**
+   * Answers the FeatureScript of the Part Studio on screen, as its Show code pane does: the whole
+   * Part Studio as one function, with a call for each feature in its list.
+   * @places partStudio
+   * @throws wrong-place The tab on screen is not a Part Studio, or changed before Onshape sent the code.
+   * @throws not-allowed The person may not copy and export the document, so Onshape does not show them its code.
+   * @throws busy Onshape is still opening the tab. Try again in a moment.
+   * @throws not-available Onshape's page has changed and cadflow cannot read the code.
+   * @throws failed Onshape did not send the code in time, or refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const code = await cadflow.partStudio.source();
+   * cadflow.log(code.split('\n').filter((line) => line.includes('#') || line.includes('mm')).join('\n'));
+   */
+  source(): Promise<string>;
+  /**
+   * Answers what the features of the Part Studio on screen reported as it was last built, as
+   * Onshape's FeatureScript notices panel lists it, and the text of the panel's console, where
+   * `println` prints. Use it to find why a custom feature failed.
+   * @places partStudio
+   * @throws wrong-place The tab on screen is not a Part Studio, or changed before Onshape had built it.
+   * @throws busy Onshape is still building the Part Studio. Try again in a moment.
+   * @throws not-available Onshape's page has changed and cadflow cannot read the notices.
+   * @throws failed Onshape refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { problems, console } = await cadflow.partStudio.problems();
+   * for (const p of problems) cadflow.log(`${p.level}: ${p.message} at ${p.at[0]?.file}:${p.at[0]?.line}`);
+   * cadflow.log(console);
+   */
+  problems(): Promise<{ problems: ScriptProblem[]; console: string }>;
+  /**
+   * Answers the custom tables the Part Studio on screen offers: those the Feature Studios of this
+   * document define with `defineTable`, and those its toolbar was given.
+   * @places partStudio
+   * @throws wrong-place The tab on screen is not a Part Studio, or changed before Onshape had loaded it.
+   * @throws busy Onshape is still loading the Part Studio. Try again in a moment.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the custom tables.
+   * @throws failed Onshape refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const tables = await cadflow.partStudio.tableTypes();
+   * cadflow.log(tables.map((t) => `${t.name}, from ${t.from.name}`).join('; ') || 'No custom tables.');
+   */
+  tableTypes(): Promise<TableType[]>;
+  /**
+   * Works out a custom table on the Part Studio on screen and answers it. A table is FeatureScript
+   * that reads the model and changes nothing, so it is the way to ask the model anything
+   * FeatureScript can work out: write a table in a Feature Studio, then read it here. What the
+   * Custom tables pane shows stays as it was.
+   * @places partStudio
+   * @throws wrong-place The tab on screen is not a Part Studio, or changed before Onshape had worked out the table.
+   * @throws invalid-args `type`, `from` or a parameter's value is not in a shape this function takes, or the table has no such parameter. The message names it.
+   * @throws not-found The Part Studio offers no such table, or several Feature Studios have one: give `from`. The message lists what is there.
+   * @throws busy Onshape is still loading the Part Studio. Try again in a moment.
+   * @throws not-available Onshape's page has changed and cadflow cannot read custom tables.
+   * @throws rejected Onshape refused to work out the table. The message says why.
+   * @throws failed Onshape did not work out the table in time. The message says so.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const [first] = await cadflow.partStudio.tableTypes();
+   * if (first) {
+   *   const { tables, problems } = await cadflow.partStudio.table(first.type, { from: first.from.elementId });
+   *   cadflow.log(problems.length ? problems[0].message : JSON.stringify(tables[0]?.rows));
+   * }
+   */
+  table(type: string, options?: TableOptions): Promise<TableResult>;
   /**
    * Measures faces, edges and points of the Part Studio on screen, by Onshape's ids for them, as
    * Onshape's Measure tool does for what is selected, and answers each of its measurements.
@@ -2648,8 +2905,8 @@ export interface PartStudioTools {
    * each next part must come within a minute of the last one's answer. The answer is what every part
    * added.
    * @places partStudio
-   * @throws invalid-args A change is not in a shape this function takes, a feature type is not one of Onshape's own or a parameter does not exist, an edit sets a custom feature's parameters, a value does not fit its parameter, or a sketch's font is not one Onshape offers. The message names it.
-   * @throws not-found A feature, folder, part, material, configuration input or option, choice parameter's option, Variable Studio or tab is not there by the name or id given, or more than one has that name. The message lists what is there.
+   * @throws invalid-args A change is not in a shape this function takes, a feature type is not one of Onshape's own and has no `from`, a parameter does not exist, a value does not fit its parameter, or a sketch's font is not one Onshape offers. The message names it.
+   * @throws not-found A custom feature is not from the Feature Studio `from` names, or a feature, folder, part, material, configuration input or option, choice parameter's option, Variable Studio or tab is not there by the name or id given, or more than one has that name. The message lists what is there.
    * @throws canceled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
    * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
@@ -4351,6 +4608,8 @@ export interface Cadflow {
   readonly assembly: AssemblyTools;
   /** Read and change the variables of the Variable Studio on screen. */
   readonly variableStudio: VariableStudioTools;
+  /** Read and write the FeatureScript of the Feature Studio on screen. */
+  readonly featureStudio: FeatureStudioTools;
   /** Turn and fit the 3D view, read and set its camera, named views, render mode, section, and highlight or isolate what is in it. */
   readonly view: ViewTools;
   /** Read what is selected and what is under the pointer, measure the selected edges, and select by id. */
