@@ -1,4 +1,4 @@
-import type { DocumentInfo, Item, Point, SectionPlane } from '@cadflow/api/cadflow.d.ts';
+import type { DocumentInfo, InstanceRef, Item, Point, SectionPlane } from '@cadflow/api/cadflow.d.ts';
 import type { Hands } from './reading.ts';
 
 type Way = [number, number, number];
@@ -50,8 +50,8 @@ export async function pictures(
   info: DocumentInfo,
   options: {
     views: View[];
-    /** The ids of the only parts or instances to show. */
-    parts: string[] | undefined;
+    /** The only parts or instances to show. */
+    parts: InstanceRef[] | undefined;
     highlight: Map<string, Item>;
     closeUp: { at: Point; size: number } | undefined;
     section: SectionPlane | undefined;

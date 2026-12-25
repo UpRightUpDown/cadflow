@@ -55,22 +55,33 @@ function failed(error: unknown): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: `${code}: ${error instanceof Error ? error.message : String(error)}${fields}` }] };
 }
 
-/** Answers `work`, or null when it takes longer than `patience`. The work goes on. */
-async function within<T>(work: Promise<T>, patience: number): Promise<T | null> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), patience)));
+/** Answers `work`, or null when it takes longer than `patience` or its caller cancels first. The work goes on. */
+async function within<T>(work: Promise<T>, patience: number, canceled: AbortSignal): Promise<T | null> {
+  const done = new AbortController();
+  const late = new Promise<null>((resolve) => {
+    const timer = setTimeout(resolve, patience, null);
+    canceled.addEventListener('abort', () => resolve(null), { signal: done.signal });
+    done.signal.addEventListener('abort', () => clearTimeout(timer));
+  });
   try {
     return await Promise.race([work, late]);
   } finally {
-    clearTimeout(timer);
+    done.abort();
   }
+}
+
+/** One call as it came: when its time is up, and whether its caller still wants it. */
+interface Turn {
+  until: number;
+  canceled: AbortSignal;
 }
 
 /**
  * Serves an agent over MCP until it disconnects. Calls run one at a time, in the order they came. A
  * client gives up on a call after a minute or so and the agent then asks again, so a call that
  * takes long, as one does that waits for the person, answers before that and goes on: `wait`
- * answers the rest, and nothing else starts meanwhile. A change is so never made twice.
+ * answers the rest, and nothing else starts meanwhile. A change is so never made twice. A call's
+ * time runs from when it came, and one canceled before its turn is never made.
  */
 export async function serveAgent(transport: Transport, options: AgentOptions): Promise<void> {
   // Under a minute, which is when the first of the clients gives up.
@@ -87,10 +98,12 @@ export async function serveAgent(transport: Transport, options: AgentOptions): P
     return { session: new Session({ userFolder, name: called, ...(token ? { token } : {}) }), refs: new Refs(), versions: new Map(), features: new Map() };
   };
 
-  const answerOf = async (call: { tool: string; work: Promise<CallToolResult> }): Promise<CallToolResult> => {
-    const answer = await within(call.work, patience);
-    going = answer ? null : call;
+  const answerOf = async (call: { tool: string; work: Promise<CallToolResult> }, { until, canceled }: Turn): Promise<CallToolResult> => {
+    const answer = canceled.aborted ? null : await within(call.work, until - Date.now(), canceled);
+    // What a canceled change came to is kept for wait, or the agent would not learn that it was made.
+    going = answer && !(canceled.aborted && !tools[call.tool]!.reads) ? null : call;
     if (answer) return answer;
+    if (canceled.aborted && tools[call.tool]!.reads) void call.work.then(() => going === call && (going = null));
     const why = hands!.session.asking
       ? 'cadflow is asking the person to pair you. Tell them to click Pair on its Programs screen.'
       : tools[call.tool]!.reads
@@ -99,15 +112,19 @@ export async function serveAgent(transport: Transport, options: AgentOptions): P
     return { content: [{ type: 'text', text: `${call.tool} is still going. ${why} Then call wait for its answer. Do not call ${call.tool} again.` }] };
   };
 
-  const run = async (called: string, args: unknown): Promise<CallToolResult> => {
-    if (called === 'wait') return going ? answerOf(going) : { content: [{ type: 'text', text: 'Nothing is going on.' }] };
+  const run = async (called: string, args: unknown, mine: Turn): Promise<CallToolResult> => {
+    if (mine.canceled.aborted) return failed(new ToolError('canceled', `${called} was canceled before it started. Nothing was done.`));
+    if (called === 'wait') return going ? answerOf(going, mine) : { content: [{ type: 'text', text: 'Nothing is going on.' }] };
     const found = Object.hasOwn(tools, called) ? tools[called]! : undefined;
     if (!found) return failed(new ToolError('not-found', `There is no tool ${called}.`));
     if (going) return failed(new ToolError('busy', `${going.tool} is still going. Call wait for its answer first.`));
     const parsed = found.args.safeParse(args ?? {});
     if (!parsed.success) return failed(new ToolError('invalid-args', z.prettifyError(parsed.error)));
+    // Started now, it would answer after its caller gave up.
+    if (mine.until - Date.now() < patience / 5)
+      return failed(new ToolError('busy', `The calls before this one took all its time, so ${called} was not started. Call it again.`));
     hands ??= start();
-    return answerOf({ tool: called, work: found.run(hands, parsed.data as never).then(contentOf, failed) });
+    return answerOf({ tool: called, work: found.run(hands, parsed.data as never).then(contentOf, failed) }, mine);
   };
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
@@ -118,8 +135,9 @@ export async function serveAgent(transport: Transport, options: AgentOptions): P
       annotations: { readOnlyHint: reads, openWorldHint: false },
     })),
   }));
-  server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
-    const mine = turn.then(() => run(params.name, params.arguments));
+  server.setRequestHandler(CallToolRequestSchema, ({ params }, { signal }) => {
+    const until = Date.now() + patience;
+    const mine = turn.then(() => run(params.name, params.arguments, { until, canceled: signal }));
     turn = mine;
     return mine;
   });

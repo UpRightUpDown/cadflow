@@ -182,9 +182,9 @@ export class Programs {
    * or at once when another is waiting. Aborting the signal, as when the program goes away, drops it.
    */
   ask(ask: PairAsk, signal?: AbortSignal): Promise<PairAnswer> {
-    if (this.#waiting) return Promise.resolve({ approved: false, reason: 'Another program is already waiting to pair. Try again later.' });
+    if (this.#waiting) return Promise.resolve({ approved: false, reason: 'Another program is already waiting to pair. Try again later.', again: true });
     if (this.#now().getTime() < this.#pausedUntil) {
-      return Promise.resolve({ approved: false, reason: 'A program was just turned away. Ask again in a few seconds.' });
+      return Promise.resolve({ approved: false, reason: 'A program was just turned away. Ask again in a few seconds.', again: true });
     }
     return new Promise((resolve) => {
       const entry = { ask, answer: resolve };

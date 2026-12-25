@@ -1110,6 +1110,8 @@ describe('pictures of the view', () => {
       ],
     })) as { value: { data: string } };
     expect(p.drawn(picked.value.data).shown).toEqual(['M1', 'M2', 'M2.I2']);
+    const inside = (await view.call('view.picture', { items: [{ path: ['M2', 'I2'] }] })) as { value: { data: string } };
+    expect(p.drawn(inside.value.data).shown).toEqual(['M2', 'M2.I2']);
   });
 
   it('refuses a face in a Part Studio, an id the view does not show, and an option it does not take', async () => {

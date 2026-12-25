@@ -2920,29 +2920,33 @@ describe('onshapeChanges', () => {
         ],
       },
     });
+    let known = true;
     const notices = () => ({
-      getMicroversion: () => ((changes.use('activeElement') as { get(key: string): unknown }).get('microversionId') as { theId: string }).theId,
+      // Onshape still builds before the step, when `known` is off.
+      getMicroversion: () =>
+        !known && page.now()[0]!.featureId !== extrude.featureId
+          ? 'older'
+          : ((changes.use('activeElement') as { get(key: string): unknown }).get('microversionId') as { theId: string }).theId,
       getNotices: () => [said('Old news', 3), ...(page.now()[0]!.featureId === extrude.featureId ? [said('Cannot find function evPlan.', 22)] : [])],
     });
     changes.add({
       pieces: piecesIn(['partStudio'], { notices: () => ({ partStudioNoticeSetsByElementId: { e1: { partStudioNoticeSet: notices() } } }) }),
       functions: {},
     });
-    const answer = await changes.call('partStudio.change', {
-      elementId: 'e1',
-      workspaceId: 'w1',
-      by: 'Acme',
-      plan: plan([
-        { rename: extrude.featureId, name: 'Block' },
-        { move: extrude.featureId, after: null },
-      ]),
-    });
-    expect(answer).toEqual({
-      error: {
-        code: 'rejected',
-        message: 'Onshape could not build the result. Block: Select face or sketch region to extrude. Cannot find function evPlan, at line 22 of Gears.',
-      },
-    });
+    const fail = () =>
+      changes.call('partStudio.change', {
+        elementId: 'e1',
+        workspaceId: 'w1',
+        by: 'Acme',
+        plan: plan([
+          { rename: extrude.featureId, name: 'Block' },
+          { move: extrude.featureId, after: null },
+        ]),
+      });
+    const refused = 'Onshape could not build the result. Block: Select face or sketch region to extrude.';
+    expect(await fail()).toEqual({ error: { code: 'rejected', message: `${refused} Cannot find function evPlan, at line 22 of Gears.` } });
+    known = false;
+    expect(await fail()).toEqual({ error: { code: 'rejected', message: refused } });
   });
 
   it("takes a whole step back when it leaves a feature failing, with Onshape's message", async () => {

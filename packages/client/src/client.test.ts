@@ -30,8 +30,12 @@ describe('pair', () => {
   });
 
   it('says why when the person turns it away, and when nothing answers', async () => {
-    const cadflow = await fakeCadflow({ pairs: () => ({ approved: false, reason: 'The person turned it away.' }) });
+    let answer: unknown = { approved: false, reason: 'The person turned it away.' };
+    const cadflow = await fakeCadflow({ pairs: () => answer });
     await expect(pair(cadflow.port, { name: 'Station', access: 'read' })).rejects.toMatchObject({ code: 'turned-away', message: 'The person turned it away.' });
+    // A no of cadflow's own is only for now.
+    answer = { approved: false, reason: 'Another program is already waiting to pair.', again: true };
+    await expect(pair(cadflow.port, { name: 'Station', access: 'read' })).rejects.toMatchObject({ code: 'busy' });
     await cadflow.close();
     await expect(pair(cadflow.port, { name: 'Station', access: 'read' })).rejects.toMatchObject({ code: 'not-running' });
   });

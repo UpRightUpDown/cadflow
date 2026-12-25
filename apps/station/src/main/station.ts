@@ -123,7 +123,7 @@ export class Station {
       connection = await Connection.open(port, paired.token);
     } catch (error) {
       const note =
-        error instanceof CadflowError && error.code === 'turned-away'
+        error instanceof CadflowError && (error.code === 'turned-away' || error.code === 'busy')
           ? `cadflow turned the station away: ${error.message}`
           : `The station could not pair: ${message(error)}`;
       return this.#set({ contact: { kind: this.#ready() }, note });

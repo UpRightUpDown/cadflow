@@ -53,9 +53,21 @@ const block = (holeRadius: number): PartGeometry => ({
   ],
 });
 
+const placed = (id: string, name: string, path: string[]) => ({
+  id,
+  name,
+  path,
+  position: [0, 0, 0],
+  axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] },
+  fixed: false,
+  suppressed: false,
+  hidden: false,
+});
+
 /** The document on screen: what the functions the tools call answer, and every change asked for. */
 function studio() {
   const state = {
+    documentId: 'd',
     elementId: 'e1',
     elementName: 'Part Studio 1',
     place: 'partStudio',
@@ -63,11 +75,13 @@ function studio() {
     version: 'v1',
     text: 'one\ntwo\n',
     changes: [] as unknown[],
-    hold: null as Promise<void> | null,
+    /** A function that fails once a change was made. */
+    breaks: '',
+    calls: [] as { id: string; args: unknown }[],
   };
   const functions: Record<string, (args: never) => unknown> = {
     'cadflow.document.info': () => ({
-      documentId: 'd',
+      documentId: state.documentId,
       workspaceId: 'w',
       canEdit: true,
       elementId: state.elementId,
@@ -97,6 +111,23 @@ function studio() {
       const { faces, edges, vertices } = block(state.holeRadius);
       return ids.map((id) => ([...faces, ...edges, ...vertices] as Item[]).find((each) => each.id === id) ?? null);
     },
+    'cadflow.assembly.tree': () => ({
+      instances: ['S1', 'S2'].map((sub, i) => ({
+        ...placed(sub, `Hinge <${i + 1}>`, [sub]),
+        instances: [placed('L', 'Leaf <1>', [sub, 'L']), placed('P', 'Pin <1>', [sub, 'P'])],
+      })),
+      mates: [],
+      connectors: [],
+      relations: [],
+    }),
+    'cadflow.assembly.partGeometry': ({ path }: { path: string[] }) => {
+      const { faces, edges, vertices, box } = block(path[0] === 'S1' ? 3 : 4);
+      const on = <T extends object>(all: T[]) => all.map((each) => ({ ...each, path }));
+      return { faces: on(faces), edges: on(edges), vertices: on(vertices), box };
+    },
+    'cadflow.assembly.geometry': ({ items }: { items: Item[] }) => items,
+    'cadflow.assembly.massProperties': () => ({ mass: 1, volume: 1, area: 1, centroid: [0, 0, 0], inertia: null, withoutMaterial: [] }),
+    'cadflow.view.picture': () => ({ format: 'png', data: '', width: 1, height: 1 }),
     'cadflow.partStudio.change': (args: unknown) => {
       state.changes.push(args);
       return { added: [], refs: {} };
@@ -113,6 +144,8 @@ function studio() {
         result: { tabs: [{ id: 7, title: 'Bracket', url: 'https://cad.onshape.com/', active: true, loading: false, canGoBack: false, canGoForward: false }] },
       };
     const { id, args } = params as { id: string; args: never };
+    state.calls.push({ id, args });
+    if (state.changes.length > 0 && state.breaks === id) return { error: 'failed' };
     return { result: { result: functions[id]!(args) } };
   };
   return { state, answer };
@@ -137,8 +170,8 @@ async function agent(patience = 5000) {
   const client = new Client({ name: 'test-agent', title: 'Test agent', version: '1' });
   await client.connect(ours);
   clients.push(client);
-  return async (name: string, args: Record<string, unknown> = {}) => {
-    const { content, isError } = await client.callTool({ name, arguments: args });
+  return async (name: string, args: Record<string, unknown> = {}, signal?: AbortSignal) => {
+    const { content, isError } = await client.callTool({ name, arguments: args }, undefined, { ...(signal ? { signal } : {}) });
     const text = (content as { type: string; text?: string }[]).map((each) => each.text ?? each.type).join('\n');
     return isError ? `ERROR ${text}` : text;
   };
@@ -177,14 +210,17 @@ test('names stand for faces in a change, until the model makes the face somethin
   expect(state.changes).toHaveLength(1);
 });
 
-test('a change that waits for the person is asked for once, and wait gives its answer', async () => {
+/** A document whose changes each wait until the person allows them. */
+async function asking() {
   const { state, answer } = studio();
-  let allow = () => {};
+  const person = { allow: () => {}, asked: 0 };
   const fake = await fakeCadflow({
     answer: (method, params) => {
       if ((params as { id?: string }).id !== 'cadflow.partStudio.change') return answer(method, params);
-      allow = () => {
-        const reply = { jsonrpc: '2.0', id: lastId, ...answer(method, params) };
+      const id = lastId;
+      person.asked++;
+      person.allow = () => {
+        const reply = { jsonrpc: '2.0', id, ...answer(method, params) };
         fake.rpc.clients.forEach((socket) => socket.send(JSON.stringify(reply)));
       };
       return 'never';
@@ -193,15 +229,64 @@ test('a change that waits for the person is asked for once, and wait gives its a
   let lastId = 0;
   fake.rpc.on('connection', (socket) => socket.prependListener('message', (data) => (lastId = (JSON.parse(String(data)) as { id: number }).id)));
   runOn(fake.port);
+  return { state, person };
+}
+
+test('a change that waits for the person is asked for once, and wait gives its answer', async () => {
+  const { state, person } = await asking();
   const call = await agent(300);
   await call('outline');
   const change = { changes: [{ suppress: 'Hole 1' }] };
   expect(await call('change', change)).toContain('change is still going. cadflow may be asking the person to allow it');
   expect(await call('change', change)).toContain('ERROR busy');
-  allow();
+  person.allow();
   expect(await call('wait')).toContain('Done.');
   expect(state.changes).toHaveLength(1);
   expect(await call('wait')).toBe('Nothing is going on.');
+});
+
+test('a call canceled before its turn is never made, and a change canceled while it runs keeps its answer for wait', async () => {
+  const { state, person } = await asking();
+  const call = await agent();
+  await call('outline');
+  const [first, second] = [new AbortController(), new AbortController()];
+  const change = (name: string, { signal }: AbortController) => call('change', { changes: [{ suppress: name }] }, signal).catch(() => 'canceled');
+  const calls = [change('Hole 1', first), change('Extrude 1', second)];
+  await vi.waitFor(() => expect(person.asked).toBe(1));
+  second.abort();
+  first.abort();
+  expect(await Promise.all(calls)).toEqual(['canceled', 'canceled']);
+  expect(await call('outline')).toContain('ERROR busy: change is still going');
+  person.allow();
+  expect(await call('wait')).toContain('Done.');
+  expect(state.changes).toEqual([{ changes: [{ suppress: 'Hole 1' }], tab: 'e1' }]);
+  expect(person.asked).toBe(1);
+});
+
+test('a change that was made is never answered as an error, even when cadflow cannot read what it did', async () => {
+  const { state, answer } = studio();
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent();
+  await call('outline');
+  state.breaks = 'cadflow.partStudio.features';
+  const said = await call('change', { changes: [{ suppress: 'Hole 1' }] });
+  expect(said).toMatch(/^Done\.\nIt was made, so do not make it again\./);
+});
+
+test('names reach the parts inside sub-assemblies, and tell two copies of one apart', async () => {
+  const { state, answer } = studio();
+  Object.assign(state, { elementId: 'a1', elementName: 'Assembly 1', place: 'assembly' });
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent();
+  expect(await call('outline')).toContain('  Pin <1> (S2.P)');
+  expect(await call('find', { hole: true, radius: 4, in: ['Hinge <2>'] })).toMatch(/^2 found\.\nF1 .*"on":"Hinge <2> \/ Leaf <1>"/);
+  expect(await call('measure', { parts: ['Pin <1>'] })).toContain(
+    'ERROR not-found: 2 are named Pin <1>. Give the id of the one you mean: S1.P (Hinge <1> / Pin <1>), S2.P',
+  );
+  await call('measure', { parts: ['S2.P'] });
+  expect(state.calls.at(-1)).toEqual({ id: 'cadflow.assembly.massProperties', args: { instances: [{ path: ['S2', 'P'] }] } });
+  await call('look', { views: ['top'], parts: ['Hinge <1> / Pin <1>'], closeUp: { on: 'F1', size: 20 } });
+  expect(state.calls.at(-1)).toMatchObject({ id: 'cadflow.view.picture', args: { items: [{ path: ['S1', 'P'] }] } });
 });
 
 test('an agent stops when the person opens another tab, until it names the tab it means', async () => {
@@ -215,6 +300,12 @@ test('an agent stops when the person opens another tab, until it names the tab i
   );
   expect(state.changes).toEqual([]);
   expect(await call('change', { changes: [{ suppress: 'Hole 1' }], tab: 'Part Studio 1' })).toContain('Done.');
+  // Another document can have a tab of the same name.
+  state.documentId = 'other';
+  expect(await call('change', { changes: [{ suppress: 'Hole 1' }], tab: 'Part Studio 1' })).toContain('ERROR moved: The person opened another document');
+  expect(state.changes).toHaveLength(1);
+  await call('outline');
+  expect(await call('change', { changes: [{ suppress: 'Hole 1' }] })).toContain('Done.');
 });
 
 test('code is written only over the code the agent read', async () => {

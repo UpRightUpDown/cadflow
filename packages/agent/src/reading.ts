@@ -1,4 +1,16 @@
-import type { DocumentInfo, Feature, FunctionMap, Instance, Item, Mate, PartGeometry, Point, ScriptProblem, Selected } from '@cadflow/api/cadflow.d.ts';
+import type {
+  DocumentInfo,
+  Feature,
+  FunctionMap,
+  Instance,
+  InstanceRef,
+  Item,
+  Mate,
+  PartGeometry,
+  Point,
+  ScriptProblem,
+  Selected,
+} from '@cadflow/api/cadflow.d.ts';
 import { type Refs, round, shapeOf } from './refs.ts';
 import { ToolError, type Session } from './session.ts';
 
@@ -42,11 +54,25 @@ export function mustBe(info: DocumentInfo, ...places: DocumentInfo['place'][]): 
     );
 }
 
+/** A part of a Part Studio, or an instance of a part in an Assembly, however deep. */
 export interface Body {
+  /** A part's id, or the ids of the instances from the top down to it, as one text. */
   id: string;
+  /** Its name, after those of the sub-assemblies it is in. */
   name: string;
+  /** What cadflow's functions take it as. */
+  as: InstanceRef;
+  /** Its name alone, which another sub-assembly can hold too. */
+  own: string;
+  /** The sub-assemblies it is in, from the top down. */
+  above: { id: string; name: string; own: string }[];
   read: () => Promise<PartGeometry>;
 }
+
+/** The id of an instance the way the agent reads and gives it: the ids from the top down to it. */
+export const idOf = ({ path }: { path: string[] }) => path.join('.');
+/** The id of the body an item is on. */
+export const bodyOf = (item: Item) => (item.path ? idOf({ path: item.path }) : item.part);
 
 /** Where an instance is, and what is set on it. */
 export const placeOf = ({ position, axes, ...is }: Instance) =>
@@ -66,8 +92,6 @@ export async function mateStates({ session }: Hands, mates: Mate[]): Promise<Map
   return states;
 }
 
-const leaves = (rows: Instance[]): Instance[] => rows.flatMap((row) => (row.suppressed ? [] : row.instances ? leaves(row.instances) : [row]));
-
 /** The parts of a Part Studio, or an Assembly's instances of parts, down through its sub-assemblies. */
 export async function bodies({ session }: Hands, info: DocumentInfo): Promise<Body[]> {
   mustBe(info, 'partStudio', 'assembly');
@@ -75,28 +99,39 @@ export async function bodies({ session }: Hands, info: DocumentInfo): Promise<Bo
     return (await session.call('cadflow.partStudio.parts', {})).map(({ id, name }) => ({
       id,
       name,
+      as: id,
+      own: name,
+      above: [],
       read: () => session.call('cadflow.partStudio.partGeometry', { part: id }),
     }));
-  return leaves((await session.call('cadflow.assembly.tree', {})).instances).map(({ id, name, path }) => ({
-    id,
-    name,
-    read: () => session.call('cadflow.assembly.partGeometry', { path }),
-  }));
+  const inside = (rows: Instance[], above: Body['above']): Body[] =>
+    rows.flatMap((row) => {
+      if (row.suppressed) return [];
+      const { path } = row;
+      const it = { id: idOf(row), name: [...above.map(({ own }) => own), row.name].join(' / '), own: row.name };
+      if (row.instances) return inside(row.instances, [...above, it]);
+      return [{ ...it, above, as: { path }, read: () => session.call('cadflow.assembly.partGeometry', { path }) }];
+    });
+  return inside((await session.call('cadflow.assembly.tree', {})).instances, []);
 }
 
-/** Those of `all` with the names or ids given, or all of them when none is. */
+/** Those of `all` with the names or ids given, or all of them when none is. A sub-assembly stands for every part in it. */
 export function chosen(all: Body[], names: string[] | undefined): Body[] {
   if (!names) return all;
-  return names.map((name) => {
-    const found = all.filter((each) => each.id === name || each.name === name);
-    if (found.length === 1) return found[0]!;
+  const known = new Map(all.flatMap((body) => [...body.above, body]).map((each) => [each.id, each]));
+  const found = names.map((name) => {
+    // The names that say where a thing is come before those that several can share.
+    const exact = [...known.values()].filter((each) => each.id === name || each.name === name);
+    const fits = exact.length > 0 ? exact : [...known.values()].filter(({ own }) => own === name);
+    if (fits.length === 1) return fits[0]!.id;
     throw new ToolError(
       'not-found',
-      found.length === 0
-        ? `Nothing here is named ${name}. There is ${all.map((each) => each.name).join(', ') || 'no part'}.`
-        : `${found.length} are named ${name}. Give the id of the one you mean: ${found.map(({ id }) => id).join(', ')}.`,
+      fits.length === 0
+        ? `Nothing here is named ${name}. There is ${some(all, 50, '', (each) => each.name).join(', ') || 'no part'}.`
+        : `${fits.length} are named ${name}. Give the id of the one you mean: ${fits.map((each) => `${each.id} (${each.name})`).join(', ')}.`,
     );
   });
+  return all.filter((body) => [...body.above, body].some(({ id }) => found.includes(id)));
 }
 
 /** The items the agent's names stand for, once each is read again and still what it was. */
@@ -155,7 +190,7 @@ export async function selected(hands: Hands, info: DocumentInfo, items: Selected
   const [features, all] = [await featureNames(hands, info), await bodies(hands, info)];
   return items.map((item) => {
     if (item.kind === 'face' || item.kind === 'edge' || item.kind === 'vertex') {
-      const on = info.place === 'assembly' ? item.path?.at(-1) : item.part;
+      const on = bodyOf(item);
       return `${item.kind} ${itemLine(hands.refs.name(info.elementId, item), item, features, on ? { on: all.find(({ id }) => id === on)?.name ?? on } : {})}`;
     }
     const { kind, ...rest } = item;

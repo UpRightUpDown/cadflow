@@ -783,9 +783,11 @@ export function changesKit(world: PageWorld): void {
       return [];
     }
   }
+  // Without what was said before the step, nothing says which of these are the step's own.
   async function scriptErrors(elementId: string, before: string[] | null): Promise<string[]> {
+    if (!before) return [];
     await until(() => !onTab(elementId) || errorsSaid(elementId) !== null);
-    return onTab(elementId) ? [...new Set(errorsSaid(elementId))].filter((each) => !before?.includes(each)) : [];
+    return onTab(elementId) ? [...new Set(errorsSaid(elementId))].filter((each) => !before.includes(each)) : [];
   }
   const sameList = (list: unknown[], start: unknown[]) => start.length <= list.length && start.every((item, i) => list[i] === item);
   // Whether the undo list is `made`'s entries, newest first, on top of the whole list as it was

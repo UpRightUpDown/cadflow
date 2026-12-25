@@ -85,12 +85,16 @@ describe('Programs', () => {
     const time = clock();
     const programs = new Programs(folder(), { now: time.now });
     const first = programs.ask({ name: 'One', access: 'read' });
-    expect(await programs.ask({ name: 'Two', access: 'read' })).toMatchObject({ approved: false, reason: expect.stringMatching(/already waiting/) });
+    expect(await programs.ask({ name: 'Two', access: 'read' })).toMatchObject({
+      approved: false,
+      reason: expect.stringMatching(/already waiting/),
+      again: true,
+    });
     programs.decline();
-    expect(await first).toMatchObject({ approved: false });
+    expect(await first).toEqual({ approved: false, reason: 'The person turned it away.' });
     expect(programs.waiting).toBeNull();
     // A program turned away cannot ask again at once, so it cannot keep the request on screen.
-    expect(await programs.ask({ name: 'One', access: 'read' })).toMatchObject({ approved: false, reason: expect.stringMatching(/again/) });
+    expect(await programs.ask({ name: 'One', access: 'read' })).toMatchObject({ approved: false, reason: expect.stringMatching(/again/), again: true });
     time.pass(10_000);
     void programs.ask({ name: 'One', access: 'read' });
     expect(programs.waiting).not.toBeNull();

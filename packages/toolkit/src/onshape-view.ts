@@ -583,10 +583,10 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
   }
 
   // An item a package names: an id, or a part's name, in a Part Studio; in an Assembly an instance's
-  // id or name, or a face or edge of an instance by the instance's id or name at the top,
-  // { instance, id }, or its path from the top, { path, id }, as a picked Item has it. The answer
-  // names each by id, the way it was named.
-  type Item = string | { instance: string; id: string } | { path: string[]; id: string };
+  // id or name, or its path from the top, { path }, or a face or edge of an instance by the
+  // instance's id or name at the top, { instance, id }, or its path, { path, id }, as a picked
+  // Item has it. The answer names each by id, the way it was named.
+  type Item = string | { instance: string; id: string } | { path: string[]; id?: string };
   const named = (text: unknown) => typeof text === 'string' && text !== '';
   const items = (given: unknown): Item[] => {
     if (!Array.isArray(given)) throw new RangeError('Give the items as a list, such as ["JHD"].');
@@ -595,10 +595,10 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       const { instance, path, id } = (item ?? {}) as { instance?: unknown; path?: unknown; id?: unknown };
       if (named(id) && path === undefined && named(instance))
         return { instance: place() === 'assembly' ? itemId(instance as string) : (instance as string), id: id as string };
-      if (named(id) && instance === undefined && Array.isArray(path) && path.length > 0 && path.every(named))
-        return { path: path as string[], id: id as string };
+      if ((named(id) || id === undefined) && instance === undefined && Array.isArray(path) && path.length > 0 && path.every(named))
+        return { path: path as string[], ...(id === undefined ? {} : { id: id as string }) };
       throw new RangeError(
-        'Each item is an id, such as "JHD", or in an Assembly a face or edge of an instance, as { instance, id }, { path, id } or an Item the selection gives.',
+        'Each item is an id, such as "JHD", or in an Assembly an instance as { path }, or a face or edge of one as { instance, id }, { path, id } or an Item the selection gives.',
       );
     });
   };
@@ -619,16 +619,17 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     });
   }
   const pathOf = (item: Exclude<Item, string>) => ('path' in item ? item.path : [item.instance]);
-  const nameOf = (item: Item) => (typeof item === 'string' ? item : `${item.id} of ${pathOf(item).join(' > ')}`);
+  const nameOf = (item: Item) => (typeof item === 'string' ? item : `${item.id === undefined ? '' : `${item.id} of `}${pathOf(item).join(' > ')}`);
   // Onshape's selection for an item, made the way its own lists make one.
   function selectionOf(item: Item, kit: Highlights): Selection {
     let made: Selection | null;
     if (place() === 'assembly') {
       const occurrences = use('occurrencePaths') as { getOccurrenceFromPathString(path: string): unknown };
+      const occurrence = occurrences.getOccurrenceFromPathString(typeof item === 'string' ? item : pathOf(item).join('.'));
       made =
-        typeof item === 'string'
-          ? kit.selections.createSelectionForOccurrence(occurrences.getOccurrenceFromPathString(item))
-          : kit.selections.createSelectionFromDeterministicId(item.id, occurrences.getOccurrenceFromPathString(pathOf(item).join('.')));
+        typeof item === 'string' || item.id === undefined
+          ? kit.selections.createSelectionForOccurrence(occurrence)
+          : kit.selections.createSelectionFromDeterministicId(item.id, occurrence);
     } else {
       if (typeof item !== 'string') throw new RangeError('In a Part Studio, name an item by its id alone, such as "JHD".');
       made = kit.selections.createSelectionFromDeterministicId(item);

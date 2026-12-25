@@ -1003,6 +1003,12 @@ export interface TangentSettings {
 export type InstanceEntity = { instance: string; id: string } | { path: string[]; id: string } | Item;
 
 /**
+ * An instance in an Assembly: by its name or id at the top, as `tree` gives them, or as
+ * `{ path }`, the ids of the instances from the top down to it, which reaches inside sub-assemblies.
+ */
+export type InstanceRef = string | { path: string[] };
+
+/**
  * One of Onshape's measurements of what `measure` was given, as its Measure tool lists them. A
  * distance's `value` is in millimeters, with `from` and `to` the two points it runs between; a
  * length, diameter or radius is in millimeters, an angle in degrees and an area in square
@@ -1936,7 +1942,7 @@ export interface FunctionMap extends PackageFunctions {
   /** The same as `cadflow.assembly.partGeometry(instance)`. */
   'cadflow.assembly.partGeometry': { args: { instance: string } | { path: string[] }; result: PartGeometry };
   /** The same as `cadflow.assembly.massProperties(instances)`. */
-  'cadflow.assembly.massProperties': { args: { instances?: string[] }; result: MassProperties };
+  'cadflow.assembly.massProperties': { args: { instances?: InstanceRef[] }; result: MassProperties };
   /** The same as `cadflow.assembly.change(changes, { tab })`. */
   'cadflow.assembly.change': { args: { changes: AssemblyChange[]; tab?: string }; result: ChangeResult };
   /** The same as `cadflow.assembly.export(options)`. */
@@ -3204,12 +3210,13 @@ export interface AssemblyTools {
    */
   partGeometry(instance: { instance: string } | { path: string[] }): Promise<PartGeometry>;
   /**
-   * Answers the mass properties of instances at the top of the Assembly on screen together, by
-   * their names or ids as `tree` gives them, or of the whole Assembly when you give none, as Onshape's Mass
-   * properties tool works them out. Suppressed instances count for nothing.
+   * Answers the mass properties of instances of the Assembly on screen together, those at its top
+   * by their names or ids and those inside a sub-assembly by their paths, or of the whole Assembly
+   * when you give none, as Onshape's Mass properties tool works them out. Suppressed instances count
+   * for nothing.
    * @places assembly
    * @throws wrong-place The tab on screen is not an Assembly.
-   * @throws not-found An instance is not at its top by that name or id, or several have that name.
+   * @throws not-found The Assembly does not show an instance by that name, id or path, or several have that name.
    * @throws rejected Onshape could not work them out.
    * @throws not-available Onshape's page has changed and cadflow cannot read mass properties.
    * @throws failed Onshape did not answer in time, or refused the call. The message says why.
@@ -3218,7 +3225,7 @@ export interface AssemblyTools {
    * const { mass, centroid } = await cadflow.assembly.massProperties();
    * if (mass !== null) cadflow.log(`The Assembly weighs ${mass} kg, centered at ${centroid.join(', ')} mm.`);
    */
-  massProperties(instances?: string[]): Promise<MassProperties>;
+  massProperties(instances?: InstanceRef[]): Promise<MassProperties>;
   /**
    * Changes the Assembly on screen with one step: the changes, in order. It works as
    * `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back,
@@ -3269,12 +3276,12 @@ export interface AssemblyTools {
 
 /**
  * Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its
- * id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its
- * name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included. A
+ * id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance as an
+ * `InstanceRef`, or a face or edge of one as an `InstanceEntity`, a picked `Item` included. A
  * text that is no part's or instance's name is read as an id, such as a face's, and one that
  * several have throws `not-found`. The answer gives ids.
  */
-export type ViewItem = string | InstanceEntity;
+export type ViewItem = InstanceRef | InstanceEntity;
 
 /** How `view.highlight` draws its items. */
 export interface HighlightOptions {
