@@ -85,7 +85,7 @@ describe('registerBrowserCommands', () => {
       expect(set).toEqual([['aaaaaaaaaaaaaaaaaaaaaaaa', 10, 'read']]);
     });
 
-    it('offers every choice for the document but the one already made for it, even one that matches the program's own', () => {
+    it('offers every choice for the document but the one already made for it', () => {
       const { commands } = setUp();
       expect(['outside.readHere', 'outside.askHere', 'outside.allowHere'].filter((id) => commands.available(id))).toEqual([
         'outside.readHere',
