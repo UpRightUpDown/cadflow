@@ -109,6 +109,8 @@ describe('browserSignIn', () => {
     const redirect = asked.get('redirect_uri')!;
     const state = asked.get('state')!;
     expect((await visit(redirect, { code: 'forged', state: 'guess' })).status).toBe(400);
+    // As long as the real one in characters, and longer in bytes.
+    expect((await visit(redirect, { code: 'forged', state: 'é'.repeat(state.length) })).status).toBe(400);
     expect((await visit(redirect, { error: 'access_denied' })).status).toBe(400);
     expect((await visit(redirect, { state })).status).toBe(400);
     expect((await visit(redirect, { code: 'forged', state }, { method: 'POST' })).status).toBe(404);
@@ -145,11 +147,11 @@ describe('browserSignIn', () => {
     const stopped = AbortSignal.abort();
     const none = browserSignIn(new URL('https://login.acme.example/'), { name: 'Acme', open: async () => {}, signal: stopped });
     expect(await codeOf(none)).toBe('canceled');
-    const broken = browserSignIn(new URL('https://login.acme.example/'), {
-      name: 'Acme',
-      open: () => Promise.reject(new Error('No browser.')),
-      signal: new AbortController().signal,
-    });
-    expect(await codeOf(broken)).toBe('failed');
+    const site = new URL('https://login.acme.example/');
+    const broken = browserSignIn(site, { name: 'Acme', open: () => Promise.reject(new Error('No browser.')), signal: new AbortController().signal });
+    await expect(broken).rejects.toThrow('No browser.');
+    // Even a browser that never says it opened does not outlast the time limit.
+    const stuck = browserSignIn(site, { name: 'Acme', open: () => new Promise(() => {}), signal: new AbortController().signal, limit: 20 });
+    expect(await codeOf(stuck)).toBe('timed-out');
   });
 });

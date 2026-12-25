@@ -127,7 +127,7 @@ Your host can read and write only its data folder and the folders the person cho
 
 ## Sign the person in
 
-A site that signs people in with OAuth takes the person's approval in their own browser, where they are already signed in. `cadflow.browser.signIn` opens the site's page there and answers the code it gives back, which your host exchanges for a token and keeps as a secret:
+A site that signs people in with OAuth takes the person's approval in their own browser, where they are already signed in. `cadflow.browser.signIn` opens the site's page there and answers the code it gives back, which your host exchanges for a token and keeps as a secret. The manifest declares the command `acme.connect` and the `secret` setting `acme.token`, and names the site in `browser` and `network`:
 
 ```ts host
 cadflow.commands.handle('acme.connect', async () => {

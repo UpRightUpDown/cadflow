@@ -40,7 +40,9 @@ export interface SignedIn {
 const signInLimit = 10 * 60_000;
 
 const secret = () => randomBytes(32).toString('base64url');
-const sameText = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const digest = (text: string) => createHash('sha256').update(text).digest();
+// By their digests, which are as long as each other whatever a forged one holds.
+const sameText = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
 const escaped = (text: string) =>
   text
     .replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -113,24 +115,22 @@ export async function browserSignIn(
       });
       stop = () => reject(canceled());
       signal.addEventListener('abort', stop, { once: true });
+      // It may have aborted while the server began to listen.
+      if (signal.aborted) stop();
       timer = setTimeout(() => reject(new OperationError('timed-out', 'The person did not finish the sign-in in time.')), limit);
       timer.unref();
     });
-    // It may settle while the browser opens; the await below reads it.
-    answer.catch(() => {});
     const asked = new URL(address);
     for (const [key, value] of Object.entries({
       response_type: 'code',
       redirect_uri: redirectUri,
       state,
-      code_challenge: createHash('sha256').update(codeVerifier).digest('base64url'),
+      code_challenge: digest(codeVerifier).toString('base64url'),
       code_challenge_method: 'S256',
     }))
       asked.searchParams.set(key, value);
-    await open(asked.href).catch((error: unknown) => {
-      throw new OperationError('failed', `The browser could not open: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-    });
-    return await answer;
+    // Together, so a browser that is slow to open keeps neither a cancel nor the time limit waiting.
+    return await Promise.race([answer, open(asked.href).then(() => answer)]);
   } finally {
     clearTimeout(timer);
     if (stop) signal.removeEventListener('abort', stop);

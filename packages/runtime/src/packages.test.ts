@@ -3438,7 +3438,7 @@ describe("the person's browser, for host code", () => {
     writeFileSync(
       join(folder, 'packages', 'signer', 'host.js'),
       `cadflow.commands.handle('signer.ask', async ({ how, url }) => {
-        try { return await cadflow.browser[how](url); } catch (e) { return { code: e.code }; }
+        try { return await cadflow.browser[how](url); } catch (e) { return { code: e.code, ...(e.code === 'failed' ? { message: e.message } : {}) }; }
       });`,
     );
     writeFileSync(join(folder, 'packages.json'), '{ "on": ["signer"] }');
@@ -3458,7 +3458,10 @@ describe("the person's browser, for host code", () => {
       hosts: { spawn: () => new FakeHostProcess() },
       desktop: {
         openTab: async () => 0,
-        openBrowser: async (url) => void opened.push(new URL(url)),
+        openBrowser: async (url) => {
+          if (url.includes('no-browser')) throw new Error('No program opens it.');
+          opened.push(new URL(url));
+        },
         tabs: () => [101],
         pageOf: (tab) => tab - 100,
         tabOf: (id) => id + 100,
@@ -3481,7 +3484,11 @@ describe("the person's browser, for host code", () => {
     const signedIn = ask('signIn');
     await answer(await next(2), { code: 'abc' });
     expect(await signedIn).toMatchObject({ code: 'abc', codeVerifier: expect.any(String), redirectUri: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/) });
-    for (const how of ['open', 'signIn'] as const) expect(await ask(how, 'https://acme.example/')).toEqual({ code: 'not-allowed' });
+    for (const how of ['open', 'signIn'] as const) {
+      expect(await ask(how, 'https://acme.example/')).toEqual({ code: 'not-allowed' });
+      const failed = { code: 'failed', message: 'The browser could not open: No program opens it.' };
+      expect(await ask(how, 'https://login.acme.example/no-browser')).toEqual(failed);
+    }
     expect(opened).toHaveLength(2);
   });
 

@@ -1440,7 +1440,9 @@ ${code}
           this.#browserOpened.set(id, [...recent, now]);
           const open = (address: string) => {
             this.#log('info', id, `Opened a page of ${url.hostname} in the person's browser.`);
-            return desktop.openBrowser(address);
+            return desktop.openBrowser(address).catch((error: unknown) => {
+              throw new OperationError('failed', `The browser could not open: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+            });
           };
           if (request.name === 'browser.open') {
             await open(url.href);
