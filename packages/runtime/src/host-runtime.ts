@@ -230,6 +230,10 @@ const bootstrap = `'use strict';
         partGeometry: pageOnlyAsync('assembly.partGeometry'),
         tree: pageOnlyAsync('assembly.tree'),
       }),
+      browser: freeze({
+        open: (url) => ask('service', { request: { name: 'browser.open', url: S(url) } }),
+        signIn: (url) => ask('service', { request: { name: 'browser.signIn', url: S(url) } }),
+      }),
       clipboard: freeze({
         writeText: pageOnlyAsync('clipboard.writeText'),
       }),

@@ -17,7 +17,7 @@ An install or update finishes whole or changes nothing. A release is unpacked in
 
 Installing turns the package on in the same step. What could stop that is checked before anything moves, so taking an install back touches nothing but cadflow's own edit to `packages.json`. What the person agrees to is named by a review value made from where the package comes from and what it holds, so a release or folder that changed after the review is refused.
 
-What a package asks for is made from its manifest by one function, `reachesOf`. An update applies by itself only when it asks for no kind the installed version did not, and each data folder, chosen folder, network host and program is a kind of its own. A folder the person picked is loaded in place and listed in `packages.json`, never copied, so cadflow neither updates nor deletes it.
+What a package asks for is made from its manifest by one function, `reachesOf`. An update applies by itself only when it asks for no kind the installed version did not, and each data folder, chosen folder, network host, site for the browser and program is a kind of its own. A folder the person picked is loaded in place and listed in `packages.json`, never copied, so cadflow neither updates nor deletes it.
 
 A setting's value is kept under its id in `settings.json`, so it survives an update without help. Removing a package clears its secrets and the value of every setting under its id, except those under another listed package's longer id, so values an earlier version declared go too. packages.json changes and its folder moves aside first, since those can be put back; its values and secrets are cleared before the package is gone, since a package installed later can take its id. If any step fails, the package stays installed and removing it again finishes the job.
 
@@ -49,6 +49,10 @@ The main process watches what neither wall does: a host that stops answering, or
 A chosen folder is checked twice: as a setting's value, and again when the host starts, by its real path. Neither the user folder, whose `control.json` holds outside control's token, nor the profile, which holds the Onshape sign-in, can be inside one.
 
 A file the person picks in a host's dialog (`files.pick`) is reached through the main process, not the host's own process. Node's permission model fixes a process's files when it starts, so giving the host the path would mean restarting it and losing what it was doing. The main process shows the dialog, keeps the path, and gives the host a number that only that host's reads and writes take; the number is forgotten when the host stops. A file picked to open can only be read, and a file picked to save can be written too. A file inside the user folder or the profile is refused, as for a chosen folder.
+
+### The person's browser
+
+A package signs the person in through their own browser (`browser.signIn`), because a site trusts the browser they already use and many refuse a sign-in in an embedded one. The main process does all of it, so a host needs no port of its own and never sees another sign-in's answer. It opens the address only at a host the manifest names, over HTTPS or on this computer, so no package can hand the system another kind of address, which could start a program. It listens on `127.0.0.1` alone, on a port the system picks, for one answer. Any program or page on this computer can reach that port, so an answer counts only under the listener's own name, which keeps out a site whose name was pointed here, and with the `state` that only the opened address holds. The PKCE verifier stays in cadflow until the answer comes, so a code seen on its way is of no use to anyone else. The package makes the exchange itself, through `cadflow.net` and its own ask. Listening ends with the answer, a new sign-in of the same package, its host stopping, or the time limit.
 
 ### Progress notes
 

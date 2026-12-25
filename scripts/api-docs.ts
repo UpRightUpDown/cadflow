@@ -205,9 +205,9 @@ const codePages = [
   },
   {
     slug: 'host',
-    title: 'Files, the network and programs',
-    description: "What host code reaches as its manifest asks: files, the network and the person's programs.",
-    namespaces: ['files', 'net', 'programs'],
+    title: 'Files, the network, the browser and programs',
+    description: "What host code reaches as its manifest asks: files, the network, the person's own browser and their programs.",
+    namespaces: ['files', 'net', 'browser', 'programs'],
   },
 ];
 

@@ -2046,6 +2046,65 @@ export interface Files {
   remove(path: string): Promise<void>;
 }
 
+/** What `browser.signIn` answers: the code the site gave, and what its token endpoint asks for beside it. */
+export interface SignInCode {
+  /** The authorization code. It works once and not for long, so exchange it at once. */
+  code: string;
+  /** The PKCE verifier, for the token endpoint's `code_verifier`. */
+  codeVerifier: string;
+  /** The address the site sent the browser back to, for the token endpoint's `redirect_uri`. */
+  redirectUri: string;
+}
+
+/**
+ * The person's own browser, where they are signed in to other sites, for host code. It opens
+ * only the sites your manifest names in `asks.browser`, over HTTPS, or over HTTP at `127.0.0.1` and
+ * `localhost`. A package opens at most ten pages a minute.
+ */
+export interface Browser {
+  /**
+   * Opens a page in the person's own browser, such as a thread or an order your package made for
+   * them. For a page inside cadflow, use `cadflow.tabs.open`.
+   * @places app
+   * @throws not-allowed Your manifest does not name the address's host in `asks.browser`, the address is not HTTPS or HTTP on this computer, or your package opened ten pages in the last minute.
+   * @throws invalid-args The address cannot be read.
+   * @throws failed The browser could not open.
+   * @throws not-available Page code called it: the browser opens only from host code.
+   * @example
+   * await cadflow.browser.open('https://example.com/orders/12');
+   */
+  open(url: string): Promise<null>;
+  /**
+   * Signs the person in to a site in their own browser with OAuth, and answers the code to exchange
+   * for a token. Give the site's authorization address with your `client_id` and whatever else it
+   * asks for, such as `scope`. cadflow adds `response_type`, `redirect_uri`, `state` and a PKCE
+   * challenge, listens on a port of this computer for the site's one answer, and stops listening
+   * once it has it. Register `http://127.0.0.1/callback` as your redirect address: the port differs
+   * each time, which such sites allow for an address on this computer.
+   *
+   * The person has ten minutes. A new sign-in of your package ends the one before it, and so does
+   * your package stopping. Never put a client secret in a package: anyone can read its code.
+   * @places app
+   * @throws declined The person refused the sign-in.
+   * @throws canceled Another sign-in of your package began, or your package stopped.
+   * @throws timed-out The person did not finish within ten minutes.
+   * @throws not-allowed Your manifest does not name the address's host in `asks.browser`, the address is not HTTPS or HTTP on this computer, or your package opened ten pages in the last minute.
+   * @throws invalid-args The address cannot be read.
+   * @throws failed The browser could not open, or the site could not sign the person in. The message says why.
+   * @throws not-available Page code called it: the browser opens only from host code.
+   * @example
+   * const { code, codeVerifier, redirectUri } = await cadflow.browser.signIn('https://example.com/authorize?client_id=acme');
+   * const fields = { grant_type: 'authorization_code', client_id: 'acme', code, code_verifier: codeVerifier, redirect_uri: redirectUri };
+   * const answer = await cadflow.net.fetch('https://example.com/token', {
+   *   method: 'POST',
+   *   headers: { 'content-type': 'application/x-www-form-urlencoded' },
+   *   body: Object.entries(fields).map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('&'),
+   * });
+   * if (answer.ok) await cadflow.secrets.set('acme.token', JSON.parse(answer.text).access_token);
+   */
+  signIn(url: string): Promise<SignInCode>;
+}
+
 /** The network, in host code. Your host code reaches only the hosts your manifest's `asks` names in `network`. */
 export interface Network {
   /**
@@ -4371,6 +4430,8 @@ export interface Cadflow {
   readonly net: Network;
   /** Run the programs your manifest names, in host code. */
   readonly programs: Programs;
+  /** Open pages of the sites your manifest names in the person's own browser, and sign them in there, in host code. */
+  readonly browser: Browser;
   /** Copy text to the system's clipboard, in page code. */
   readonly clipboard: Clipboard;
   /**
