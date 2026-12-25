@@ -38,6 +38,7 @@
   "devDependencies": {
     "@cadflow/api": "*",
     "@cadflow/contracts": "*",
+    "@cadflow/featurescript": "*",
     "@cadflow/runtime": "*",
     "@electron/fuses": "^1.8.0",
     "@types/node": "^24.19.2",
