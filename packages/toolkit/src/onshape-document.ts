@@ -12,6 +12,7 @@ import {
   inDocument,
   Missing,
   oneNamed,
+  opening,
   piecesIn,
   sendToOnshape,
   shapeless,
@@ -145,6 +146,7 @@ export function documentKit(world: PageWorld) {
   // The connection of the tab on screen, which its tables subscribe and edit on.
   function elementConnection(): unknown {
     const controller = documentController();
+    if (controller.elementConnection == null) throw opening();
     if (!has(controller.elementConnection, 'callAndPromise', 'getObservableForMessageType')) throw shapeless();
     return controller.elementConnection;
   }

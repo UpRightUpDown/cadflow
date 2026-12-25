@@ -9,7 +9,7 @@ sidebar:
 
 ## Tabs
 
-- **Showing a tab** is the AngularJS `StateService.goToElement(elementId)`, as Onshape's tab bar calls it. The page drops the element's connection and makes the next tab's, so for a moment there is none.
+- **Showing a tab** is the AngularJS `StateService.goToElement(elementId)`, as Onshape's tab bar calls it. The page drops the element's connection and makes the next tab's, which can take many seconds, so `showTab` waits for it.
 - **A tab shown too early stays empty.** Onshape sends no text for a Feature Studio opened before it has answered the calls of the tab before it, and never sends it later. So `showTab` waits until no call waits for its answer in `elementConnection.connection.waitingPromises` before it moves, and again until every call made for the new tab has its answer.
 - **A new Feature Studio** is the document controller's `insertNewBuiltinTab(3, undefined, undefined, true)`, whose last argument keeps the tab on screen, and its name is the tab manager's `renameElement`.
 

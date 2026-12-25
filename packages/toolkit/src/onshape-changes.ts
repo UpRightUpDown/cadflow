@@ -15,6 +15,7 @@ import {
   has,
   Missing,
   oneNamed,
+  opening,
   sendToOnshape,
   shapeless,
   studioOf,
@@ -184,7 +185,7 @@ export function changesKit(world: PageWorld): void {
     // The connection the document's own dialogs use, the same in a Part Studio and an Assembly.
     connection: () => {
       const connection = (use('documentController') as Any).elementConnection;
-      if (connection == null) throw new Missing('Not found.');
+      if (connection == null) throw opening();
       const raw = (connection as Any).connection as Any | undefined;
       if (!has(connection, 'callAndPromise', 'send') || !has(raw, 'getMessagesToServerObservable') || typeof raw?.waitingPromises !== 'object')
         throw shapeless();

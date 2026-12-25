@@ -37,7 +37,15 @@ const classes = Object.fromEntries(
 const nameOf = (message: unknown) => (message as { getMessageName(): string }).getMessageName();
 
 function page(
-  options: { canEdit?: boolean; canCopy?: boolean; editing?: boolean; drops?: boolean; compiles?: (text: string) => Fields[]; paneOpen?: boolean } = {},
+  options: {
+    canEdit?: boolean;
+    canCopy?: boolean;
+    editing?: boolean;
+    drops?: boolean;
+    compiles?: (text: string) => Fields[];
+    paneOpen?: boolean;
+    opensIn?: number;
+  } = {},
 ) {
   let tab = ps;
   let workspace = 'w1';
@@ -210,15 +218,14 @@ function page(
       },
       injector: {
         StateService: {
-          // The page has no connection for a moment, then asks for the new tab's contents.
+          // The new tab is on screen before the page has a connection for it, then asks for its contents.
           goToElement: (id: string) => {
+            const opensIn = options.opensIn ?? 50;
             controller.elementConnection = null;
-            setTimeout(() => {
-              tab = id;
-              controller.elementConnection = connection;
-            }, 60);
-            setTimeout(() => (waiting.loads = {}), 100);
-            setTimeout(() => delete waiting.loads, 400);
+            setTimeout(() => (tab = id), 10);
+            setTimeout(() => (controller.elementConnection = connection), opensIn);
+            setTimeout(() => (waiting.loads = {}), opensIn + 50);
+            setTimeout(() => delete waiting.loads, opensIn + 350);
           },
         },
       },
@@ -264,6 +271,25 @@ describe('featureScriptKit', () => {
     expect([on.waiting, done]).toEqual([{ old: {}, loads: {} }, false]);
     expect(await settled(shown)).toEqual({ value: { elementId: gears, name: 'Gears', type: 'featureStudio' } });
     expect(on.waiting).toEqual({ old: {} });
+  });
+
+  it('waits for a tab that Onshape is slow to open, and says it is busy until then', async () => {
+    const on = page({ opensIn: 14_000 });
+    on.show(gears);
+    const shown = on.call('document.showTab', { tab: ps, from: 'w1' });
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(await on.call('partStudio.source')).toMatchObject({ error: { code: 'busy' } });
+    // Asked for again, the tab on screen is still not one to work in.
+    const again = on.call('document.showTab', { tab: ps, from: 'w1' }) as Promise<unknown>;
+    let done = false;
+    void again.then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(on.waiting).toEqual({ loads: {} });
+    expect(await settled(shown)).toEqual({ value: { elementId: ps, name: 'Part Studio 1', type: 'partStudio' } });
+    expect(on.waiting).toEqual({});
+    expect(await again).toMatchObject({ value: { elementId: ps } });
   });
 
   it('leaves the tab where a feature is open for editing, or another workspace opened', async () => {

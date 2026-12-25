@@ -136,8 +136,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     if (model().get('canEdit') !== true) throw fail('cannot-edit', `You can only view this document, so cadflow cannot ${what}.`);
   };
 
-  // The calls the page waits on Onshape to answer, by message, or null while the page has no
-  // connection for a tab, as in the middle of a change of tabs.
+  // The calls the page waits on Onshape to answer, by message, or null while Onshape is opening the tab.
   const unanswered = (): string[] | null => {
     const connection = documentController().elementConnection as { connection?: { waitingPromises?: unknown } | null } | null | undefined;
     if (connection == null || connection.connection == null) return null;
@@ -155,27 +154,33 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       .map((tab) => ({ id: String(tab.get('elementId')), name: String(tab.get('name')), type: kinds[tab.get('elementType') as number] ?? 'other' }));
     const id = oneNamed(args.tab, tabs, ['tab', 'tabs'], 'This document');
     const { name, type } = tabs.find((tab) => tab.id === id)!;
-    if (tabId() !== id) {
+    const shows = () => {
+      try {
+        return tabId() === id;
+      } catch {
+        return false;
+      }
+    };
+    const late = `Onshape shows ${name} but has not finished loading it. Try again in a moment.`;
+    let before: string[] | undefined;
+    if (!shows()) {
       if (active().get('idEditingFeature') || active().get('isOperationInProgress'))
         throw fail('busy', 'A feature, sketch or mate is open for editing in Onshape. Close it, then try again.');
       await until(() => unanswered()?.length === 0, 2000);
-      const before = new Set(unanswered());
+      before = unanswered() ?? [];
       // What it answers is not waited on: the tab it shows is checked below.
       Promise.resolve(call(use('tabNavigation'), 'goToElement', id)).catch(() => {});
-      const shows = () => {
-        try {
-          return tabId() === id;
-        } catch {
-          return false;
-        }
-      };
       if (!(await until(shows, showsWithin))) throw fail('failed', `Onshape did not show ${name} in time.`);
-      // Onshape asks for the tab's contents a moment after it shows the tab.
-      await until(() => unanswered()?.some((call) => !before.has(call)) === true, 300);
-      if (!(await until(() => unanswered()?.every((call) => before.has(call)) === true, showsWithin)))
-        throw fail('failed', `Onshape did not load ${name} in time.`);
-      if (!shows()) throw fail('wrong-place', `Another tab was opened while Onshape showed ${name}.`);
     }
+    if (!(await until(() => unanswered() !== null, worksWithin))) throw fail('busy', late);
+    if (before) {
+      const earlier = new Set(before);
+      const asked = () => unanswered()?.filter((call) => !earlier.has(call)).length;
+      // Onshape asks for the tab's contents a moment after it shows the tab.
+      await until(() => asked() !== 0, 300);
+      if (!(await until(() => asked() === 0, worksWithin))) throw fail('busy', late);
+    }
+    if (!shows()) throw fail('wrong-place', `Another tab was opened while Onshape showed ${name}.`);
     return { elementId: id, name, type };
   }
 

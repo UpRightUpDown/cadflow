@@ -40,6 +40,8 @@ export class Failure extends Error {
   }
 }
 export const fail = (code: string, message: string) => new Failure(code, message);
+/** The answer of a call that finds the tab on screen without its connection, which `connected` below tells of. */
+export const opening = () => fail('busy', 'Onshape is still opening this tab. Try again in a moment.');
 /**
  * When to ask Onshape again after its 429 `error`, as its Retry-After names the wait: a number of
  * seconds or a date. Onshape's services give headers as an object with `get`, and its `$http` as a
@@ -365,11 +367,19 @@ export function pageWorld(root: unknown = globalThis) {
       return undefined;
     }
   }
-  /** Whether a document is open with its tab on screen and what the tab shows has loaded, so the self-test can run. */
+  // Whether Onshape has connected the tab on screen to its server. It shows a tab before that and
+  // reads its display cache on disk in between, which can take many seconds on a busy computer.
+  function connected(): boolean {
+    const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller;
+    const controller = has(found, 'getOpenDocumentController') ? (call(found, 'getOpenDocumentController') as Any | null) : null;
+    // Where the page has changed, the pieces that use the connection fail the self-test, and readiness goes on.
+    return controller == null || !('elementConnection' in controller) || controller.elementConnection != null;
+  }
+  /** Whether a document is open with its tab on screen and connected, and what the tab shows has loaded, so the self-test can run. */
   function ready(): boolean {
     try {
       const element = shown() as { featuresInitialized?: unknown } | undefined;
-      if (element === undefined) return false;
+      if (element === undefined || !connected()) return false;
       // A Part Studio's feature list, and with it its part list, reads empty until Onshape has loaded
       // it and set its own flag. An empty Part Studio still lists its default features, so it is set
       // there too. Without the flag the featureList piece fails the self-test, and readiness goes on.
