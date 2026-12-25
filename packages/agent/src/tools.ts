@@ -1,9 +1,8 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import type { Change, DocumentInfo, FeatureTypeParameter, Item, PartGeometry, Point } from '@cadflow/api/cadflow.d.ts';
 import { CadflowError } from '@cadflow/client/client';
 import { docsRead, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
+import { codeFile, readCodeFile, writeCodeFile } from './code-file.ts';
 import { mostHighlights, type Picture, pictures, viewNames } from './looking.ts';
 import {
   aKindOf,
@@ -131,32 +130,6 @@ const reported = ({ session }: Hands, what: () => Promise<string>) =>
     );
 
 const numbered = (lines: string[], from: number) => lines.map((line, i) => `${from + i}\t${line}`).join('\n');
-
-// Only FeatureScript goes between a file and a studio: this program can reach files its agent may not.
-const codeFile = z
-  .string()
-  .refine((path) => isAbsolute(path) && /\.fs$/i.test(path), 'Give the full path of a .fs file')
-  .optional();
-
-/** The code in a file, with the line ends Onshape uses. */
-function codeIn(file: string): string {
-  try {
-    return readFileSync(file, 'utf8')
-      .replace(/^\uFEFF/, '')
-      .replaceAll('\r\n', '\n');
-  } catch (error) {
-    throw new ToolError('not-found', `${file} could not be read: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
-
-function keepCode(file: string, text: string): void {
-  try {
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, text);
-  } catch (error) {
-    throw new ToolError('failed', `${file} could not be written: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
 
 export const tools: Record<string, Tool> = {
   outline: tool(
@@ -291,26 +264,22 @@ export const tools: Record<string, Tool> = {
       from: z.int().min(1).default(1).describe('The first line'),
       lines: z.int().min(1).max(500).default(300).describe('How many lines'),
       find: z.string().optional().describe('Show only the lines that hold this text, from the first line on'),
-      file: codeFile.describe('A .fs file to save the whole code in, by its full path, in place of what it holds. The answer then leaves the code out'),
     },
-    async (hands, { tab: named, from, lines: most, find, file }) => {
+    async (hands, { tab: named, from, lines: most, find }) => {
       const info = await hands.session.at(named);
       mustBe(info, 'featureStudio', 'partStudio');
       const studio = info.place === 'featureStudio' ? await hands.session.call('cadflow.featureStudio.read', {}) : null;
       const text = (studio?.text ?? (await hands.session.call('cadflow.partStudio.source', {}))).replaceAll('\r\n', '\n');
       if (studio) hands.versions.set(info.elementId, studio.version);
       const all = text.split('\n');
-      if (file !== undefined) keepCode(file, text);
       const shown =
-        file !== undefined
-          ? `Saved in ${file}.`
-          : find === undefined
-            ? numbered(all.slice(from - 1, from - 1 + most), from)
-            : some(
-                all.flatMap((line, i) => (i >= from - 1 && line.includes(find) ? [`${i + 1}\t${line}`] : [])),
-                most,
-                'Search from a later line.',
-              ).join('\n');
+        find === undefined
+          ? numbered(all.slice(from - 1, from - 1 + most), from)
+          : some(
+              all.flatMap((line, i) => (i >= from - 1 && line.includes(find) ? [`${i + 1}\t${line}`] : [])),
+              most,
+              'Search from a later line.',
+            ).join('\n');
       const says = studio
         ? studio.problems.length > 0
           ? ["Onshape's compiler says:", ...problemLines(studio.problems, { elementId: info.elementId, text })]
@@ -318,6 +287,24 @@ export const tools: Record<string, Tool> = {
         : [];
       return [`${info.elementName}, ${all.length} lines`, ...says, '', shown].join('\n');
     },
+  ),
+
+  save_code: tool(
+    "Saves a Feature Studio's whole code in a .fs file on this computer, without the code passing through you. It replaces what the file holds, edits you made there too: to keep those, save to another file and bring the two together. Its folder must be there.",
+    { tab, file: codeFile.describe('The full path of the .fs file') },
+    async ({ session, versions }, { tab: named, file }) => {
+      // Written only once the person is known to have stayed, or the file could get another studio's code.
+      const { info, text } = await session.here(async () => {
+        const at = await session.at(named);
+        mustBe(at, 'featureStudio');
+        const read = await session.call('cadflow.featureStudio.read', {});
+        versions.set(at.elementId, read.version);
+        return { info: at, text: read.text.replaceAll('\r\n', '\n') };
+      });
+      writeCodeFile(file, text);
+      return `Saved ${info.elementName}, ${text.split('\n').length} lines, in ${file}.`;
+    },
+    changed,
   ),
 
   write_code: tool(
@@ -335,13 +322,13 @@ export const tools: Record<string, Tool> = {
         .min(1)
         .optional()
         .describe('Replacements, in order. Each old text must stand in the code exactly once'),
-      file: codeFile.describe('A .fs file that holds the whole code, by its full path, in place of text'),
+      file: codeFile.optional().describe('A .fs file that holds the whole code, by its full path, in place of text'),
     },
     async (hands, { studio, text, edits, file }) => {
       if ([text, edits, file].filter((each) => each !== undefined).length !== 1) throw new ToolError('invalid-args', 'Give text, edits or file, one of them.');
-      const whole = file === undefined ? text : codeIn(file);
       const { session, versions } = hands;
       await session.inDocument();
+      const whole = file === undefined ? text : readCodeFile(file);
       const tabs = await session.call('cadflow.document.tabs', {});
       const called = tabs.filter(({ name, elementId }) => name === studio || elementId === studio);
       const studios = called.filter(({ type }) => type === 'featureStudio');
@@ -361,9 +348,11 @@ export const tools: Record<string, Tool> = {
         if (!made && versions.get(info.elementId) !== now.version)
           throw new ToolError(
             'stale',
-            versions.has(info.elementId)
-              ? 'The code changed since you read it. Call read_code, then write again.'
-              : 'Read the code first with read_code, so nothing in it is lost.',
+            file === undefined
+              ? versions.has(info.elementId)
+                ? 'The code changed since you read it. Call read_code, then write again.'
+                : 'Read the code first with read_code, so nothing in it is lost.'
+              : `${versions.has(info.elementId) ? 'The code in Onshape changed since you read it.' : 'You have not read the code in Onshape yet.'} Call save_code with another .fs file, bring what is new there into ${file}, then write again.`,
           );
         let text = whole ?? now.text.replaceAll('\r\n', '\n');
         for (const [i, { old, new: next }] of (edits ?? []).entries()) {

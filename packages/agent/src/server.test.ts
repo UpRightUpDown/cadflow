@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -238,27 +238,63 @@ test('an agent pairs once, and works again after cadflow restarts without asking
   expect(readdirSync(join(folder, 'agents'))).toEqual([expect.stringMatching(/^test-agent-\w{8}\.token$/)]);
 });
 
-test('code goes between a Feature Studio and a file, and only a .fs file', async () => {
+test('code goes between a Feature Studio and a .fs file', async () => {
   const { state, answer } = studio();
   Object.assign(state, { text: 'FeatureScript 3132;\r\n// from Onshape\r\n' });
   runOn((await fakeCadflow({ answer })).port);
   const call = await agent();
-  const file = join(folder, 'scripts', 'Gears.fs');
-  const read = await call('read_code', { tab: 'Gears', file });
-  expect(read).toContain(`Saved in ${file}.`);
-  expect(read).not.toContain('from Onshape');
+  const file = join(folder, 'Gears.fs');
+  expect(await call('save_code', { tab: 'Gears', file })).toBe(`Saved Gears, 3 lines, in ${file}.`);
   expect(readFileSync(file, 'utf8')).toBe('FeatureScript 3132;\n// from Onshape\n');
 
   writeFileSync(file, '\uFEFFFeatureScript 3132;\r\n// from the file\r\n');
-  expect(await call('write_code', { studio: 'Gears', file })).toContain('Written to Gears and committed.');
+  expect(await call('write_code', { studio: 'Gears', file })).toBe('Written to Gears and committed.');
   expect(state.text).toBe('FeatureScript 3132;\n// from the file\n');
-
   expect(await call('write_code', { studio: 'Gears', file, text: 'x' })).toMatch(/^ERROR invalid-args/);
-  expect(await call('write_code', { studio: 'Gears', file: join(folder, 'gone.fs') })).toMatch(/^ERROR not-found/);
-  for (const wrong of ['Gears.fs', join(folder, 'port.json')]) {
-    expect(await call('read_code', { file: wrong })).toMatch(/^ERROR invalid-args/);
-    expect(await call('write_code', { studio: 'Gears', file: wrong })).toMatch(/^ERROR invalid-args/);
+  writeFileSync(file, Buffer.from('FeatureScript 3132;', 'utf16le'));
+  writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), readFileSync(file)]));
+  expect(await call('write_code', { studio: 'Gears', file })).toMatch(/^ERROR failed: .* could not be read/);
+  expect(state.text).toBe('FeatureScript 3132;\n// from the file\n');
+});
+
+test('neither side of a file and its studio is lost', async () => {
+  const { state, answer } = studio();
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent();
+  const file = join(folder, 'Gears.fs');
+  writeFileSync(file, 'my edit\n');
+  // The answer never sends the agent to save over the file it wants to write.
+  const refused = await call('write_code', { studio: 'Gears', file });
+  expect(refused).toMatch(/^ERROR stale: You have not read the code in Onshape yet\. Call save_code with another \.fs file/);
+  expect(state.text).toBe('one\ntwo\n');
+  // The person opened another studio as it was read, so that one's code goes in no file.
+  Object.assign(state, { leavesAt: 'cadflow.featureStudio.read', leavesFor: 'featureStudio' });
+  expect(await call('save_code', { tab: 'Gears', file })).toMatch(/^ERROR moved/);
+  expect(readFileSync(file, 'utf8')).toBe('my edit\n');
+});
+
+test('only a .fs file on this computer is read or written, never through a link', async () => {
+  const { state, answer } = studio();
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent();
+  await call('read_code', { tab: 'Gears' });
+  const secret = join(folder, 'secret');
+  mkdirSync(secret);
+  const link = join(folder, 'link.fs');
+  // A junction needs no rights on Windows, where a link to a file does.
+  symlinkSync(secret, link, 'junction');
+  const wrong = ['Gears.fs', join(folder, 'port.json')];
+  if (process.platform === 'win32') wrong.push(String.raw`\\host\share\Gears.fs`, '//host/share/Gears.fs', join(folder, 'note.txt:Gears.fs'));
+  for (const file of wrong) {
+    expect(await call('save_code', { tab: 'Gears', file })).toMatch(/^ERROR invalid-args/);
+    expect(await call('write_code', { studio: 'Gears', file })).toMatch(/^ERROR invalid-args/);
   }
+  for (const [tool, args] of [
+    ['save_code', { tab: 'Gears' }],
+    ['write_code', { studio: 'Gears' }],
+  ] as const)
+    expect(await call(tool, { ...args, file: link })).toMatch(/^ERROR failed: .*it is a link or a folder, not a file/);
+  expect(state.text).toBe('one\ntwo\n');
 });
 
 test('an agent paired at Read is told what to ask for, and one that leaves takes its request to pair with it', async () => {

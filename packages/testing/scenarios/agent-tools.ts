@@ -106,8 +106,8 @@ try {
   assert.match(mended, /and committed\.$/);
 
   // The same code goes to a file and back, so a repository can keep it.
-  const script = join(app.run, 'scripts', 'Agent features.fs');
-  assert.match(await works('read_code', { tab: 'Agent features', file: script }), /Saved in /);
+  const script = join(app.run, 'Agent features.fs');
+  assert.match(await works('save_code', { tab: 'Agent features', file: script }), /^Saved Agent features, /);
   const kept = readFileSync(script, 'utf8');
   assert.match(kept, /^FeatureScript \d+;\n/);
   writeFileSync(script, `${kept}// Kept in a file.\n`);
