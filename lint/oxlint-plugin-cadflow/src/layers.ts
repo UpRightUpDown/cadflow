@@ -20,6 +20,7 @@ const allowed: Record<string, readonly string[]> = {
   ui: ['contracts'],
   contracts: [],
   api: [],
+  featurescript: [],
 };
 
 // Single modules a workspace may import from a layer it may not otherwise reach. The scenarios
