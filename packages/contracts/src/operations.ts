@@ -18,7 +18,7 @@ export const tab = z.object({
 export type Tab = z.infer<typeof tab>;
 
 /** Where a page is: `none` for a page that is not an Onshape document. */
-export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
+export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'featureStudio', 'drawing']);
 
 /** A picture, as tabs.screenshot and window.screenshot answer it. */
 export const screenshot = z.object({

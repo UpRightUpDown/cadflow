@@ -149,6 +149,7 @@ const placeNames: Record<string, string> = {
   partStudio: 'a Part Studio',
   assembly: 'an Assembly',
   variableStudio: 'a Variable Studio',
+  featureStudio: 'a Feature Studio',
   drawing: 'a Drawing',
   tab: "your package's own tab",
 };
@@ -185,6 +186,12 @@ const codePages = [
     namespaces: ['partStudio', 'propose'],
   },
   { slug: 'variable-studio', title: 'Variable Studios', description: "Read and change a Variable Studio's variables.", namespaces: ['variableStudio'] },
+  {
+    slug: 'feature-studio',
+    title: 'Feature Studios',
+    description: "Read and write a Feature Studio's FeatureScript, with what Onshape's compiler says of it.",
+    namespaces: ['featureStudio'],
+  },
   {
     slug: 'assembly',
     title: 'Assemblies',

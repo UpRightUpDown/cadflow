@@ -61,11 +61,11 @@ export const packageId = z
   .refine((id) => !reservedIds.includes(id.split('.')[0]!), 'That first word belongs to cadflow');
 
 /**
- * Where a command works. `onshape` is any Onshape document; `partStudio`, `assembly`, `variableStudio`
- * and `drawing` are the tab of the document on screen. `app` is anywhere, even with no document open: such a
+ * Where a command works. `onshape` is any Onshape document; `partStudio`, `assembly`, `variableStudio`,
+ * `featureStudio` and `drawing` are the tab of the document on screen. `app` is anywhere, even with no document open: such a
  * command runs in the package's host.
  */
-export const place = z.enum(['app', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
+export const place = z.enum(['app', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'featureStudio', 'drawing']);
 export type Place = z.infer<typeof place>;
 /** Each place as the person reads it. */
 export const placeNames: Record<Place, string> = {
@@ -74,6 +74,7 @@ export const placeNames: Record<Place, string> = {
   partStudio: 'Part Studios',
   assembly: 'Assemblies',
   variableStudio: 'Variable Studios',
+  featureStudio: 'Feature Studios',
   drawing: 'Drawings',
 };
 
@@ -96,7 +97,7 @@ const manifestCommand = z
     places: z
       .array(
         place.describe(
-          'onshape is any Onshape document; partStudio, assembly, variableStudio and drawing are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code',
+          'onshape is any Onshape document; partStudio, assembly, variableStudio, featureStudio and drawing are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code',
         ),
       )
       .min(1)

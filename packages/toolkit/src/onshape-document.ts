@@ -12,6 +12,7 @@ import {
   inDocument,
   Missing,
   oneNamed,
+  opening,
   piecesIn,
   sendToOnshape,
   shapeless,
@@ -22,7 +23,10 @@ import {
   type ToolkitFunction,
 } from './onshape-base.ts';
 
-export function documentKit(world: PageWorld): void {
+/** What the document kit lends the kits built on it: the open document's controller and bounded calls to Onshape. */
+export type DocumentReach = ReturnType<typeof documentKit>;
+
+export function documentKit(world: PageWorld) {
   type Units = { getAsGBTModelSettings(): { defaultUnits: { units: Record<number, string> } } };
   type Model = { get(key: string): unknown; getActiveElement(): unknown };
   const { use, btTs, messageClass } = world;
@@ -142,6 +146,7 @@ export function documentKit(world: PageWorld): void {
   // The connection of the tab on screen, which its tables subscribe and edit on.
   function elementConnection(): unknown {
     const controller = documentController();
+    if (controller.elementConnection == null) throw opening();
     if (!has(controller.elementConnection, 'callAndPromise', 'getObservableForMessageType')) throw shapeless();
     return controller.elementConnection;
   }
@@ -1126,4 +1131,5 @@ export function documentKit(world: PageWorld): void {
   };
 
   world.add({ pieces, functions });
+  return { documentController, elementConnection, until, bounded, ask };
 }
