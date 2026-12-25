@@ -819,7 +819,13 @@ test('a document that opens too late is not worked in, and its tab closes', asyn
 test('a tab of a document that shows too late leaves the agent where it was', async () => {
   const cadflow = browser();
   const { tabs, state, add, answer } = cadflow;
-  runOn((await fakeCadflow({ answer })).port);
+  let looks = 0;
+  const counted = (method: string, params: unknown) => {
+    const { id, tab } = params as { id?: unknown; tab?: number };
+    if (id === 'cadflow.document.info' && tab === 2) looks += 1;
+    return answer(method, params);
+  };
+  runOn((await fakeCadflow({ answer: counted })).port);
   const call = await agent(50_000);
   const mine = add('https://cad.onshape.com/documents/d/w/w/e/e1', true).studio!.state;
   await call('open', { url: 'https://cad.onshape.com/documents/other/w/w/e/e1' });
@@ -827,11 +833,14 @@ test('a tab of a document that shows too late leaves the agent where it was', as
   const change = { changes: [{ suppress: 'Hole 1' }] };
   expect(await opensTooLate(call, cadflow, 'https://cad.onshape.com/documents/other/w/w/e/e2', 'cadflow.document.showTab')).toContain('ERROR timed-out');
   expect(await call('change', change)).toContain('Done.');
+  // Once the tab shows, the late opening asks where it is, and has nothing left to ask after that.
+  const { state: theirs } = tabs[1]!.studio!;
+  const before = looks;
   state.answers();
-  await vi.waitFor(() => expect(tabs[1]!.studio!.state.elementName).toBe('Gears'));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await vi.waitFor(() => expect(looks).toBe(before + 1));
+  expect(theirs.elementName).toBe('Gears');
   expect(await call('change', change)).toContain('Done.');
-  expect([mine.changes.length, tabs[1]!.studio!.state.changes.length]).toEqual([2, 0]);
+  expect([mine.changes.length, theirs.changes.length]).toEqual([2, 0]);
 });
 
 test('code is written only over the code the agent read', async () => {
