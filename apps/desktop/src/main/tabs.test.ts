@@ -599,6 +599,59 @@ describe('a tab in a window of its own, asked for by id', () => {
 });
 
 describe('Tabs.load', () => {
+  it('opens a tab in the background with the size of the page on screen, which keeps the screen and the keyboard', async () => {
+    const strip = tabs();
+    const shown = await strip.open('https://example.com/');
+    const first = made.at(-1)!;
+    first.webContents.focus();
+    const { tab, loaded } = await strip.load('https://example.org/', true);
+    expect({ active: tab.active, loaded }).toEqual({ active: false, loaded: true });
+    expect(strip.list().map(({ id, active }) => ({ id, active }))).toEqual([
+      { id: shown.id, active: true },
+      { id: tab.id, active: false },
+    ]);
+    expect(made.at(-1)).toMatchObject({ visible: false, bounds: first.bounds, options: { webPreferences: { focusOnNavigation: false } } });
+    expect(first.options.webPreferences.focusOnNavigation).toBe(true);
+    expect(first.visible).toBe(true);
+    expect(keyboard).toBe(first);
+  });
+
+  it('gives the keyboard to a page that began in the background as it goes back, forward or loads again, only where an address would', async () => {
+    const strip = tabs();
+    const first = await strip.open('https://example.com/');
+    const { tab } = await strip.load('https://example.org/', true);
+    const view = made.at(-1)!;
+    let went = 0;
+    const go = () => void went++;
+    Object.assign(view.webContents, { reload: go, navigationHistory: { canGoBack: () => true, canGoForward: () => true, goBack: go, goForward: go } });
+    const ways = [() => strip.back(tab.id), () => strip.forward(tab.id), () => strip.reload(tab.id)];
+    // Out of sight, and in a window behind another, it leaves the keyboard alone.
+    mainFocused = true;
+    for (const way of ways) way();
+    strip.switch(tab.id);
+    mainFocused = false;
+    keyboard = null;
+    for (const way of ways) way();
+    expect([went, keyboard]).toEqual([6, null]);
+    mainFocused = true;
+    for (const way of ways) {
+      keyboard = null;
+      way();
+      expect(keyboard).toBe(view);
+    }
+    expect(first.id).not.toBe(tab.id);
+  });
+
+  it('shows a tab opened in the background when no page is on screen', async () => {
+    const strip = tabs();
+    await strip.open('https://example.com/');
+    // A new space shows no page.
+    strip.arrange({ type: 'create' });
+    await strip.load('https://example.org/', true);
+    expect(made.at(-1)).toMatchObject({ visible: true });
+    expect(made.at(-1)!.bounds).not.toBeNull();
+  });
+
   it('answers loaded once a page that sent itself elsewhere while loading loads where it went', async () => {
     let view!: FakeView;
     firstLoad = async (first) => {
@@ -756,6 +809,95 @@ describe('Tabs.pageOf and tabOf', () => {
     const unshown = strip.list()[1]!.id;
     expect(() => strip.pageOf(unshown)).toThrow(expect.objectContaining({ code: 'not-available', message: expect.stringContaining('switch to it first') }));
     expect(() => strip.pageOf(99)).toThrow(expect.objectContaining({ code: 'tab-not-found' }));
+  });
+
+  it('loads the page of a restored tab out of sight when it is asked for', async () => {
+    const strip = tabs();
+    strip.restore([
+      { url: 'https://example.com/', title: '' },
+      { url: 'https://example.org/', title: '' },
+    ]);
+    const [shown, unshown] = strip.list();
+    expect(tabOf(await strip.loadedPageOf(unshown!.id))).toBe(unshown!.id);
+    expect(made.at(-1)).toMatchObject({ url: 'https://example.org/', visible: false, loads: 1, options: { webPreferences: { focusOnNavigation: false } } });
+    await strip.loadedPageOf(unshown!.id);
+    expect(made.at(-1)!.loads).toBe(1);
+    expect(strip.activeId).toBe(shown!.id);
+    await expect(strip.loadedPageOf(99)).rejects.toMatchObject({ code: 'tab-not-found' });
+    strip.restore([{ url: 'https://example.com:6000/', title: '' }]);
+    firstLoad = async () => {
+      throw Object.assign(new Error('ERR_UNSAFE_PORT (-312)'), { errno: -312, code: 'ERR_UNSAFE_PORT' });
+    };
+    await expect(strip.loadedPageOf(strip.list().at(-1)!.id)).rejects.toMatchObject({ code: 'not-available' });
+  });
+
+  it('says that a tab closed while its page loads is gone, on screen or not', async () => {
+    const strip = tabs();
+    for (const background of [false, true]) {
+      let end!: () => void;
+      firstLoad = (view) => {
+        // As in Electron, closing a page ends its load, and the view has no page any more.
+        view.webContents.close = () => {
+          end();
+          Object.assign(view, { webContents: undefined });
+        };
+        return new Promise((_resolve, reject) => (end = () => reject(Object.assign(new Error('ERR_FAILED (-2)'), { errno: -2 }))));
+      };
+      const opening = strip.load('https://example.com/', background).catch((error: unknown) => error);
+      await vi.waitFor(() => expect(end).toBeDefined());
+      strip.close(strip.list().at(-1)!.id);
+      expect(await opening).toMatchObject({ code: 'tab-not-found' });
+    }
+  });
+
+  it('waits for the load under way of a page a call needs, and loads it again for a call after it failed out of sight', async () => {
+    const strip = tabs();
+    strip.restore([
+      { url: 'https://example.com/', title: '' },
+      { url: 'https://example.org/', title: '' },
+    ]);
+    const { id } = strip.list()[1]!;
+    const offline = Object.assign(new Error('ERR_INTERNET_DISCONNECTED (-106)'), { errno: -106, code: 'ERR_INTERNET_DISCONNECTED' });
+    const before = made.length;
+    let fail!: (error: Error) => void;
+    firstLoad = () => new Promise((_resolve, reject) => (fail = reject));
+    // Two calls made at once share one load, and hear of its failure.
+    const calls = [strip.loadedPageOf(id), strip.loadedPageOf(id)].map((call) => call.catch((error: unknown) => error));
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    fail(offline);
+    for (const call of calls) expect(await call).toMatchObject({ code: 'not-available', message: 'The page of that tab failed to load.' });
+    expect(made).toHaveLength(before + 1);
+    expect(strip.list()[1]).toMatchObject({ id, url: 'https://example.org/' });
+    // The next one loads it again, once more for both.
+    let land!: () => void;
+    firstLoad = () => new Promise((resolve) => (land = resolve));
+    const again = [strip.loadedPageOf(id), strip.loadedPageOf(id)];
+    let answered = false;
+    void Promise.race(again).then(() => (answered = true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(answered).toBe(false);
+    land();
+    const [one, other] = await Promise.all(again);
+    expect([one === other, tabOf(one!)]).toEqual([true, id]);
+    expect(made).toHaveLength(before + 2);
+    // A tab a program opened in the background that failed to load is loaded again too.
+    firstLoad = () => Promise.reject(offline);
+    const { tab, loaded } = await strip.load('https://example.net/', true);
+    expect(loaded).toBe(false);
+    expect(tabOf(await strip.loadedPageOf(tab.id))).toBe(tab.id);
+  });
+
+  it("gives a page that loads out of sight the size of the window's page area, though nothing is on screen", async () => {
+    const strip = tabs();
+    strip.restore([
+      { url: 'https://example.com/', title: '' },
+      { url: 'https://example.org/', title: '' },
+    ]);
+    const { bounds } = made.at(-1)!;
+    // A new space shows no page.
+    strip.arrange({ type: 'create' });
+    await strip.loadedPageOf(strip.list()[1]!.id);
+    expect(made.at(-1)).toMatchObject({ url: 'https://example.org/', visible: false, bounds });
   });
 
   it("keeps a closed tab's id for its page until the page is gone, so what it says as it closes is still its tab's", async () => {

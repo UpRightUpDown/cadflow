@@ -201,7 +201,7 @@ The answer has `markdown`, the reference, and `types`. Save `types` as `acme.d.t
 
 ## Let outside programs call a function
 
-An outside program can call a package's function with `functions.call`, in the tab on screen, once you allow it. To allow it, open the **Packages** screen and turn on **Outside programs can call its functions** under the package. An outside program cannot turn this on for itself:
+An outside program can call a package's function with `functions.call`, in the tab on screen or one it names, once you allow it. To allow it, open the **Packages** screen and turn on **Outside programs can call its functions** under the package. An outside program cannot turn this on for itself:
 
 ```sh
 cadflow call functions.call '{"id":"acme.features","args":{"failing":true}}'
@@ -215,10 +215,10 @@ A package you allowed is heard too: `events.read` gives the events its manifest 
 cadflow events --follow --name acme.turned
 ```
 
-The toolkit's functions need no allowing. An outside program calls them by the same names, in the Onshape document on screen, and a step it makes reaches `model.changing` with `outside` as its package:
+The toolkit's functions need no allowing. An outside program calls them by the same names, in the Onshape document on screen or in a tab it names, and a step it makes reaches `model.changing` with `outside` as its package:
 
 ```sh
 cadflow call functions.call '{"id":"cadflow.document.info"}'
 ```
 
-To make sure a call lands in the tab you mean, give its id from `tabs.list` as `tab`. The call then runs only while that tab is on screen, and answers `not-on-screen` otherwise.
+To make sure a call lands in the tab you mean, give its id from `tabs.list` as `tab`. The call then runs there, whichever tab is on screen.

@@ -1070,41 +1070,55 @@ export class PackagePages {
     });
   }
 
-  /** What the step of changes running in the tab on screen has done, from 0 to 1, said for the person. */
-  step(): { text: string; done: number } | null {
-    const step = this.#activePage()?.step;
+  // The page of the tab on screen while a step runs there, or with `elsewhere`, a page out of sight
+  // that an outside program changes, itself or by a package it called.
+  #stepping(elsewhere: boolean): PageState | undefined {
+    const shown = this.#activePage();
+    if (!elsewhere) return shown?.step ? shown : undefined;
+    return [...this.#pages.values()].find((page) => page !== shown && page.step && (page.step.package === 'outside' || page.step.outside?.length));
+  }
+
+  /** What the step of changes in the tab on screen has done, from 0 to 1, said for the person, or with `elsewhere`, one for an outside program in another. */
+  step(elsewhere: boolean): { text: string; done: number } | null {
+    const step = this.#stepping(elsewhere)?.step;
     if (!step) return null;
-    const who = step.package === 'outside' ? 'An outside program' : this.#names(step.package);
+    // Another tab is said first, as the bar cuts a long text off at its end.
+    const who = step.package === 'outside' ? `${elsewhere ? 'an' : 'An'} outside program` : this.#names(step.package);
     const where = { partStudio: 'the Part Studio', assembly: 'the Assembly', variableStudio: 'the Variable Studio' }[step.place];
-    return { text: `${who} is changing ${where}: ${step.done} of ${step.of}`, done: step.of === 0 ? 0 : step.done / step.of };
+    return {
+      text: `${elsewhere ? 'In another tab, ' : ''}${who} is changing ${where}: ${step.done} of ${step.of}`,
+      done: step.of === 0 ? 0 : step.done / step.of,
+    };
   }
 
-  /** Asks the step running in a page, the tab on screen unless named, to stop before its next change, and answers whether one runs. */
-  stopStep(pageId: number | null = this.activeId()): boolean {
-    const page = pageId === null ? undefined : this.#pages.get(pageId);
-    if (!page?.step) return false;
-    page.link.send({ type: 'stopStep' });
-    return true;
+  /** Asks the step that `step` tells of to stop before its next change, and answers whether one runs. */
+  stopStep(elsewhere: boolean): boolean {
+    const page = this.#stepping(elsewhere);
+    page?.link.send({ type: 'stopStep' });
+    return page !== undefined;
   }
 
   /**
-   * The newest call that has run a second in a page, the tab on screen unless named, or null. A
-   * shorter one is not counted, as the shell hears of a call only then.
+   * The newest call that has run a second in the tab on screen, or with `elsewhere`, a paired
+   * program's in another, or null. A shorter one is not counted, as the shell hears of a call only then.
    */
-  newestCall(pageId: number | null = this.activeId()): number | null {
-    let newest: number | null = null;
-    for (const [call, pending] of this.#calls) if (pending.page === pageId && pending.shown === null) newest = call;
-    return newest;
+  newestCall(elsewhere: boolean): number | null {
+    const active = this.activeId();
+    const found = [...this.#calls].findLast(
+      ([, { page, shown, outside }]) => shown === null && (elsewhere ? page !== active && outside.length > 0 : page === active),
+    );
+    return found?.[0] ?? null;
   }
 
   /**
-   * Ends a call for the person, who ran Stop, and answers whether it still ran. Its code in the
-   * page goes on, and what it answers later is dropped.
+   * Ends a call for the person, who ran Stop, and answers whether it still ran. The page takes back
+   * a change of it that waits for the person. Its code there goes on, and what it answers later is dropped.
    */
   stopCall(call: number): boolean {
     const pending = this.#calls.get(call);
     if (!pending) return false;
     this.#calls.delete(call);
+    this.#pages.get(pending.page)?.link.send({ type: 'stopCall', call });
     this.#wake(pending.page);
     this.#ended(pending);
     pending.reject(new OperationError('canceled', `${pending.name}: Stop what is running ended it before it finished.`));
@@ -1125,9 +1139,9 @@ export class PackagePages {
     );
   }
 
-  /** Whether the tab on screen shows an Onshape document, where packages run. */
-  onDocument(): boolean {
-    const page = this.#activePage();
+  /** Whether a page, the tab on screen unless named, shows an Onshape document, where packages run. */
+  onDocument(pageId?: number): boolean {
+    const page = pageId === undefined ? this.#activePage() : this.#pages.get(pageId);
     return page !== undefined && isOnshapeDocument(page.link.url());
   }
 
@@ -1176,11 +1190,11 @@ export class PackagePages {
   }
 
   /**
-   * Calls a package's function in the tab on screen for an outside program, or for a
-   * package's host code, named as `caller`, with the page's error codes.
+   * Calls a package's function in a page, the tab on screen unless named, for an outside program,
+   * or for a package's host code, named as `caller`, with the page's error codes.
    */
-  callFunction(id: string, args: JsonObject, caller?: string): Promise<unknown> {
-    return this.#ask(this.activeId(), id, true, (call) => ({ type: 'call', call, function: id, args, ...(caller ? { caller } : {}) }));
+  callFunction(id: string, args: JsonObject, { page = this.activeId(), caller }: { page?: number | null | undefined; caller?: string } = {}): Promise<unknown> {
+    return this.#ask(page, id, true, (call) => ({ type: 'call', call, function: id, args, ...(caller ? { caller } : {}) }));
   }
 
   /**

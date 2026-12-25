@@ -57,6 +57,8 @@ interface Entry {
   id: number;
   // A tab gets its page only when it first shows, so a start with many tabs is quick.
   view: WebContentsView | null;
+  /** The first load of its page while it is under way, which says whether the page loaded. */
+  loading?: Promise<boolean>;
   url: string;
   title: string;
   favicon?: string;
@@ -201,13 +203,21 @@ export class Tabs {
 
   /**
    * The id of a tab's page, or of the focused one without an id: how packages and the shell know
-   * a page. A tab gets its page when it first shows.
+   * a page. A tab gets its page when it first shows, or a function is called in it.
    */
   pageOf(id?: number): number {
     if (id === undefined && this.activeId === null) throw new OperationError('not-available', 'No tab is open.');
     const page = this.contentsOf(id);
     if (!page) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
     return page.id;
+  }
+
+  /** As pageOf, for a tab that need not be on screen: one that has no page yet, as after a restart, loads its page out of sight. */
+  async loadedPageOf(id: number): Promise<number> {
+    const entry = this.#entry(id);
+    const loaded = entry.view ? (entry.loading ?? true) : this.#createView(entry, true);
+    if (!(await loaded)) throw new OperationError('not-available', 'The page of that tab failed to load.');
+    return this.pageOf(id);
   }
 
   /** The page the focused pane shows, if it has one. */
@@ -224,17 +234,17 @@ export class Tabs {
 
   /**
    * Opens a tab as `open` does, and answers once its page has loaded, so a picture after it shows
-   * the page, or failed to: `loaded` says which.
+   * the page, or failed to: `loaded` says which. In the background it leaves the screen as it is.
    */
-  async load(url: string): Promise<{ tab: Tab; loaded: boolean }> {
-    const { id, loaded } = this.#open(url, {});
+  async load(url: string, background = false): Promise<{ tab: Tab; loaded: boolean }> {
+    const { id, loaded } = this.#open(url, { background });
     const ok = await loaded;
     return { tab: this.#describe(id), loaded: ok };
   }
 
   #open(url: string, options: { background?: boolean; pane?: number; at?: number; shown?: string }): { id: number; loaded: Promise<boolean> } {
     const entry = this.#add(url, options.shown);
-    const loaded = this.#createView(entry);
+    const loaded = this.#createView(entry, options.background);
     if (isPackageTab(url) && this.#places.has(this.#placeOf(entry))) this.#toWindow(entry, this.#places.get(this.#placeOf(entry)));
     else this.#place(entry, { pane: options.pane, index: options.at }, options.background);
     return { id: entry.id, loaded };
@@ -431,26 +441,38 @@ export class Tabs {
     if (live) void live.loadURL(url).catch(() => {});
     else void this.#createView(entry);
     this.layout();
-    // After Enter in the address bar the page has the keys, as in other browsers. A window in the
-    // background stays there: focusing its page would bring it forward.
-    if (entry.id === this.activeId && this.#window.isFocused()) this.#live(entry)?.focus();
+    this.#giveKeys(entry);
     this.#options.onChange();
     return this.#describe(entry.id);
   }
 
+  // After Enter in the address bar, Back, Forward or Reload the page has the keys, as in other
+  // browsers. A window in the background stays there: focusing its page would bring it forward.
+  #giveKeys(entry: Entry): void {
+    if (entry.id === this.activeId && this.#window.isFocused()) this.#live(entry)?.focus();
+  }
+
   // Each acts on the tab given, or the focused one.
   back(id?: number): void {
-    const history = this.contentsOf(id)?.navigationHistory;
-    if (history?.canGoBack()) history.goBack();
+    const entry = this.#target(id);
+    const history = this.#live(entry)?.navigationHistory;
+    if (!history?.canGoBack()) return;
+    history.goBack();
+    this.#giveKeys(entry);
   }
 
   forward(id?: number): void {
-    const history = this.contentsOf(id)?.navigationHistory;
-    if (history?.canGoForward()) history.goForward();
+    const entry = this.#target(id);
+    const history = this.#live(entry)?.navigationHistory;
+    if (!history?.canGoForward()) return;
+    history.goForward();
+    this.#giveKeys(entry);
   }
 
   reload(id?: number): void {
-    this.contentsOf(id)?.reload();
+    const entry = this.#target(id);
+    this.#live(entry)?.reload();
+    this.#giveKeys(entry);
   }
 
   stop(id?: number): void {
@@ -530,11 +552,15 @@ export class Tabs {
     this.#sync(null);
   }
 
+  #pageLayout() {
+    const { width, height } = this.#window.getContentBounds();
+    return pageLayout(this.#layout, { width, height, top: this.#options.top(), hidden: this.#options.hidden?.() ?? false });
+  }
+
   // `focus`: the tab to give the keyboard to, before the page that had it hides, so Chromium never
   // passes the keyboard to another pane's page on its own.
   #sync(focus: number | null): void {
-    const { width, height } = this.#window.getContentBounds();
-    const { panes: shown } = pageLayout(this.#layout, { width, height, top: this.#options.top(), hidden: this.#options.hidden?.() ?? false });
+    const { panes: shown } = this.#pageLayout();
     this.#shown = new Map(shown.map(({ tab, bounds }) => [tab, bounds]));
     this.#quiet(() => {
       for (const [tab, bounds] of this.#shown) {
@@ -655,21 +681,39 @@ export class Tabs {
     this.#update(background ? layout : show(layout, entry.id));
   }
 
-  #webPreferences(url: string) {
-    const common = { sandbox: true, contextIsolation: true, nodeIntegration: false };
+  #webPreferences(url: string, background: boolean) {
+    // Chromium gives the keyboard to a page as it loads, on screen or not.
+    const common = { sandbox: true, contextIsolation: true, nodeIntegration: false, focusOnNavigation: !background };
     if (isPackageTab(url)) return { ...common, partition: packageTabPartition, preload: this.#options.packagePreload };
     return { ...common, preload: this.#options.preload };
   }
 
-  // Whether the page loaded. One that fails to load still has its tab, showing Chromium's error page.
-  #createView(entry: Entry): Promise<boolean> {
-    const view = new WebContentsView({ webPreferences: this.#webPreferences(entry.url) });
+  // Whether the page loaded. One that fails to load still has its tab: on screen it shows Chromium's
+  // error page, and out of sight the tab gives the page up, so what needs it next loads it again.
+  #createView(entry: Entry, background = false): Promise<boolean> {
+    const view = new WebContentsView({ webPreferences: this.#webPreferences(entry.url, background) });
     entry.packaged = isPackageTab(entry.url);
     this.#attach(entry, view);
-    return view.webContents.loadURL(entry.url).then(
-      () => true,
-      (error: { errno?: number }) => (error.errno === aborted ? replaced(view.webContents) : false),
-    );
+    // Held, as the view has no page any more once it closed.
+    const contents = view.webContents;
+    const loading = contents
+      .loadURL(entry.url)
+      .then(
+        () => true,
+        (error: { errno?: number }) => (error.errno === aborted ? replaced(contents) : false),
+      )
+      .then((loaded) => {
+        // Closing a tab or the window ends the load of a page that is gone by now.
+        if (this.#entries.get(entry.id) !== entry || entry.view !== view) return loaded;
+        entry.loading = undefined;
+        if (!loaded && !entry.window && !this.#shown.has(entry.id)) {
+          this.#drop(entry);
+          this.#options.onChange();
+        }
+        return loaded;
+      });
+    entry.loading = loading;
+    return loading;
   }
 
   #attach(entry: Entry, view: WebContentsView): void {
@@ -687,7 +731,7 @@ export class Tabs {
       return {
         action: 'allow',
         outlivesOpener: true,
-        overrideBrowserWindowOptions: { webPreferences: this.#webPreferences(url) },
+        overrideBrowserWindowOptions: { webPreferences: this.#webPreferences(url, disposition === 'background-tab') },
         createWindow: (options) => {
           const child = this.#add(url);
           this.#attach(child, new WebContentsView(options as Electron.WebContentsViewConstructorOptions));
@@ -759,8 +803,10 @@ export class Tabs {
     });
   }
 
-  // Hidden until the layout shows it. At the bottom, so the shell's overlay stays above every page.
+  // Hidden until the layout shows it, and as large as all the pages on screen, so one that opens in
+  // the background lays itself out and can be drawn. At the bottom, so the shell's overlay stays above every page.
   #addView(view: WebContentsView): void {
+    view.setBounds(this.#pageLayout().area);
     view.setVisible(false);
     this.#window.contentView.addChildView(view, 0);
   }

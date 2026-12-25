@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { documentIdOf, elementAddress, elementIdOf, inWorkspace, isOnshapeDocument, placeOf, workspaceIdOf } from './onshape-address.ts';
+import { documentIdOf, elementAddress, elementIdOf, inWorkspace, isOnshapeDocument, placeOf, versionIdOf, workspaceIdOf } from './onshape-address.ts';
 
 const id = '0123456789abcdef01234567';
 const w = 'aaaaaaaaaaaaaaaaaaaaaaaa';
@@ -35,6 +35,12 @@ describe('an Onshape document address', () => {
     expect(workspaceIdOf(`https://cad.onshape.com/documents/${id}/w/${w}/e/${e}`)).toBe(w);
     expect(workspaceIdOf(`https://cad.onshape.com/documents/${id}/v/${w}/e/${e}`)).toBeNull();
     expect(workspaceIdOf(`https://example.org/documents/${id}/w/${w}`)).toBeNull();
+  });
+
+  it("names the saved version's id, or null where the address shows a workspace or is not a document", () => {
+    expect(versionIdOf(`https://cad.onshape.com/documents/${id}/v/${w}/e/${e}`)).toBe(w);
+    expect(versionIdOf(`https://cad.onshape.com/documents/${id}/w/${w}/e/${e}`)).toBeNull();
+    expect(versionIdOf(`https://example.org/documents/${id}/v/${w}`)).toBeNull();
   });
 
   it("names the tab's id, or null where the address shows no tab or is not a document", () => {

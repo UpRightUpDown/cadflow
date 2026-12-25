@@ -299,23 +299,16 @@ export class Packages {
       notify: (pkg, text) => this.#notify(pkg, text),
       serve: (pkg, request, stopped) => this.#serve(pkg, request, 'host', undefined, stopped),
     });
-    // Stops the step of changes in the tab on screen, which takes back what it made, or else the
-    // newest task of a package's host that can be canceled, or else ends the newest call running in
-    // the tab on screen. A command has no time limit, so this is how the person ends one that hangs.
-    // It has no default key.
+    // A command has no time limit, so this is how the person ends one that hangs. It has no default key.
     options.commands.register({
       id: 'app.stop',
       title: 'Stop what is running',
       menu: { in: 'view.stop', onlyWhenAvailable: true },
       // No package's handler can stop or hold the way out of a hung command.
       unchained: true,
-      available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancelable) || this.pages.newestCall() !== null,
+      available: () => this.#toStop() !== null,
       run: () => {
-        const task = this.hosts.tasks().findLast((t) => t.cancelable)?.id;
-        const call = this.pages.newestCall();
-        const stopped =
-          this.pages.step() !== null ? this.pages.stopStep() : task !== undefined ? this.hosts.cancel(task) : call !== null && this.pages.stopCall(call);
-        if (!stopped) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
+        if (!this.#toStop()?.stop()) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
       },
     });
     // Every command runs through its chain in the tab it was asked for in: the tab on screen unless named.
@@ -325,6 +318,28 @@ export class Packages {
       // A host hears its new settings; one whose chosen folder changed starts afresh.
       this.hosts.sync(this.#hostSpecs());
     });
+  }
+
+  // What Stop stops: first what runs in the tab on screen or in a host, then a program's work in a
+  // tab out of sight. A step takes back what it made and a task ends itself, so both go before a
+  // call, whose code runs on.
+  #toStop(): { progress: ReturnType<PackagePages['step']>; stop: () => boolean } | null {
+    const { pages, hosts } = this;
+    const step = (elsewhere: boolean) => {
+      const progress = pages.step(elsewhere);
+      return progress && { progress, stop: () => pages.stopStep(elsewhere) };
+    };
+    const call = (elsewhere: boolean) => {
+      const newest = pages.newestCall(elsewhere);
+      return newest === null ? null : { progress: null, stop: () => pages.stopCall(newest) };
+    };
+    const task = hosts.tasks().findLast(({ cancelable }) => cancelable);
+    return step(false) ?? (task ? { progress: null, stop: () => hosts.cancel(task.id) } : null) ?? call(false) ?? step(true) ?? call(true);
+  }
+
+  /** How far the step of changes has got that Stop would stop now, for the shell to show. */
+  progress(): ReturnType<PackagePages['step']> {
+    return this.#toStop()?.progress ?? null;
   }
 
   // A file the person picked is checked as a chosen folder is: cadflow's own folders stay out of reach.
@@ -754,15 +769,12 @@ export class Packages {
   }
 
   /**
-   * Calls a package's function in the tab on screen for an outside program the person allowed, or
-   * one of the toolkit's, which needs no allowing, as `cadflow.<name>`. Answers its value, or its
-   * own error, one its manifest lists or the toolkit's; cadflow's errors are thrown. With `page`,
-   * only while that page is on screen: the program said which tab it meant, so a tab switched to
-   * since cannot take its call.
+   * Calls a package's function in `page`, or the tab on screen, for an outside program the person
+   * allowed, or one of the toolkit's, which needs no allowing, as `cadflow.<name>`. Answers its
+   * value, or its own error, one its manifest lists or the toolkit's; cadflow's errors are thrown.
    */
   async callFunction(id: string, args: Record<string, unknown>, page?: number): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
-    if (page !== undefined && page !== this.pages.activeId()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-    if (id.startsWith('cadflow.')) return this.#callInTab(id, args);
+    if (id.startsWith('cadflow.')) return this.#callInTab(id, args, page);
     const owner = ownerOf(
       id,
       this.#installed.filter((p) => p.entry.manifest),
@@ -785,7 +797,7 @@ export class Packages {
       if (isCallError(answer.error.code)) throw new OperationError(answer.error.code, answer.error.message);
       return { error: answer.error };
     }
-    return this.#callInTab(id, args, owner.id, allowed);
+    return this.#callInTab(id, args, page, owner.id, allowed);
   }
 
   /** The packages that run and that the person lets outside programs call and hear. */
@@ -801,18 +813,23 @@ export class Packages {
   async #callInTab(
     id: string,
     args: Record<string, unknown>,
+    page?: number,
     pkg: string | null = null,
     allowed = () => {},
   ): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
     // A tab just opened may not have loaded cadflow's code yet, nor started the package.
-    const starting = this.pages.ready(pkg);
+    const starting = this.pages.ready(pkg, false, page);
     if (starting) {
       await starting;
       allowed();
     }
-    if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
+    if (!this.pages.onDocument(page))
+      throw new OperationError(
+        'not-available',
+        page === undefined ? 'The tab on screen is not an Onshape document. Switch to one first.' : 'The tab you named is not an Onshape document.',
+      );
     try {
-      const value = await this.pages.callFunction(id, args as never);
+      const value = await this.pages.callFunction(id, args as never, { page });
       return value === undefined ? {} : { result: value };
     } catch (error) {
       if (!(error instanceof OperationError) || isCallError(error.code)) throw error;
@@ -1367,7 +1384,7 @@ ${code}
     if (!this.#active.has(owner.id)) return failure('package-off', `${owner.entry.manifest!.name} is not running, so ${id} cannot be called.`);
     if (!this.pages.onDocument()) return failure('not-available', `${id} runs in page code, and the tab on screen is not an Onshape document.`);
     try {
-      return { value: await this.pages.callFunction(id, args, from) };
+      return { value: await this.pages.callFunction(id, args, { caller: from }) };
     } catch (error) {
       return { error: failureOf(error, id) };
     }

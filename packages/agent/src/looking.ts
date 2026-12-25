@@ -77,7 +77,7 @@ export async function pictures(
       if (shown.length > 0) await session.call('cadflow.view.highlight', { items: [] });
     } finally {
       // All the tabs of a document share one cut, so it comes off in whichever the person went to.
-      if (hands.cut && (await session.onScreen())) await uncut(hands, info);
+      if (hands.cut && (await session.stillThere())) await uncut(hands, info);
     }
   };
   const taken: Picture[] = [];

@@ -27,6 +27,18 @@ export class ToolError extends Error {
   }
 }
 
+const sameDocument = (one: DocumentInfo, other: DocumentInfo) => one.documentId === other.documentId && one.workspaceId === other.workspaceId;
+
+export const isSignIn = (url: string) => /^https:\/\/([\w-]+\.)*onshape\.com\/signin\b/.test(url);
+/** The page Onshape shows in place of a document that is not there. */
+export const isDocumentList = (url: string) => /^https:\/\/([\w-]+\.)*onshape\.com\/documents\/?(\?|$)/.test(url);
+
+/** A tab of cadflow, and what it showed when the agent last settled in it. */
+interface Place {
+  tab: number;
+  info: DocumentInfo;
+}
+
 export interface SessionOptions {
   /** The user folder of the cadflow to work in. */
   userFolder: string;
@@ -41,8 +53,8 @@ export interface SessionOptions {
 /**
  * An agent's hold on cadflow, as a program the person paired. It finds cadflow again after a restart,
  * asks to pair when it has no token that works, and keeps its token in the user folder, beside
- * control.json, which grants more to whoever can read it. It works in one tab of one document at a
- * time and refuses to go on in another that the person opened meanwhile.
+ * control.json, which grants more to whoever can read it. It works in one tab of cadflow at a time,
+ * on screen or not, and refuses to go on when the person opened something else in that tab.
  */
 export class Session {
   readonly #options: SessionOptions;
@@ -50,9 +62,11 @@ export class Session {
   #asking = false;
   readonly #ended = new AbortController();
   #puttingBack = false;
-  /** The last error `at` itself gave, which already says where the person is. */
+  /** The last error of finding where the agent is, which already says where the person went. */
   #refused: unknown = null;
-  #at: { tab: number; info: DocumentInfo } | null = null;
+  #at: Place | null = null;
+  /** The tabs of cadflow the agent opened, each with the document it opened there. */
+  readonly opened = new Map<number, string>();
 
   constructor(options: SessionOptions) {
     this.#options = options;
@@ -145,6 +159,8 @@ export class Session {
       throw left();
     }
     this.#connection = connection;
+    // It may be another run of cadflow, whose tab by the same id may be the person's.
+    this.opened.clear();
     const held = connection;
     void held.closed.then(() => {
       if (this.#connection === held) this.#connection = null;
@@ -161,57 +177,92 @@ export class Session {
     });
   }
 
-  /** Calls a toolkit function in the tab the agent works in, which `at` or `inDocument` settled. */
+  /** The tab the agent works in. */
+  get tab(): number | undefined {
+    return this.#at?.tab;
+  }
+
+  /** Calls a toolkit function in the tab the agent works in, which one of the methods below settled. */
   call<F extends keyof FunctionMap & string>(id: F, args: FunctionMap[F]['args']): Promise<FunctionMap[F]['result']> {
     return this.#callIn(this.#at!.tab, id, args);
   }
 
-  async #callIn<F extends keyof FunctionMap & string>(tab: number, id: F, args: FunctionMap[F]['args']): Promise<FunctionMap[F]['result']> {
-    const answer = await this.run(functionsCall, { id, args: args as unknown as Record<string, never>, tab });
+  // An answer that comes once `late` aborted is dropped, so nothing is asked after it.
+  async #callIn<F extends keyof FunctionMap & string>(tab: number, id: F, args: FunctionMap[F]['args'], late?: AbortSignal): Promise<FunctionMap[F]['result']> {
+    const answer = await this.run(functionsCall, { id, args: args as unknown as Record<string, never>, tab }).finally(() => late?.throwIfAborted());
     if (answer.error) throw new ToolError(answer.error.code, line(answer.error.message));
     return withLines(answer.result, id === 'cadflow.document.name') as FunctionMap[F]['result'];
   }
 
+  async #screen(): Promise<Place> {
+    const { tabs } = await this.run(tabsList, {});
+    const active = tabs.find((each) => each.active);
+    if (!active) throw new ToolError('no-document', 'No tab is open in cadflow. Open an Onshape document with open, by its address.');
+    return { tab: active.id, info: await this.#info(active.id, undefined, "The tab on the person's screen") };
+  }
+
+  /** Works in the document on the person's screen from now on. */
+  toScreen(): Promise<DocumentInfo> {
+    return this.#settling(async () => (this.#at = await this.#screen()).info);
+  }
+
   /**
-   * Answers what is on screen of the document the agent works in, and refuses when the person opened
-   * another. With `fresh`, or the first time, the agent works in the document on screen from now on.
+   * Works in `tab` from now on, as it is. The agent stays where it was if it cannot, if `check`
+   * throws, and once `late` aborted.
    */
-  async inDocument(fresh = false): Promise<DocumentInfo> {
-    if (fresh || !this.#at) {
-      const { tabs } = await this.run(tabsList, {});
-      const active = tabs.find((each) => each.active);
-      if (!active) throw new ToolError('no-document', 'No tab is open in cadflow. Open an Onshape document with open.');
-      this.#at = { tab: active.id, info: await this.#info(active.id) };
-      return this.#at.info;
-    }
-    const { tab, info: held } = this.#at;
-    const info = await this.#info(tab);
-    if (info.documentId !== held.documentId || info.workspaceId !== held.workspaceId)
-      throw new ToolError(
-        'moved',
-        `The person opened another document, at ${info.elementName}, while you worked in ${held.elementName}. Call outline to work in the one on screen now, or open with the address of yours to go back.`,
-      );
+  async work(tab: number, check: (info: DocumentInfo) => void, late: AbortSignal): Promise<DocumentInfo> {
+    const info = await this.#info(tab, late);
+    check(info);
+    this.#at = { tab, info };
     return info;
   }
 
   /**
-   * Answers the tab the agent works in. With `tab`, a tab of the same document by its name or id,
-   * it shows that one first. With `fresh`, the agent works in the document on screen from now on.
+   * Answers what the tab the agent works in shows, and refuses when it went to another document. The
+   * first time, the agent takes the tab on the person's screen.
    */
-  async at(tab?: string, fresh = false): Promise<DocumentInfo> {
+  async inDocument(): Promise<DocumentInfo> {
+    this.#at ??= await this.#screen();
+    return this.#still(this.#at);
+  }
+
+  async #still({ tab, info: held }: Place): Promise<DocumentInfo> {
+    const info = await this.#info(tab);
+    if (!sameDocument(info, held))
+      throw new ToolError(
+        'moved',
+        `The tab you worked in, at ${held.elementName}, shows another document now, at ${info.elementName}. Call open with the address of yours to go on in it, or outline with onScreen: true for the one on the person's screen.`,
+      );
+    return info;
+  }
+
+  /** Answers where the agent is, in whichever tab of its document the person left it. */
+  settle(): Promise<DocumentInfo> {
+    return this.#settling(async () => {
+      const info = await this.inDocument();
+      this.#at!.info = info;
+      return info;
+    });
+  }
+
+  /** Answers the tab the agent works in. With `tab`, a tab of the same document by its name or id, it goes to that one first. */
+  at(tab?: string): Promise<DocumentInfo> {
+    return this.#settling(async () => (this.#at = await this.#goTo(this.#at ?? (await this.#screen()), tab)).info);
+  }
+
+  async #settling(work: () => Promise<DocumentInfo>): Promise<DocumentInfo> {
     try {
-      return await this.#goTo(tab, fresh);
+      return await work();
     } catch (error) {
       this.#refused = error;
       throw error;
     }
   }
 
-  async #goTo(tab: string | undefined, fresh: boolean): Promise<DocumentInfo> {
-    let info = await this.inDocument(fresh);
-    const held = this.#at!;
+  async #goTo(held: Place, tab: string | undefined): Promise<Place> {
+    let info = await this.#still(held);
     if (tab === undefined) {
-      if (info.elementId === held.info.elementId) return info;
+      if (info.elementId === held.info.elementId) return { tab: held.tab, info };
       const { elementName } = held.info;
       throw new ToolError(
         'moved',
@@ -219,19 +270,18 @@ export class Session {
       );
     }
     if (![info.elementId, info.elementName].includes(tab)) {
-      const shown = await this.call('cadflow.document.showTab', { tab });
-      const { documentId, workspaceId } = info;
+      const shown = await this.#callIn(held.tab, 'cadflow.document.showTab', { tab });
+      const before = info;
       info = await this.#info(held.tab);
-      if (info.elementId !== shown.elementId || info.documentId !== documentId || info.workspaceId !== workspaceId)
+      if (info.elementId !== shown.elementId || !sameDocument(info, before))
         throw new ToolError('moved', `The person opened ${info.elementName} just as you went to ${tab}. Name the tab you mean with tab to go there again.`);
     }
-    this.#at = { tab: held.tab, info };
-    return info;
+    return { tab: held.tab, info };
   }
 
   /**
-   * Answers what `work` read, and refuses when the person went to another tab meanwhile: some of it
-   * may be from there, and a failure may be that tab's.
+   * Answers what `work` read, and refuses when the person went to another tab of the document
+   * meanwhile: some of it may be from there, and a failure may be that tab's.
    */
   async here<T>(work: () => Promise<T>): Promise<T> {
     // Nothing is asked of a cadflow that is gone, as that would ask the person to pair again.
@@ -247,8 +297,25 @@ export class Session {
     return answer;
   }
 
-  /** Whether the document the agent works in is still on screen, in whichever of its tabs. */
-  async onScreen(): Promise<boolean> {
+  /** Does `work` in the tab on the person's screen, which must show the document the agent works in, then goes back to the agent's own. */
+  async onScreen<T>(work: (info: DocumentInfo, held: DocumentInfo) => Promise<T>): Promise<T> {
+    const own = this.#at;
+    const screen = await this.#screen();
+    if (own && !sameDocument(screen.info, own.info))
+      throw new ToolError(
+        'other-document',
+        `The person's screen shows another document than yours, at ${screen.info.elementName}. If they mean that one, call outline with onScreen: true to work in it, then call this again.`,
+      );
+    this.#at = screen;
+    try {
+      return await this.here(() => work(screen.info, (own ?? screen).info));
+    } finally {
+      if (own) this.#at = own;
+    }
+  }
+
+  /** Whether the agent's tab still shows its document, in whichever of the document's tabs. */
+  async stillThere(): Promise<boolean> {
     if (!this.#connection) return false;
     return this.inDocument().then(
       () => true,
@@ -256,18 +323,21 @@ export class Session {
     );
   }
 
-  async #info(tab: number): Promise<DocumentInfo> {
+  async #info(tab: number, late?: AbortSignal, called = 'The tab'): Promise<DocumentInfo> {
     try {
-      return await this.#callIn(tab, 'cadflow.document.info', {});
+      return await this.#callIn(tab, 'cadflow.document.info', {}, late);
     } catch (error) {
       const code = error instanceof ToolError || error instanceof CadflowError ? error.code : '';
-      if (code === 'not-on-screen' || code === 'tab-not-found')
-        throw new ToolError('moved', "The person went to another of cadflow's tabs. Call outline to work in the one on screen now, or ask them to go back.");
+      if (code === 'tab-not-found')
+        throw new ToolError(
+          'closed',
+          "The tab you worked in is closed. Call open with your document's address to go on in it, or outline with onScreen: true for the one on the person's screen.",
+        );
       if (code === 'not-available') {
         const { tabs } = await this.run(tabsList, {});
-        if (tabs.some(({ id, url }) => id === tab && /^https:\/\/([\w-]+\.)*onshape\.com\/signin\b/.test(url)))
+        if (tabs.some(({ id, url }) => id === tab && isSignIn(url)))
           throw new ToolError('signed-out', 'cadflow is signed out of Onshape. Ask the person to open cadflow and sign in, then call this again.');
-        throw new ToolError('no-document', 'The tab on screen shows no Onshape document. Open one with open.');
+        throw new ToolError('no-document', `${called} shows no Onshape document. Open one with open, by its address.`);
       }
       throw error;
     }

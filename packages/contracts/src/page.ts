@@ -106,6 +106,8 @@ export type MainToPage =
   | { type: 'hostTasks'; tasks: HostTaskNote[] }
   /** Stops the step of changes running in this page before its next change. */
   | { type: 'stopStep' }
+  /** The person stopped a call of this page: its question to them is taken back, and a toolkit's change not yet made is not made. */
+  | { type: 'stopCall'; call: number }
   /** The person's answer to the page's `ask`, or cadflow's for them. */
   | { type: 'answered'; ask: number; allowed: boolean; reason?: string }
   /** Where the person left packages' floating panels, sent when the page says hello and when it changes. */
@@ -326,6 +328,8 @@ export const pageMessage = z.discriminatedUnion('type', [
         place: z.enum(['partStudio', 'assembly', 'variableStudio']),
         done: z.number().int().nonnegative(),
         of: z.number().int().nonnegative(),
+        // The programs a package's step is for, taken as it starts. None is the person's own.
+        outside: programIds.optional(),
       })
       .nullable(),
   }),

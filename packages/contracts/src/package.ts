@@ -967,12 +967,12 @@ export const packagesDocs = defineOperation({
 export const functionsCall = defineOperation({
   name: 'functions.call',
   description:
-    "Call a package's function, as another package would, or a toolkit function by its name in cadflow.d.ts, such as cadflow.document.info, and answer what it gave back. A page function or a toolkit function runs in the tab on screen, once that tab has loaded, and a page function once its package has started there. A host function runs in the package's host and needs no tab. packages.docs gives each package function's arguments, answer and errors. The person must first allow outside programs to call a package's functions, on the Packages screen. Toolkit functions need no allowing.",
+    "Call a package's function, as another package would, or a toolkit function by its name in cadflow.d.ts, such as cadflow.document.info, and answer what it gave back. A page function or a toolkit function runs in the tab you name, on screen or not, or else in the tab on screen, once that tab has loaded, and a page function once its package has started there. A host function runs in the package's host and needs no tab. packages.docs gives each package function's arguments, answer and errors. The person must first allow outside programs to call a package's functions, on the Packages screen. Toolkit functions need no allowing.",
   access: 'act',
   args: z.object({
     id: z.string().describe("The function's id, such as acme.features"),
     args: z.record(z.string(), z.json()).optional().describe('Its arguments, which must fit its manifest'),
-    tab: tabId.optional().describe('The tab you mean, from tabs.list, which must be the tab on screen. Without it, the tab on screen'),
+    tab: tabId.optional().describe('The tab to run in, from tabs.list, on screen or not. Without it, the tab on screen'),
   }),
   result: z.object({
     result: z.json().optional().describe('What it answered, if it answered anything'),
@@ -987,10 +987,10 @@ export const functionsCall = defineOperation({
     ...callErrors,
     ...hostCallErrors,
     ...tabNotFound,
-    'not-on-screen': 'The tab you named is not on screen: switch to it first.',
+    'not-on-screen': 'You named no tab, and another came on screen before the call could run.',
     // An outside program can name a tab and calls no host code, so its not-available reads its own way.
     'not-available':
-      "No tab is open, the tab you named has no page yet, the tab is not an Onshape document, or the part of Onshape's page the function needs is off.",
+      "No tab is open, the page of the tab you named failed to load, the tab is not an Onshape document, or the part of Onshape's page the function needs is off.",
   },
 });
 

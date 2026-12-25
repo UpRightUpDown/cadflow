@@ -1,21 +1,25 @@
 // An AI agent's CAD tools on the scratch document's own branch, through `cadflow mcp` over standard
 // input and output as an agent's program runs it. The first call waits while the person pairs it. A
-// change waits for the person, who refuses one and then always allows. The agent writes a custom
-// feature with a mistake, is told the line, mends it, adds the feature on a face it found, measures
-// what it made, looks at it, and takes it back with one undo. Once the person closes cadflow, the
-// agent's next call starts it off screen, and the agent opens the document and goes on without being
-// paired again.
+// change waits for the person, who refuses one. A link to the Assembly of the document on screen opens
+// in a tab of the agent's own. The person goes to another page, and then always allows. With
+// that page on screen, the agent writes a custom feature with a mistake, is told the line, mends it,
+// adds the feature on a face it found, measures what it made, looks at it, and takes it back with one
+// undo. The person closes its tab, so it opens the document in the background, changes and undoes
+// there, and closes the tab. It reads a saved version too, and the document by its address alone. The page on screen, its address and the
+// focus stay the same all along. Once the person closes cadflow, the agent's next call starts it off
+// screen, and the agent opens the document and goes on without being paired again.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { appQuit, tabsOpen } from '@cadflow/contracts/operations';
+import { appQuit, tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { programsList } from '@cadflow/contracts/programs';
 import { connectIfRunning } from '@cadflow/control/client';
 import { findPage, isOverlayPage, isShellPage, type Page } from '../src/devtools.ts';
 import { keepPicture, saw } from '../src/evidence.ts';
+import { readPng } from '../src/gif.ts';
 import { button, press } from '../src/input.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
@@ -59,6 +63,19 @@ const works = async (name: string, args: Record<string, unknown> = {}) => {
   assert.ok(!answer.failed, `${name}: ${answer.text}`);
   return answer.text;
 };
+/** Keeps the agent's one picture, and answers how many of its pixels are orange, as what it points out is. */
+const orangeIn = (name: string, { text, pictures }: Awaited<ReturnType<typeof ask>>): number => {
+  assert.equal(pictures.length, 1, text);
+  const png = Buffer.from(pictures[0]!, 'base64');
+  const file = join(app.run, 'pictures', `${name}.png`);
+  mkdirSync(join(file, '..'), { recursive: true });
+  writeFileSync(file, png);
+  keepPicture(file);
+  const { rgba } = readPng(png);
+  let orange = 0;
+  for (let i = 0; i < rgba.length; i += 4) if (rgba[i]! > 180 && rgba[i + 2]! < 80 && rgba[i]! - rgba[i + 1]! > 60) orange += 1;
+  return orange;
+};
 let quit = app.quit;
 try {
   const overlay = await findPage(profile, 'the overlay page', isOverlayPage);
@@ -93,12 +110,48 @@ try {
   assert.match((await refused).text, /^refused: /);
   assert.equal(await works('outline'), outline, 'A refused change leaves the Part Studio as it was.');
 
+  await press(overlay, '//button[@aria-label="Close programs"]');
+
+  // A link to another tab of the document on screen leaves the person's own tab at the Part Studio.
+  const listed = async () => (await app.client.call(tabsList, {})).tabs.map(({ id, url, active }) => ({ id, url, active }));
+  const mine = await listed();
+  assert.match(await works('open', { url: app.assembly }), /^Working in .+, an Assembly\./);
+  assert.match(await works('outline'), /an Assembly of the document/);
+  assert.deepEqual((await listed()).slice(0, mine.length), mine, "The person's tabs are as they were, with the Part Studio on screen.");
+  await works('close');
+  assert.deepEqual(await listed(), mine);
+  assert.match(await works('outline', { onScreen: true }), /a Part Studio of the document/);
+  saw("With the document on screen, the agent opened its Assembly from a link in a tab of its own, and the person's tab stayed at the Part Studio.");
+
+  const person = 'https://example.com/?person';
+  // The person goes to another page, and the agent's work leaves it on screen from here on.
+  await app.client.call(tabsOpen, { url: person });
+  const theirs = await findPage(profile, "the person's page", (url) => url === person);
+  opened.push(theirs);
+  // Every time the page loses the keyboard is kept, also when it comes back before the next look.
+  await theirs.read(`(document.querySelector('a').focus(), (window.lost = 0), addEventListener('blur', () => window.lost++), 1)`);
+  const screen = async () => {
+    const { tabs } = await app.client.call(tabsList, {});
+    const page = await theirs.read<string>(
+      `[location.href, document.visibilityState, 'keyboard ' + document.hasFocus(), 'lost ' + window.lost, document.activeElement.tagName].join(' ')`,
+    );
+    return { page, active: tabs.filter(({ active }) => active).map(({ id, url }) => ({ id, url })) };
+  };
+  const before = await screen();
+  assert.equal(before.page, `${person} visible keyboard true lost 0 A`, "The person's page has the keyboard, or the rest would prove nothing about it.");
+  // The keyboard is Windows' own, so another window that comes to the front of this computer takes it too.
+  const undisturbed = async (what: string) =>
+    assert.deepEqual(await screen(), before, `${what} left the person's screen as it was, if no other window came to the front of this computer meanwhile.`);
+
   const allowed = works('change', { changes: [sketch, extrude] });
   await poll('the approval bar', barShows);
+  const name = /of the document (.+)$/m.exec(outline)![1]!;
+  assert.ok(await shell.read<boolean>(`document.body.innerText.includes(${JSON.stringify(name)})`), `The bar names ${name}, which is not on screen.`);
   await app.windowShot('agent-asks-to-change');
   await press(shell, button('Always allow here'));
   assert.match(await allowed, /added Block \(.+\): ok/);
-  saw('The agent paired on its first call; a change it asked for was refused, then allowed.');
+  await undisturbed('A change allowed');
+  saw('The agent paired on its first call; a change it asked for was refused, then allowed from another page.');
 
   // A custom feature: the compiler's error comes with its line, and an edit mends it.
   const broken = await works('write_code', { studio: 'Agent features', text: boss });
@@ -130,11 +183,8 @@ try {
   assert.ok(side, placed);
   assert.match(await works('measure', { items: [side] }), /: (5|10)$/m);
   const seen = await ask('look', { views: ['isometric'], highlight: [side] });
-  assert.equal(seen.pictures.length, 1);
-  const file = join(app.run, 'pictures', 'agent-sees.png');
-  mkdirSync(join(file, '..'), { recursive: true });
-  writeFileSync(file, Buffer.from(seen.pictures[0]!, 'base64'));
-  keepPicture(file);
+  assert.ok(orangeIn('agent-sees', seen) > 200, 'The picture shows the boss the agent just made, in a tab out of sight.');
+  await undisturbed('Code, a change and a picture');
   saw(`${placed}\nThe agent's picture: ${seen.text}`);
 
   const undone = await works('undo');
@@ -142,7 +192,58 @@ try {
   // The name of a face that went is refused, never taken for another.
   const gone = await ask('measure', { items: [side] });
   assert.match(gone.text, /^stale-name: /);
+  await undisturbed('An undo');
   saw(`${undone}\n${gone.text}`);
+
+  // The person closes the agent's tab. It is told so, and opens the document again where nobody looks.
+  const documentTabs = async () => (await app.client.call(tabsList, {})).tabs.filter(({ url }) => new URL(url).origin === 'https://cad.onshape.com');
+  await app.client.call(tabsClose, { id: (await documentTabs())[0]!.id });
+  assert.match((await ask('outline')).text, /^closed: /);
+  assert.match(await works('open', { url: app.document }), /^Working in Part Studio 1/);
+  await undisturbed('Opening a document');
+  assert.match(await works('outline'), /^Block: extrude$/m);
+  const peg = { sketch: { on: { plane: 'top' }, name: 'Peg outline', ref: 'p', entities: [{ circle: 'c', center: [120, 40], radius: 5 }] } };
+  const raise = { add: { type: 'extrude', name: 'Peg', parameters: { entities: [{ sketchRegions: 'p' }], depth: '30 mm' } } };
+  assert.match(await works('change', { changes: [peg, raise] }), /added Peg \(.+\): ok/);
+  const pegSide = /^(F\d+) /m.exec(await works('find', { madeBy: 'Peg', shape: 'cylinder' }))?.[1];
+  assert.ok(pegSide);
+  const pegSeen = await ask('look', { views: ['isometric'], highlight: [pegSide] });
+  assert.ok(orangeIn('agent-sees-in-its-own-tab', pegSeen) > 200, 'The picture shows the peg.');
+  await app.windowShot('person-sees-meanwhile');
+  assert.match(await works('undo'), /removed .*Peg/);
+  assert.doesNotMatch(await works('outline'), /Peg/);
+  assert.match((await ask('selection')).text, /^no-document: /);
+  await undisturbed('A change, a picture and an undo');
+
+  // A saved version is read, never changed, and the agent closes the tabs it opened and no other.
+  const version = app.document.replace(/\/w\/\w+/, `/v/${app.startVersion}`);
+  assert.match(await works('open', { url: version }), /of a saved version, to read only/);
+  assert.match(await works('outline'), /\(a saved version, read only\)/);
+  const saved = await ask('look', { views: ['isometric'] });
+  orangeIn('agent-sees-a-saved-version', saved);
+  assert.match((await ask('change', { changes: [peg, raise] })).text, /^cannot-edit: .*saved version/);
+  await works('close');
+  // Back in the tab it opened before, not in another.
+  await works('open', { url: app.document });
+  assert.equal((await documentTabs()).length, 1);
+  await works('close');
+  assert.deepEqual(await documentTabs(), []);
+  // The address of the document alone opens the workspace Onshape picks, and the agent stays in that tab.
+  const alone = await works('open', { url: app.document.replace(/\/w\/.*/, '') });
+  assert.match(alone, /^Working in /);
+  const read = await works('outline');
+  assert.match(read, /of the document /);
+  assert.equal((await documentTabs()).length, 1);
+  await undisturbed('Opening the document by its address alone');
+  saw(`By the address of the document alone: ${alone}\n${read.split('\n')[0]}`);
+  await works('close');
+  assert.deepEqual(await documentTabs(), []);
+  assert.match((await ask('open', { url: `https://cad.onshape.com/documents/${'0'.repeat(24)}` })).text, /^not-found: Onshape could not open/);
+  assert.match((await ask('open', { url: app.document.replace(/\/e\/\w+/, `/e/${'0'.repeat(24)}`) })).text, /^not-found: The tab the link names did not open/);
+  assert.deepEqual(await documentTabs(), []);
+  await undisturbed('A saved version and closing');
+  saw('With another page on screen, the agent opened the document, changed it, pictured it, undid it, read a saved version and closed its tabs.');
+  saw(`The person's page all along: ${(await screen()).page}`);
 
   // The person closes cadflow: the agent's next call starts it where nobody sees it, and it is still paired.
   opened.splice(0).forEach((page) => page.close());
@@ -165,11 +266,7 @@ try {
   assert.equal(programs.length, 1);
   const still = await works('find', { facing: '+z', limit: 1 });
   assert.match(still, /^\d+ found\.\nF\d+ /);
-  const look = await ask('look', { views: ['isometric'] });
-  assert.equal(look.pictures.length, 1, look.text);
-  const unseen = join(app.run, 'pictures', 'agent-sees-in-background.png');
-  writeFileSync(unseen, Buffer.from(look.pictures[0]!, 'base64'));
-  keepPicture(unseen);
+  orangeIn('agent-sees-in-background', await ask('look', { views: ['isometric'] }));
   saw(`The agent started cadflow off screen and opened the document: ${after}\n${still}`);
 } finally {
   opened.forEach((page) => page.close());

@@ -58,6 +58,17 @@ export function mustBe(info: DocumentInfo, ...places: DocumentInfo['place'][]): 
     );
 }
 
+/** Refuses a document nothing can be changed in, before the person is asked to allow a change to it. */
+export function mustEdit({ canEdit, versionId, elementName }: DocumentInfo): void {
+  if (canEdit) return;
+  throw new ToolError(
+    'cannot-edit',
+    versionId !== null
+      ? `${elementName} is open in a saved version of the document, which nothing can change. Open one of its workspaces to change that.`
+      : 'The person can only view this document, so you cannot change it.',
+  );
+}
+
 /** A part of a Part Studio, or an instance of a part in an Assembly, however deep. */
 export interface Body {
   /** A part's id, or the ids of the instances from the top down to it, as one text. */

@@ -92,8 +92,8 @@ export function registerBrowserOperations(
   const tabs = () => shell().tabs;
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(layoutGet, () => ({ layout: tabs().layoutState }));
-  operations.handle(tabsOpen, async ({ url }) => {
-    const { tab, loaded } = await tabs().load(url);
+  operations.handle(tabsOpen, async ({ url, background }) => {
+    const { tab, loaded } = await tabs().load(url, background);
     // Onshape fills in its document a while after the page loads; only then does the page know where it is.
     const page = loaded ? tabs().contentsOf(tab.id) : null;
     const place = page ? await packages.pages.placeOf(page.id) : null;
@@ -236,7 +236,7 @@ export function registerBrowserOperations(
   operations.handle(packagesDocs, ({ id }) => packages.docs(id));
   operations.handle(
     functionsCall,
-    async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : tabs().pageOf(tab))) as never,
+    async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : await tabs().loadedPageOf(tab))) as never,
   );
   operations.handle(packagesLog, async ({ id, ...args }, caller) => {
     const read = await packages.log(id, args);

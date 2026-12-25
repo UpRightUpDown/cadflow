@@ -66,7 +66,7 @@ A command runs in the [active tab](/glossary/), even when several panes are visi
 
 A command in page code has no time limit. It runs until its handler returns or throws, or until one of these ends it:
 
-- The person runs **Stop what is running**. When no change of the model or task of a host can be stopped, it ends the newest command or function that has run for more than a moment in the tab on screen, which fails with `canceled`. To end one in another tab, the person brings that tab on screen first. cadflow does not stop the handler, and drops what it returns later.
+- The person runs **Stop what is running**. When no change of the model in the tab on screen or task of a host can be stopped, it ends the newest command or function that has run for more than a moment in that tab, which fails with `canceled`. With nothing left there, it stops a change made for an outside program in another tab, also by a package it called, and then ends the newest call of a paired program there. To end one of the person's own elsewhere, they bring its tab on screen first. cadflow does not stop the handler, and drops what it returns later. A change of it that waits for the person is taken back.
 - Its tab closes, loads again or stops working. The command fails with `failed`.
 - Your package stops, as when the person turns it off. The command fails with `package-off`.
 

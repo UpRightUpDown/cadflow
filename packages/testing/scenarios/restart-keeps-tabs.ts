@@ -2,8 +2,8 @@
 // place are kept. The run works off screen, so the place saved before it is the place after it.
 // The cookie is a session cookie, the kind Onshape's sign-in uses, which Chromium drops at quit.
 // With "Reopen tabs at start" off, the tabs stay closed and the sign-in is still kept.
-// A tab brought back but not yet shown has no page, so everything that runs in a page fails there
-// the same way until the tab is switched to.
+// A tab brought back but not yet shown has no page, so what reads a page fails there until the tab
+// is switched to. Only a function call loads the page itself, and leaves the screen as it is.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -49,7 +49,6 @@ try {
     const inPage = {
       'toolkit.checks': () => second.client.call(toolkitChecks, { id: unshown }),
       'packages.eval': () => second.client.call(packagesEval, { id: 'acme', code: 'return 1;', tab: unshown }),
-      'functions.call': () => second.client.call(functionsCall, { id: 'cadflow.document.info', tab: unshown }),
     };
     for (const [name, call] of Object.entries(inPage)) {
       const refused = await call().then(
@@ -62,6 +61,12 @@ try {
       );
       saw(`${name} in a tab not shown yet: ${refused.code}: ${refused.message}`);
     }
+    // Its page is Onshape's list of documents or the sign-in page, so the call gets as far as finding no document.
+    await assert.rejects(second.client.call(functionsCall, { id: 'cadflow.document.info', tab: unshown }), /The tab you named is not an Onshape document/);
+    const { tabs } = await second.client.call(tabsList, {});
+    assert.ok(!tabs.find(({ id }) => id === unshown)!.active);
+    assert.equal((await second.client.call(toolkitChecks, { id: unshown })).place, 'none');
+    saw('functions.call loaded the page of a tab not shown yet, which stayed out of sight');
     await second.client.call(tabsSwitch, { id: unshown });
     const checks = await second.client.call(toolkitChecks, { id: unshown });
     saw(`switched to it, toolkit.checks answers: place ${checks.place}`);
