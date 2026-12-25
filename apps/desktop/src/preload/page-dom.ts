@@ -3,7 +3,7 @@
 // cadflow's own elements and listens. Each host element gets a shadow root from its package's world.
 import type { PanelPlace } from '@cadflow/contracts/page';
 import type { Bounds, DomInput, PageDom, Slot, Theme } from '@cadflow/runtime/page-screen';
-import { sideWidth, standBeside } from '@cadflow/runtime/page-screen';
+import { sideWidth, standBeside, type Side } from '@cadflow/runtime/page-screen';
 
 const attribute = 'data-cadflow-screen';
 
@@ -39,7 +39,8 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px', right: '0', bottom: '0', width: `${sideWidth}px`, boxSizing: 'border-box' }),
       { position: 'fixed' },
     );
-    slots.view = make({ overflow: 'hidden' });
+    // Not `hidden`, which a text box focused past the edge would scroll, and everything in the view with it.
+    slots.view = make({ overflow: 'clip' });
     slots['top-left'] = stack({ top: '0', left: '0' });
     slots['top-right'] = stack({ top: '0', right: '0', alignItems: 'flex-end' });
     slots['bottom-left'] = stack({ bottom: '0', left: '0', flexDirection: 'column-reverse' });
@@ -76,17 +77,21 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
     place?: PanelPlace;
     /** For a box: what it stands beside, and what had the focus as it opened, which gets it back. */
     beside?: Bounds | null;
+    /** For a box: the side it stands at, kept from when its content was first drawn. */
+    side?: Side;
     before?: Element | null;
   }
   const hosts = new Map<string, Placed>();
 
   // Measured again whenever its content makes it taller, so it stays inside the view as it grows.
-  function standBox({ element, beside }: Placed): void {
+  function standBox(host: Placed): void {
+    const { element, beside } = host;
     if (beside === undefined) return;
     const room = { width: slots.view.clientWidth, height: slots.view.clientHeight };
     const middle = { left: room.width / 2, top: room.height / 2, right: room.width / 2, bottom: room.height / 2 };
     const size = { width: element.offsetWidth, height: element.offsetHeight };
-    const { x, y } = beside ? standBeside(room, beside, size) : standBeside(room, middle, size);
+    const { x, y, side } = standBeside(room, beside ?? middle, size, host.side);
+    if (size.height > 0) host.side = side;
     Object.assign(element.style, { left: `${x}px`, top: `${y}px` });
   }
   const grown = new ResizeObserver((entries) => {

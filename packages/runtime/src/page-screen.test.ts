@@ -579,12 +579,13 @@ describe('PageScreen, a box beside something', () => {
       [150, 250, 0],
       [860, 220, 0],
     ];
-    for (const at of [[[0, 0, -1]] as [number, number, number][], [[1200, 250, 0]] as [number, number, number][], edge])
-      expect(boxes.get(id(a.place({ place: 'beside', at })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
+    const away: [number, number, number][][] = [[[0, 0, -1]], [[1200, 250, 0]], [[400, -300, 0]], [[400, 900, 0]], edge];
+    for (const at of away) expect(boxes.get(id(a.place({ place: 'beside', at })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
     // With no pointer either, it stands where it can: by the points, or in the middle of the view.
     pointer.at = null;
     expect(boxes.get(id(a.place({ place: 'beside', at: edge })))).toEqual({ left: 50, top: 170, right: 760, bottom: 200 });
     expect(boxes.get(id(a.place({ place: 'beside', at: [[0, 0, -1]] })))).toBeNull();
+    expect(boxes.get(id(a.place({ place: 'beside', at: [[400, -300, 0]] })))).toBeNull();
     expect(boxes.get(id(a.place({ place: 'beside', at: [] })))).toBeNull();
   });
 
@@ -598,6 +599,19 @@ describe('PageScreen, a box beside something', () => {
     expect([hosts.has(box), boxes.size, told]).toEqual([true, 0, 0]);
     screen.placeChanged();
     expect([hosts.has(box), told]).toEqual([false, 1]);
+  });
+
+  it('closes each box once as another tab shows, even one whose package opens another as it closes', () => {
+    const { screen, hosts } = page(view);
+    const a = screen.raw(pkg('acme.a'), () => true);
+    let opened = 0;
+    const open = (): string => {
+      if (++opened > 5) throw new Error('It never ends.');
+      return id(a.place({ place: 'beside', at: [] }, () => void open()));
+    };
+    const box = open();
+    screen.placeChanged();
+    expect([hosts.has(box), opened, hosts.size]).toEqual([false, 2, 1]);
   });
 
   it('goes when its own package closes it, even when what runs as it closes throws', () => {
@@ -622,21 +636,29 @@ describe('standBeside', () => {
   const point = (x: number, y: number) => ({ left: x, top: y, right: x, bottom: y });
 
   it('stands to the right, level with the top, clear of what it is beside', () => {
-    expect(standBeside(room, point(200, 150), size)).toEqual({ x: 216, y: 150 });
-    expect(standBeside(room, { left: 100, top: 90, right: 200, bottom: 190 }, size)).toEqual({ x: 216, y: 90 });
+    expect(standBeside(room, point(200, 150), size)).toMatchObject({ x: 216, y: 150 });
+    expect(standBeside(room, { left: 100, top: 90, right: 200, bottom: 190 }, size)).toMatchObject({ x: 216, y: 90 });
   });
 
   it('goes to the left with no room on the right, and moves up from the bottom as it grows', () => {
-    expect(standBeside(room, point(700, 150), size)).toEqual({ x: 364, y: 150 });
-    expect(standBeside(room, point(200, 590), size)).toEqual({ x: 216, y: 452 });
-    expect(standBeside(room, point(200, 590), { ...size, height: 200 })).toEqual({ x: 216, y: 392 });
+    expect(standBeside(room, point(700, 150), size)).toMatchObject({ x: 364, y: 150 });
+    expect(standBeside(room, point(200, 590), size)).toMatchObject({ x: 216, y: 452 });
+    expect(standBeside(room, point(200, 590), { ...size, height: 200 })).toMatchObject({ x: 216, y: 392 });
   });
 
   it('goes below or above with no room at either side, and never leaves the view', () => {
     const wide = { left: 100, top: 100, right: 700, bottom: 200 };
-    expect(standBeside(room, wide, size)).toEqual({ x: 100, y: 216 });
-    expect(standBeside(room, { ...wide, top: 300, bottom: 560 }, size)).toEqual({ x: 100, y: 144 });
-    expect(standBeside(room, { left: -50, top: -50, right: 900, bottom: 700 }, size)).toEqual({ x: 8, y: 8 });
-    expect(standBeside({ width: 300, height: 100 }, point(150, 50), size)).toEqual({ x: 8, y: 8 });
+    expect(standBeside(room, wide, size)).toMatchObject({ x: 100, y: 216 });
+    expect(standBeside(room, { ...wide, top: 300, bottom: 560 }, size)).toMatchObject({ x: 100, y: 144 });
+    expect(standBeside(room, { left: -50, top: -50, right: 900, bottom: 700 }, size)).toMatchObject({ x: 8, y: 8 });
+    expect(standBeside({ width: 300, height: 100 }, point(150, 50), size)).toMatchObject({ x: 8, y: 8 });
+  });
+
+  it('keeps the side it opened at as it grows, so the text does not jump from under the person', () => {
+    const narrow = { width: 640, height: 600 };
+    const { side, y } = standBeside(narrow, point(320, 350), size);
+    expect([side, y]).toEqual(['below', 366]);
+    expect(standBeside(narrow, point(320, 350), { ...size, height: 240 }, side)).toMatchObject({ side, y: 352 });
+    expect(standBeside(narrow, point(320, 350), { ...size, height: 240 })).toMatchObject({ side: 'above', y: 94 });
   });
 });

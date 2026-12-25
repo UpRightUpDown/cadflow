@@ -73,16 +73,26 @@ const roomFor = (value: number, length: number, limit: number) => value >= viewE
 const sideOf = (what: Bounds, width: number, limit: number) =>
   [what.right + besideGap, what.left - besideGap - width].find((value) => roomFor(value, width, limit));
 
+/** Where a box stands from what it is beside: at a side of it, below or above it, or over it with no room for any. */
+export type Side = 'beside' | 'below' | 'above' | 'over';
+
 /**
  * Where a box of `size` stands in a view of `room`: to the right of `what`, or to its left, level
  * with its top, or below or above it when neither side has the room. It never leaves the view.
+ * `kept` is the side it stands at already, which it does not leave as it grows.
  */
-export function standBeside(room: { width: number; height: number }, what: Bounds, size: { width: number; height: number }): { x: number; y: number } {
+export function standBeside(
+  room: { width: number; height: number },
+  what: Bounds,
+  size: { width: number; height: number },
+  kept?: Side,
+): { x: number; y: number; side: Side } {
   const within = (value: number, length: number, limit: number) => Math.round(Math.max(viewEdge, Math.min(value, limit - viewEdge - length)));
   const x = sideOf(what, size.width, room.width);
-  if (x !== undefined) return { x: Math.round(x), y: within(what.top, size.height, room.height) };
-  const y = [what.bottom + besideGap, what.top - besideGap - size.height].find((value) => roomFor(value, size.height, room.height));
-  return { x: within(what.left, size.width, room.width), y: within(y ?? what.top, size.height, room.height) };
+  if (x !== undefined) return { x: Math.round(x), y: within(what.top, size.height, room.height), side: 'beside' };
+  const tops = { below: what.bottom + besideGap, above: what.top - besideGap - size.height, over: what.top };
+  const side = kept && kept !== 'beside' ? kept : ((['below', 'above'] as const).find((s) => roomFor(tops[s], size.height, room.height)) ?? 'over');
+  return { x: within(what.left, size.width, room.width), y: within(tops[side], size.height, room.height), side };
 }
 
 interface Host {
@@ -398,7 +408,9 @@ export class PageScreen {
   /** Input is over the view on screen, and a box is beside something in it, so both end when the person moves to another place or tab of the document. */
   placeChanged(): void {
     if (this.#holder) this.#release(true);
-    for (const [id, host] of this.#hosts) if (host.slot === 'beside') this.#closeByPerson(host.of!, id);
+    // A copy: what a package runs as its box closes may close others, or open one, which stays.
+    const boxes = [...this.#hosts].filter(([, host]) => host.slot === 'beside');
+    for (const [id, host] of boxes) if (this.#hosts.has(id)) this.#closeByPerson(host.of!, id);
     this.#makeRoom();
     this.#watch();
     this.#refresh();
@@ -507,7 +519,7 @@ export class PageScreen {
   // Null when there is neither.
   #bounds(at: Point[]): Bounds | null {
     const kit = this.#kit();
-    const { left, top, width } = this.#view ?? { left: 0, top: 0, width: Infinity };
+    const { left, top, width, height } = this.#view ?? { left: 0, top: 0, width: Infinity, height: Infinity };
     let points: Bounds | null = null;
     for (const seen of at.length > 0 ? (kit?.project(at) ?? []) : []) {
       if (!seen) continue;
@@ -516,9 +528,10 @@ export class PageScreen {
         ? { left: Math.min(points.left, x), top: Math.min(points.top, y), right: Math.max(points.right, x), bottom: Math.max(points.bottom, y) }
         : { left: x, top: y, right: x, bottom: y };
     }
-    if (points && sideOf(points, sideWidth, width) !== undefined) return points;
+    const seen = points && points.right >= 0 && points.left <= width && points.bottom >= 0 && points.top <= height;
+    if (points && seen && sideOf(points, sideWidth, width) !== undefined) return points;
     const pointer = kit?.pointer();
-    return pointer ? { left: pointer.x - left, top: pointer.y - top, right: pointer.x - left, bottom: pointer.y - top } : points;
+    return pointer ? { left: pointer.x - left, top: pointer.y - top, right: pointer.x - left, bottom: pointer.y - top } : seen ? points : null;
   }
 
   // The main process offers a panel's show or close command by whether it is open here.

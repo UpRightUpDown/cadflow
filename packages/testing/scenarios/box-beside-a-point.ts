@@ -72,15 +72,18 @@ try {
 
   // Esc closes the box, keeps the words for the next one, and leaves the edge selected.
   const selected = () => evaluate('return (await cadflow.selection.items()).map((item) => item.id);');
-  const focused = () => page.read<string>('document.activeElement?.tagName + "#" + document.activeElement?.id');
-  const before = await focused();
+  const filter = 'input[placeholder^="Filter by name"]';
+  const inFilter = () => page.read<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(filter)})`);
+  await press(page, filter);
+  assert.ok(await inFilter(), "The press put the focus in Onshape's feature filter.");
   await open();
+  assert.ok(!(await inFilter()), 'The box took the focus.');
   await typeText(page, 'Half a thought');
   await key(page, 'Escape');
   await closed('on Esc');
   assert.deepEqual(await selected(), [edge.id], 'Esc in the box cleared the selection.');
-  assert.equal(await focused(), before, 'The focus went back to where it was.');
-  saw(`Esc closed the box; the edge is still selected, and the focus is back on ${before}`);
+  assert.ok(await inFilter(), 'The focus did not go back to where it was.');
+  saw("Esc closed the box; the edge is still selected, and the focus is back in Onshape's feature filter, where it was");
 
   // Turned, the view moves under the box, which stays; pressed on its frame, it still hears Esc.
   const again = await open();
@@ -95,7 +98,10 @@ try {
   saw('the view turned and the box stayed; Esc after a press on its frame closed it');
 
   // With nothing selected it opens by the pointer, and stays inside the view in a corner as it grows.
-  await evaluate("await cadflow.selection.set([]); await cadflow.view.turnTo('isometric'); return null;");
+  // A label below the view must not let the focus scroll everything in it up.
+  await evaluate(
+    "await cadflow.selection.set([]); await cadflow.view.turnTo('isometric'); cadflow.screen.show({ place: 'point', at: [0, 0, -500] }, 'Far below'); return null;",
+  );
   await move(page, { x: view.left + view.width - 30, y: view.top + view.height - 30 });
   await open();
   await typeText(page, ' kept');
@@ -109,7 +115,9 @@ try {
     cornered.left + cornered.width <= view.left + view.width - 7 && cornered.top + cornered.height <= view.top + view.height - 7,
     `The box, ${JSON.stringify(cornered)}, left the view, ${JSON.stringify(view)}.`,
   );
-  saw(`by the pointer in the lower right corner, grown by 14 lines, the box stays inside the view`);
+  const scrolled = await page.read<number>("Math.max(...[...document.querySelectorAll('[data-cadflow-screens] *')].map((e) => e.scrollTop))");
+  assert.equal(scrolled, 0, "Focusing the box scrolled cadflow's layer over the view.");
+  saw(`by the pointer in the lower right corner, grown by 14 lines, the box stays inside the view, and nothing else in the view moved`);
 
   // The other theme, for its picture: this changes only this page, never the account's choice.
   const theme = await page.read<string>('document.body.dataset.osTheme');

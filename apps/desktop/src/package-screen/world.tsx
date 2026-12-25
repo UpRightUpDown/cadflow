@@ -91,8 +91,9 @@ function makeScreen(raw: ScreenRaw) {
       close() {
         if (!open) return;
         open = false;
-        if (roots.delete(entry)) entry.root.unmount();
+        // The host goes first, while a text box in it still holds the focus, which then goes back.
         raw.remove(id);
+        if (roots.delete(entry)) entry.root.unmount();
       },
     };
   }
