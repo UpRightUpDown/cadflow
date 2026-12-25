@@ -48,6 +48,8 @@ function page(
     opensIn?: number;
     compilesIn?: number;
     refusesCommit?: boolean;
+    /** The message as which the person goes to another tab, whose calls Onshape then refuses without a word of why. */
+    leavesAt?: string;
   } = {},
 ) {
   let tab = ps;
@@ -84,6 +86,10 @@ function page(
     const name = nameOf(message);
     sent.push([name, message]);
     await Promise.resolve();
+    if (options.leavesAt !== undefined && name.endsWith(options.leavesAt)) {
+      tab = other;
+      throw {};
+    }
     if (name === 'ui.featurescript.GBTUiFeatureScriptEdit' && !options.drops) {
       const studio = texts[message.elementId as string]!;
       let text = studio.text;
@@ -321,6 +327,15 @@ describe('featureScriptKit', () => {
     delete on.waiting.build;
     expect(await settled(shown)).toMatchObject({ error: { code: 'wrong-place' } });
     expect(on.tab()).toBe(other);
+    // Gone to the very tab it was to show, it goes on there.
+    on.show(ps);
+    on.waiting.build = {};
+    const met = on.showTab('Gears');
+    await vi.advanceTimersByTimeAsync(1000);
+    on.show(gears);
+    delete on.waiting.build;
+    expect(await settled(met)).toMatchObject({ value: { elementId: gears } });
+    on.show(other);
     // The same tab in another workspace is another tab.
     const again = on.showTab('Gears');
     await vi.advanceTimersByTimeAsync(200);
@@ -420,6 +435,20 @@ describe('featureScriptKit', () => {
     on.show(gears);
     expect(await settled(on.call('featureStudio.write', { ...inStudio, text: 'new' }))).toEqual({
       error: { code: 'rejected', message: 'The text is in the Feature Studio, but the commit has not gone through. Onshape refused it: No.' },
+    });
+  });
+
+  it('says how far a write got when the person leaves the studio meanwhile', async () => {
+    const written = async (leavesAt: string) => {
+      const on = page({ leavesAt });
+      on.show(gears);
+      return settled(on.call('featureStudio.write', { ...inStudio, text: 'new' }));
+    };
+    expect(await written('GBTUiFeatureScriptEdit')).toMatchObject({
+      error: { code: 'wrong-place', message: expect.stringContaining('The text may be written') },
+    });
+    expect(await written('GBTUiCommitFeatureStudios')).toMatchObject({
+      error: { code: 'wrong-place', message: expect.stringContaining('It may be committed') },
     });
   });
 

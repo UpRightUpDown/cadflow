@@ -257,11 +257,14 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       const here = staying();
       if (!(await until(() => !here() || unanswered()?.length === 0, worksWithin)))
         throw fail('busy', 'Onshape is still working on the tab on screen, so it was not left. Try again in a moment.');
-      if (!here()) throw fail('wrong-place', `Another tab was opened before Onshape could show ${name}, so it was not shown.`);
-      notWhileEditing();
-      // What it answers is not waited on: the tab it shows is checked below.
-      Promise.resolve(call(use('tabNavigation'), 'goToElement', id)).catch(() => {});
-      if (!(await until(shows, showsWithin))) throw fail('failed', `Onshape did not show ${name} in time.`);
+      if (!here() && !shows()) throw fail('wrong-place', `Another tab was opened before Onshape could show ${name}, so it was not shown.`);
+      // The person may have gone there meanwhile.
+      if (!shows()) {
+        notWhileEditing();
+        // What it answers is not waited on: the tab it shows is checked below.
+        Promise.resolve(call(use('tabNavigation'), 'goToElement', id)).catch(() => {});
+        if (!(await until(shows, showsWithin))) throw fail('failed', `Onshape did not show ${name} in time.`);
+      }
       opening = true;
     }
     const late = `Onshape shows ${name} but has not finished loading it. Try again in a moment.`;
@@ -414,6 +417,10 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     aimWrite(args);
     if (args.version !== undefined && args.version !== versionOf(session))
       throw fail('stale', 'The Feature Studio changed since you read it, so nothing was written. Read it again.');
+    // What stops a write as the tab changes is Onshape's to word, and does not say how far the write got.
+    const unlessLeft = (may: string) => (error: unknown) => {
+      throw open.here() ? error : fail('wrong-place', `The tab on screen changed before Onshape had answered. ${may}: read the Feature Studio.`);
+    };
     const connection = elementConnection();
     const old = session.aceDocument!.getValue();
     const before = versionOf(session);
@@ -435,8 +442,11 @@ export function featureScriptKit(world: PageWorld, { documentController, element
         (message) => message.elementId === elementId && message.messageId === id,
         () => ask(connection, edit, late),
         late,
-      );
-      const to = (sent!.incrementInterval as { to?: { theId?: unknown } } | undefined)?.to?.theId;
+        () => !open.here(),
+      )
+        .then((data) => data ?? Promise.reject(fail('failed', late)))
+        .catch(unlessLeft('The text may be written'));
+      const to = (sent.incrementInterval as { to?: { theId?: unknown } } | undefined)?.to?.theId;
       if (typeof to !== 'string') throw shapeless();
       version = to;
       if (!(await until(() => versionOf(session) !== before, showsWithin))) throw fail('failed', late);
@@ -455,7 +465,9 @@ export function featureScriptKit(world: PageWorld, { documentController, element
         make('ui.GBTUiCommitFeatureStudios', { commitAllStudios: false, featureStudioIds: [elementId] }),
         'It may still be committed: read the Feature Studio.',
         worksWithin,
-      ).catch(having('The text is in the Feature Studio, but the commit has not gone through.'));
+      )
+        .catch(having('The text is in the Feature Studio, but the commit has not gone through.'))
+        .catch(unlessLeft('The text is in the Feature Studio. It may be committed'));
       if (!(await until(() => committed(elementId), showsWithin)))
         throw fail('failed', 'The text is in the Feature Studio. Onshape did not show it as committed in time: read the Feature Studio.');
     }

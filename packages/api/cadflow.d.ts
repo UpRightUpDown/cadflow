@@ -2677,7 +2677,7 @@ export interface FeatureStudioTools {
    * @throws not-found No Feature Studio of the document has the name or id `tab` gives, or several have the name.
    * @throws stale The text is not the one `version` names, and nothing was written, or someone edited the text right after it was written, and it was not committed. The message says which. Read it again.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place The tab on screen is not a Feature Studio, is not the one `tab` names, or was left for another tab or workspace before the text was written.
+   * @throws wrong-place The tab on screen is not a Feature Studio, is not the one `tab` names, or was left for another tab or workspace before Onshape had written and committed the text. The message says how far it got.
    * @throws rejected Onshape refused the text or the commit. The message says why, and whether the text was written.
    * @throws busy Onshape is still opening the tab. Try again in a moment.
    * @throws failed Onshape did not show, check or commit the text in time. The message says what is known.
