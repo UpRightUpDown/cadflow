@@ -15,7 +15,7 @@ Every Part Studio is a FeatureScript program that Onshape runs to build the mode
 
 `cadflow.featureStudio` reads and writes the Feature Studio on screen. `cadflow.document.addFeatureStudio` makes one, and `cadflow.document.showTab` brings a tab on screen and answers once Onshape has loaded it.
 
-`write` takes the whole text, waits for Onshape's compiler, and commits the text when it has no error. Part Studios use the text committed last, so a mistake never reaches a model: the text stays in the studio, `committed` is `false` and `problems` say what is wrong and where. Give `write` the `version` that `read` answered, and it writes nothing over an edit made since.
+`write` takes the whole text, waits for Onshape's compiler, and commits the text when it has no error. Part Studios use the text committed last, so a mistake never reaches a model: the text stays in the studio, `committed` is `false` and `problems` say what is wrong and where. Onshape can name the call around a mistake before the mistake itself, so show every problem. Give `write` the `version` that `read` answered, and it writes nothing over an edit made since.
 
 This command writes a custom feature, places it in a Part Studio as one step, and goes back to the tab it ran in:
 
@@ -55,7 +55,7 @@ cadflow.commands.handle('acme.post', async () => {
   await cadflow.document.showTab(studio.elementId);
   const { committed, problems } = await cadflow.featureStudio.write(post);
   await cadflow.document.showTab(elementId);
-  if (!committed) return cadflow.notify(`Line ${problems[0]?.at[0]?.line}: ${problems[0]?.message}`);
+  if (!committed) return cadflow.notify(problems.map((problem) => `Line ${problem.at[0]?.line}: ${problem.message}`).join('\n'));
 
   await cadflow.partStudio.change([{ add: { type: 'post', from: studio.elementId, parameters: { height: '30 mm' } } }]);
   const { tables } = await cadflow.partStudio.table('partVolumes', { from: studio.elementId });

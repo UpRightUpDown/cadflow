@@ -105,6 +105,11 @@ export const oneNamed = (given: string, items: { id: string; name: string }[], [
   throw fail('not-found', `${where} has no ${what} named ${given}. Its ${plural} are ${listed}.`);
 };
 
+/** What kind of tab `tab` of the document model is. Every app tab has one element type; a Drawing is the one whose data is Onshape's drawing app's. */
+export const tabKind = (tab: unknown): 'partStudio' | 'assembly' | 'featureStudio' | 'variableStudio' | 'drawing' | 'other' => {
+  if (get(tab, 'dataType') === 'onshape-app/drawing') return 'drawing';
+  return ({ 0: 'partStudio', 1: 'assembly', 3: 'featureStudio', 8: 'variableStudio' } as const)[get(tab, 'elementType') as 0] ?? 'other';
+};
 /** The names of the open document's tabs, by their ids. */
 export const tabNamesOf = (model: unknown): Map<string, string> =>
   new Map((call(model, 'getElements') as unknown[]).map((tab) => [String(get(tab, 'elementId')), String(get(tab, 'name'))]));
@@ -325,12 +330,8 @@ export function pageWorld(root: unknown = globalThis) {
   // told, which reads as none.
   function place(): Place {
     try {
-      const element = use('activeElement');
-      const type = get(element, 'elementType');
-      // Every app tab is type 5; a Drawing is the one whose data is Onshape's drawing app's.
-      if (type === 5 && get(element, 'dataType') === 'onshape-app/drawing') return 'drawing';
-      const places: Record<number, Place> = { 0: 'partStudio', 1: 'assembly', 3: 'featureStudio', 8: 'variableStudio' };
-      return places[type as number] ?? 'onshape';
+      const kind = tabKind(use('activeElement'));
+      return kind === 'other' ? 'onshape' : kind;
     } catch {
       return found('documentModel') ? 'onshape' : 'none';
     }

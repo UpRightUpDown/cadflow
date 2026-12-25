@@ -77,9 +77,14 @@ try {
   const wrong = script('0.25 * inch').replace('definition.fail is boolean;', 'definition.fail is boolean');
   const broken = await cadflow<Written>('featureStudio.write', { text: wrong, version: empty.version });
   assert.equal(broken.committed, false);
-  const mistake = errors(broken.problems)[0];
-  assert.ok(mistake?.at[0], JSON.stringify(broken));
-  saw(`the compiler, before the commit: ${mistake.at[0].file}:${mistake.at[0].line} ${mistake.message}`);
+  const mistakes = errors(broken.problems).map(({ at, message }) => `${at[0]?.file}:${at[0]?.line} ${message}`);
+  // The parser finds the missing semicolon at the brace after it.
+  const line = wrong.split('\n').findIndex((text) => text.endsWith('is boolean')) + 1;
+  assert.ok(
+    errors(broken.problems).some(({ at }) => at[0]?.line === line || at[0]?.line === line + 1),
+    mistakes.join('; '),
+  );
+  saw(`line ${line} has no semicolon; the compiler, before the commit: ${mistakes.join('; ')}`);
   await app.screenshot('compile-error');
 
   // The text read before the write above is out of date, so it cannot be written over by mistake.

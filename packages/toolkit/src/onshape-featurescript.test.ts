@@ -45,6 +45,8 @@ function page(
     compiles?: (text: string) => Fields[];
     paneOpen?: boolean;
     opensIn?: number;
+    compilesIn?: number;
+    refusesCommit?: boolean;
   } = {},
 ) {
   let tab = ps;
@@ -59,6 +61,12 @@ function page(
   const texts: Record<string, { text: string; version: number; committed: boolean }> = {
     [gears]: { text: 'old text', version: 1, committed: true },
     [shafts]: { text: '', version: 1, committed: true },
+  };
+  // The compiler reads the text as it is some time after an edit, and passes over the versions between.
+  const checked: Record<string, number> = { [gears]: 1, [shafts]: 1 };
+  const edited = (id: string, text: string) => {
+    Object.assign(texts[id]!, { text, version: texts[id]!.version + 1, committed: false });
+    setTimeout(() => (checked[id] = texts[id]!.version), options.compilesIn ?? 20);
   };
   const heard = new Map<string, Set<(message: Fields) => void>>();
   // Onshape works out only the last table a tab asked for.
@@ -76,24 +84,24 @@ function page(
     await Promise.resolve();
     if (name === 'ui.featurescript.GBTUiFeatureScriptEdit' && !options.drops) {
       const studio = texts[message.elementId as string]!;
+      let text = studio.text;
       for (const change of (message.edit as { changes: { start: number; end: number; newText: string }[] }).changes)
-        studio.text = studio.text.slice(0, change.start) + change.newText + studio.text.slice(change.end);
-      Object.assign(studio, { version: studio.version + 1, committed: false });
+        text = text.slice(0, change.start) + change.newText + text.slice(change.end);
+      edited(message.elementId as string, text);
       push('ui.featurescript.GBTUiFeatureScriptData', {
         elementId: message.elementId,
         messageId: message.messageId,
         incrementInterval: { to: { theId: `m${studio.version}` } },
       });
     }
+    if (name === 'ui.GBTUiCommitFeatureStudios' && options.refusesCommit) throw new Error('No.');
     if (name === 'ui.GBTUiCommitFeatureStudios') for (const id of message.featureStudioIds as string[]) texts[id]!.committed = true;
-    if (name === 'ui.GBTUiBelScriptConsoleOpened' && message.opened)
-      setTimeout(
-        () =>
-          events.updatePartStudioFeatureScriptSourceTree?.forEach((fn) =>
-            fn({ text: ['function main()\n{\n', '}\n'], subNodes: [{ text: ['    extrude();\n'], subNodes: [] }] }),
-          ),
-        20,
-      );
+    if (name === 'ui.GBTUiBelScriptConsoleOpened' && message.opened) {
+      const push = (tree: object) => events.updatePartStudioFeatureScriptSourceTree?.forEach((fn) => fn(tree));
+      // A tab that was only just opened is sent an empty tree of its own accord.
+      setTimeout(() => push({ text: [], subNodes: [] }), 10);
+      setTimeout(() => push({ text: ['function main()\n{\n', '}\n'], subNodes: [{ text: ['    extrude();\n'], subNodes: [] }] }), 70);
+    }
     if (name === 'ui.computedtable.GBTUiFSTableSubscriptionCall') lastTable = message.messageId;
     if (name === 'ui.computedtable.GBTUiFSTableSubscriptionCall' && message.tableId)
       push('ui.computedtable.GBTUiFSTableData', {
@@ -130,7 +138,12 @@ function page(
     return {
       isLoaded: true,
       aceDocument: { getValue: () => studio.text },
-      changeCache: { lastMicroversionId: { theId: `m${studio.version}` }, areAllEditsSyncronized: () => true },
+      changeCache: {
+        get lastMicroversionId() {
+          return { theId: `m${studio.version}` };
+        },
+        areAllEditsSyncronized: () => true,
+      },
     };
   };
   const controller = {
@@ -153,7 +166,7 @@ function page(
   };
   const noticesOf = (version: string) => ({
     getFeatureStudioNoticeSet: (id: string) => ({
-      getMicroversion: () => `m${texts[id]!.version}`,
+      getMicroversion: () => `m${checked[id]}`,
       getNotices: () => (options.compiles?.(texts[id]!.text) ?? []).map((notice) => ({ notice })),
     }),
     partStudioNoticeSetsByElementId: {
@@ -237,6 +250,7 @@ function page(
     call: (name: string, args: Fields = {}) => world.call(name, args),
     sent,
     texts,
+    edited,
     waiting,
     show: (id: string) => (tab = id),
     open: (id: string) => {
@@ -326,6 +340,25 @@ describe('featureScriptKit', () => {
     });
     expect(on.named('GBTUiCommitFeatureStudios')).toEqual([]);
     expect(await settled(on.call('featureStudio.read'))).toMatchObject({ value: { text: 'oops', committed: false } });
+  });
+
+  it('commits only a text the compiler has read, also when someone else edits while it reads', async () => {
+    const on = page({ compiles: (text) => (text.includes('oops') ? failing : []), compilesIn: 1000 });
+    on.show(gears);
+    const written = on.call('featureStudio.write', { ...inStudio, text: 'new' });
+    await vi.advanceTimersByTimeAsync(500);
+    on.edited(gears, 'new oops');
+    // The version is the one written, so a next write with it does not go over the other's edit.
+    expect(await settled(written)).toMatchObject({ value: { version: 'm2', committed: false, problems: [{ message: 'missing SEMI' }] } });
+    expect(on.named('GBTUiCommitFeatureStudios')).toEqual([]);
+  });
+
+  it('says that the text is in the studio when Onshape refuses the commit', async () => {
+    const on = page({ refusesCommit: true });
+    on.show(gears);
+    expect(await settled(on.call('featureStudio.write', { ...inStudio, text: 'new' }))).toEqual({
+      error: { code: 'rejected', message: 'The text is in the Feature Studio, but the commit has not gone through. Onshape refused it: No.' },
+    });
   });
 
   it('writes nothing over a text that changed, in a tab the person left, or in a document they only view', async () => {

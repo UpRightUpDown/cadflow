@@ -385,7 +385,7 @@ export interface FeatureStudioText {
   version: string;
   /** Whether it is committed. Part Studios use the text that was committed last. */
   committed: boolean;
-  /** What Onshape's compiler says of the text. */
+  /** What Onshape's compiler says of the text. It can name the call around a mistake before the mistake itself, so show every error. */
   problems: ScriptProblem[];
 }
 
@@ -2367,14 +2367,13 @@ export interface DocumentTools {
   addFeatureStudio(name?: string): Promise<{ elementId: string; name: string }>;
   /**
    * Shows a tab of the open workspace, by its name or id, as a click on it does, and answers it once
-   * Onshape has loaded it, so the next call works in that tab. A tab that is on screen already
-   * answers at once.
+   * Onshape has loaded it, so the next call works in that tab.
    * @places onshape
    * @throws invalid-args `tab` is not text, or is empty.
    * @throws not-found The document has no tab by that name or id, or several have that name. The message lists the tabs, or the ids of those that share the name.
-   * @throws busy A feature, sketch or mate is open for editing, which leaving the tab would close.
+   * @throws busy A feature, sketch or mate is open for editing, which leaving the tab would close, or Onshape shows the tab but is still loading it. The message says which.
    * @throws wrong-place No workspace was open when you asked, or another workspace or tab was opened meanwhile.
-   * @throws failed Onshape did not show or load the tab in time.
+   * @throws failed Onshape did not show the tab in time.
    * @throws not-available Onshape's page has changed and cadflow cannot show tabs.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -2582,7 +2581,7 @@ export interface FeatureStudioTools {
    * Answers the text of the Feature Studio on screen, whether it is committed, and what Onshape's
    * compiler says of it, once Onshape has checked it.
    * @places featureStudio
-   * @throws wrong-place The tab on screen is not a Feature Studio, or changed before its text loaded.
+   * @throws wrong-place The tab on screen is not a Feature Studio, or changed before Onshape had loaded and checked its text.
    * @throws failed Onshape did not load or check the text in time.
    * @throws not-available Onshape's page has changed and cadflow cannot read Feature Studios.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2604,7 +2603,8 @@ export interface FeatureStudioTools {
    * @throws stale The text is not the one `version` names. Read it again. Nothing was written.
    * @throws cannot-edit The person can only view this document.
    * @throws wrong-place The tab on screen is not a Feature Studio, or another tab or workspace was opened before the text was written.
-   * @throws rejected Onshape refused the text or the commit. The message says why.
+   * @throws rejected Onshape refused the text or the commit. The message says why, and whether the text was written.
+   * @throws busy Onshape is still opening the tab. Try again in a moment.
    * @throws failed Onshape did not show, check or commit the text in time. The message says what is known.
    * @throws not-available Onshape's page has changed and cadflow cannot write Feature Studios.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -2778,6 +2778,7 @@ export interface PartStudioTools {
    * @places partStudio
    * @throws wrong-place The tab on screen is not a Part Studio, or changed before Onshape sent the code.
    * @throws not-allowed The person may not copy and export the document, so Onshape does not show them its code.
+   * @throws busy Onshape is still opening the tab. Try again in a moment.
    * @throws not-available Onshape's page has changed and cadflow cannot read the code.
    * @throws failed Onshape did not send the code in time, or refused the call. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.

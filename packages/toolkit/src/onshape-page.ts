@@ -12,6 +12,7 @@ import {
   oneNamed,
   shapeless,
   studioOf,
+  tabKind,
   tabNamesOf,
   type PageWorld,
   type Piece,
@@ -264,7 +265,6 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
 
   // The document's tabs in the order of the tab bar. Every app's tab, a Drawing's too, is of one
   // type, so a Drawing is told by its data.
-  const tabKinds: Record<number, string> = { 0: 'partStudio', 1: 'assembly', 3: 'featureStudio', 8: 'variableStudio' };
   const tabsOf = (document: unknown) => {
     if (!has(document, 'getElements')) throw new Missing('Found the document, but not its tabs.');
     const tabs = (document as { getElements(): unknown[] }).getElements();
@@ -275,7 +275,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       .map((tab) => ({
         elementId: get(tab, 'elementId') as string,
         name: get(tab, 'name') as string,
-        type: get(tab, 'dataType') === 'onshape-app/drawing' ? 'drawing' : (tabKinds[Number(get(tab, 'elementType'))] ?? 'other'),
+        type: tabKind(tab),
       }));
   };
   // Onshape's own names for the standard views, by the names a person uses.
