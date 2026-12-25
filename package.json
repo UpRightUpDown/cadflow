@@ -54,6 +54,7 @@
     "electron-winstaller": false
   },
   "overrides": {
+    "css-select": "^7.0.0",
     "css-what": "^8.1.0",
     "minimatch@>=7 <11.0.8": "^11.0.8",
     "node-gyp": "^13.2.0",
