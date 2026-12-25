@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -236,6 +236,29 @@ test('an agent pairs once, and works again after cadflow restarts without asking
   expect(await (await agent())('outline')).toContain('Part Studio 1');
   expect(second.asked).toEqual([]);
   expect(readdirSync(join(folder, 'agents'))).toEqual([expect.stringMatching(/^test-agent-\w{8}\.token$/)]);
+});
+
+test('code goes between a Feature Studio and a file, and only a .fs file', async () => {
+  const { state, answer } = studio();
+  Object.assign(state, { text: 'FeatureScript 3132;\r\n// from Onshape\r\n' });
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent();
+  const file = join(folder, 'scripts', 'Gears.fs');
+  const read = await call('read_code', { tab: 'Gears', file });
+  expect(read).toContain(`Saved in ${file}.`);
+  expect(read).not.toContain('from Onshape');
+  expect(readFileSync(file, 'utf8')).toBe('FeatureScript 3132;\n// from Onshape\n');
+
+  writeFileSync(file, '\uFEFFFeatureScript 3132;\r\n// from the file\r\n');
+  expect(await call('write_code', { studio: 'Gears', file })).toContain('Written to Gears and committed.');
+  expect(state.text).toBe('FeatureScript 3132;\n// from the file\n');
+
+  expect(await call('write_code', { studio: 'Gears', file, text: 'x' })).toMatch(/^ERROR invalid-args/);
+  expect(await call('write_code', { studio: 'Gears', file: join(folder, 'gone.fs') })).toMatch(/^ERROR not-found/);
+  for (const wrong of ['Gears.fs', join(folder, 'port.json')]) {
+    expect(await call('read_code', { file: wrong })).toMatch(/^ERROR invalid-args/);
+    expect(await call('write_code', { studio: 'Gears', file: wrong })).toMatch(/^ERROR invalid-args/);
+  }
 });
 
 test('an agent paired at Read is told what to ask for, and one that leaves takes its request to pair with it', async () => {

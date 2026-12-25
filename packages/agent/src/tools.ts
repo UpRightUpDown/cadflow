@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import type { Change, DocumentInfo, FeatureTypeParameter, Item, PartGeometry, Point } from '@cadflow/api/cadflow.d.ts';
 import { CadflowError } from '@cadflow/client/client';
@@ -129,6 +131,32 @@ const reported = ({ session }: Hands, what: () => Promise<string>) =>
     );
 
 const numbered = (lines: string[], from: number) => lines.map((line, i) => `${from + i}\t${line}`).join('\n');
+
+// Only FeatureScript goes between a file and a studio: this program can reach files its agent may not.
+const codeFile = z
+  .string()
+  .refine((path) => isAbsolute(path) && /\.fs$/i.test(path), 'Give the full path of a .fs file')
+  .optional();
+
+/** The code in a file, with the line ends Onshape uses. */
+function codeIn(file: string): string {
+  try {
+    return readFileSync(file, 'utf8')
+      .replace(/^\uFEFF/, '')
+      .replaceAll('\r\n', '\n');
+  } catch (error) {
+    throw new ToolError('not-found', `${file} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function keepCode(file: string, text: string): void {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  } catch (error) {
+    throw new ToolError('failed', `${file} could not be written: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 
 export const tools: Record<string, Tool> = {
   outline: tool(
@@ -263,22 +291,26 @@ export const tools: Record<string, Tool> = {
       from: z.int().min(1).default(1).describe('The first line'),
       lines: z.int().min(1).max(500).default(300).describe('How many lines'),
       find: z.string().optional().describe('Show only the lines that hold this text, from the first line on'),
+      file: codeFile.describe('A .fs file to save the whole code in, by its full path, in place of what it holds. The answer then leaves the code out'),
     },
-    async (hands, { tab: named, from, lines: most, find }) => {
+    async (hands, { tab: named, from, lines: most, find, file }) => {
       const info = await hands.session.at(named);
       mustBe(info, 'featureStudio', 'partStudio');
       const studio = info.place === 'featureStudio' ? await hands.session.call('cadflow.featureStudio.read', {}) : null;
       const text = (studio?.text ?? (await hands.session.call('cadflow.partStudio.source', {}))).replaceAll('\r\n', '\n');
       if (studio) hands.versions.set(info.elementId, studio.version);
       const all = text.split('\n');
+      if (file !== undefined) keepCode(file, text);
       const shown =
-        find === undefined
-          ? numbered(all.slice(from - 1, from - 1 + most), from)
-          : some(
-              all.flatMap((line, i) => (i >= from - 1 && line.includes(find) ? [`${i + 1}\t${line}`] : [])),
-              most,
-              'Search from a later line.',
-            ).join('\n');
+        file !== undefined
+          ? `Saved in ${file}.`
+          : find === undefined
+            ? numbered(all.slice(from - 1, from - 1 + most), from)
+            : some(
+                all.flatMap((line, i) => (i >= from - 1 && line.includes(find) ? [`${i + 1}\t${line}`] : [])),
+                most,
+                'Search from a later line.',
+              ).join('\n');
       const says = studio
         ? studio.problems.length > 0
           ? ["Onshape's compiler says:", ...problemLines(studio.problems, { elementId: info.elementId, text })]
@@ -303,9 +335,11 @@ export const tools: Record<string, Tool> = {
         .min(1)
         .optional()
         .describe('Replacements, in order. Each old text must stand in the code exactly once'),
+      file: codeFile.describe('A .fs file that holds the whole code, by its full path, in place of text'),
     },
-    async (hands, { studio, text: whole, edits }) => {
-      if ((whole === undefined) === (edits === undefined)) throw new ToolError('invalid-args', 'Give text or edits, one of them.');
+    async (hands, { studio, text, edits, file }) => {
+      if ([text, edits, file].filter((each) => each !== undefined).length !== 1) throw new ToolError('invalid-args', 'Give text, edits or file, one of them.');
+      const whole = file === undefined ? text : codeIn(file);
       const { session, versions } = hands;
       await session.inDocument();
       const tabs = await session.call('cadflow.document.tabs', {});

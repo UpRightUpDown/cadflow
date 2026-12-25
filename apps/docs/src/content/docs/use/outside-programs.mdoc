@@ -67,6 +67,8 @@ You set this up once. The agent finds cadflow again after either of them starts 
 
 The agent pairs at **Act**, so each change it makes waits for you until you choose otherwise, as [Answer a change](#answer-a-change) says. A change is one step, and one undo takes it back. The agent works in the tab on your screen, and shows another tab of the document when it needs one. If you open another tab yourself while it works, its next call is refused until it says which tab it means.
 
+If you keep your FeatureScript in `.fs` files, such as in a repository, ask the agent to save a Feature Studio to a file or to write a file to a Feature Studio. It refuses to write over code in Onshape that changed since it last read it. Saving replaces what the file holds, so commit your own edits first.
+
 To pair an agent under another name, such as when you run two, add `--name`: `cadflow mcp --name "Bracket agent"`.
 
 ## Give a program a paired token
