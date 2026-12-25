@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { KeyboardLayout } from '@cadflow/runtime/keys';
 import { settingLimits } from '@cadflow/contracts/package';
 import { settingsChooseFolder, settingsReset, settingsSet, type SettingInfo, type ShellState } from '@cadflow/contracts/shell';
@@ -13,7 +13,8 @@ import { Notice } from '@cadflow/ui/components/notice';
 import { NumberField } from '@cadflow/ui/components/number-field';
 import { Switch } from '@cadflow/ui/components/switch';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
-import { call, failureMessage } from '../bridge.ts';
+import { call, failureMessage, run } from '../bridge.ts';
+import { updateText } from '../update-text.ts';
 import { KeyRecorder } from './KeyRecorder.tsx';
 import { matches, NoMatch, Screen } from './Screen.tsx';
 
@@ -346,6 +347,52 @@ function SettingRow({ setting, platform, layout }: { setting: SettingInfo; platf
   );
 }
 
+// A row whose control does something once rather than keeping a value.
+function ActionRow({ title, line, children }: { title: string; line: string; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-6 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-foreground">{title}</p>
+        <p role="status" className="mt-0.5 max-w-[60ch] text-xs text-muted-foreground">
+          {line}
+        </p>
+      </div>
+      <div className="flex min-h-7 shrink-0 items-center">{children}</div>
+    </div>
+  );
+}
+
+// The version that runs, how its update stands, and the one thing to do about it.
+function UpdateRow({ state }: { state: ShellState }) {
+  const text = updateText(state.update);
+  const busy = state.update.state === 'checking' || state.update.state === 'downloading';
+  const { label, command } = text?.action ?? { label: 'Check for updates', command: 'updates.check' };
+  return (
+    <ActionRow title={`cadflow ${state.version}`} line={text?.says ?? 'The version you are running.'}>
+      {/* Never disabled while it is busy, so it keeps the focus. */}
+      <Button variant="outline" size="sm" aria-disabled={busy} className="aria-disabled:opacity-40" onClick={() => !busy && run(command)}>
+        {label}
+      </Button>
+    </ActionRow>
+  );
+}
+
+function TourRow({ state }: { state: ShellState }) {
+  return (
+    <ActionRow title="Tour" line="Four quick steps through the tabs, the palette, and the Keys and Packages screens.">
+      <Button variant="outline" size="sm" disabled={state.tour !== null} onClick={() => run('tour.start')}>
+        Take the tour
+      </Button>
+    </ActionRow>
+  );
+}
+
+// What sits among cadflow's own settings without being one: its group, and the words search finds it by.
+const ownRows = [
+  { group: 'Updates', words: 'cadflow version check for updates', Row: UpdateRow },
+  { group: 'Help', words: 'take the tour', Row: TourRow },
+];
+
 /** cadflow's settings, grouped, with search. A change applies at once. */
 export function SettingsScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState(state.search);
@@ -354,12 +401,15 @@ export function SettingsScreen({ state }: { state: ShellState }) {
   const found = state.settings.filter(
     (s) => (!s.package || on.has(s.package)) && showing(s, state.settings) && matches(search, s.title, s.description, s.group, s.section ?? '', s.id),
   );
-  const groups = [...new Set(found.map((s) => s.group))];
+  const ownFound = ownRows.filter((row) => matches(search, row.group, row.words, row.group === 'Updates' ? state.version : ''));
+  // cadflow's own groups first, then the packages'.
+  const groups = [...new Set([...found.filter((s) => !s.package).map((s) => s.group), ...ownFound.map((row) => row.group), ...found.map((s) => s.group)])];
   return (
     <Screen title="Settings" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.screen === 'settings')}>
       {groups.length === 0 && <NoMatch what="setting" search={search} looksAt="each setting's name, description and group" onClear={() => setSearch('')} />}
       {groups.map((group) => {
         const inGroup = found.filter((s) => s.group === group);
+        const ownHere = ownFound.filter((row) => row.group === group);
         // Settings without a section come first, then each section in the order it first appears.
         const sections = [undefined, ...new Set(inGroup.flatMap((s) => s.section ?? []))];
         return (
@@ -367,11 +417,15 @@ export function SettingsScreen({ state }: { state: ShellState }) {
             <h2 className="mt-2 text-md font-semibold text-foreground">{group}</h2>
             {sections.map((section) => {
               const rows = inGroup.filter((s) => s.section === section);
-              if (rows.length === 0) return null;
+              const own = section === undefined ? ownHere : [];
+              if (rows.length + own.length === 0) return null;
               return (
                 <div key={section ?? ''} className="flex flex-col">
                   {section && <h3 className="mt-4 text-sm font-semibold text-muted-foreground">{section}</h3>}
                   <div className="divide-y divide-border">
+                    {own.map(({ words, Row }) => (
+                      <Row key={words} state={state} />
+                    ))}
                     {rows.map((setting) => (
                       <SettingRow key={setting.id} setting={setting} platform={state.platform} layout={state.keyboardLayout} />
                     ))}

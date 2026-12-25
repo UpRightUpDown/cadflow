@@ -12,6 +12,7 @@ import { Notice } from '@cadflow/ui/components/notice';
 import { ResultView } from '@cadflow/ui/components/result-view';
 import { call, CallError, failureMessage, run } from '../bridge.ts';
 import { KeyRecorder, KeysTaken } from './KeyRecorder.tsx';
+import { offered } from './offered.ts';
 
 const close = () => run('screen.close');
 
@@ -26,18 +27,16 @@ interface Opened {
 }
 
 /**
- * Every command that can run now, from cadflow and every package that is on, in one search box.
- * It opens from a key, so it appears at once. A command that needs arguments, or answers something,
+ * The commands that can run now, from cadflow and every package that is on, in one search box. It
+ * opens on a short list, and a search reaches the rest. It opens from a key, so it appears at once. A command that needs arguments, or answers something,
  * opens its page in the palette; Tab opens any command's page.
  */
 export function Palette({ state }: { state: ShellState }) {
-  // cadflow's own commands that must be given something, such as which package to turn off, have no
-  // form; a package's describe their arguments, so the palette asks for them.
-  const available = state.commands.filter((command) => command.available && !command.unlisted && (!command.takes || command.package));
   const [query, setQuery] = useState(state.search);
+  const listed = offered(state.commands, query);
   // The command the tour rings starts selected, so the list scrolls to it and Enter runs it.
   const ringed = Object.keys(tourCommands).find((id) => tourCommands[id] === state.tour);
-  const [selected, setSelected] = useState(ringed ?? available[0]?.id ?? '');
+  const [selected, setSelected] = useState(ringed ?? listed[0]?.id ?? '');
   const [opened, setOpened] = useState<Opened | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   // Whether the palette is still open, so a run is not started for a page that can no longer show it.
@@ -127,18 +126,12 @@ export function Palette({ state }: { state: ShellState }) {
               }
             }}
           >
-            <Command label="Commands" value={selected} onValueChange={setSelected} loop>
-              <CommandInput autoFocus placeholder="Type a command" value={query} onValueChange={(text) => (setQuery(text), setFailure(null))} />
+            <Command label="Commands" value={selected} onValueChange={setSelected} shouldFilter={false} loop>
+              <CommandInput autoFocus placeholder="Search every command" value={query} onValueChange={(text) => (setQuery(text), setFailure(null))} />
               <CommandList>
                 <CommandEmpty>No command matches. Try fewer letters.</CommandEmpty>
-                {available.map((command) => (
-                  <CommandItem
-                    key={command.id}
-                    value={command.id}
-                    keywords={[command.title]}
-                    data-tour={tourCommands[command.id]}
-                    onSelect={() => void choose(command)}
-                  >
+                {listed.map((command) => (
+                  <CommandItem key={command.id} value={command.id} data-tour={tourCommands[command.id]} onSelect={() => void choose(command)}>
                     <span className="flex-1 truncate">{command.title}</span>
                     {command.keys[0] && <Kbd keys={command.keys[0]} />}
                   </CommandItem>

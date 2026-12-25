@@ -75,6 +75,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     );
   };
   // Within a group of macOS's menu bar, as in the palette, commands keep the order they are added in.
+  // The palette opens on a short list: what someone at work would come to it for and has no button on
+  // screen. The rest is `typed`, found by searching, or `never`, where its own control is enough.
   const add = commands.register.bind(commands);
   // Reloading and going back or forward act on the tab on screen when they were asked for, even if
   // a package's chain ran long and the person switched tabs meanwhile. Closing, with no chain, too.
@@ -94,6 +96,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tabs.new',
     title: 'New tab',
     menu: { in: 'file.tabs', opensWindow: true },
+    palette: 'typed',
     keys: ['Mod+T'],
     run: () =>
       tabs()
@@ -105,6 +108,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tabs.close',
     title: 'Close tab',
     menu: { in: 'file.close' },
+    palette: 'typed',
     keys: ['Mod+W'],
     accepts: "another tab's id as id",
     available: ({ args }) => args.id !== undefined || typeof asked() === 'number',
@@ -118,6 +122,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tabs.toWindow',
     title: 'Move tab to its own window',
     menu: { in: 'go.windows' },
+    palette: 'typed',
     // A tab named by id may be behind; Tabs.toWindow refuses one that is not a package's.
     available: ({ args }) => args.id !== undefined || ((page()?.url.startsWith(`${packageTabScheme}:`) ?? false) && !page()?.window),
     capture: asked,
@@ -128,6 +133,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tabs.toStrip',
     title: 'Move tab back to the main window',
     menu: { in: 'go.windows' },
+    palette: 'typed',
     accepts: "another tab's id as id",
     available: () =>
       tabs()
@@ -147,22 +153,39 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     run: () => tabs().reopen(),
   });
   const stacked = () => (pane()?.tabs.length ?? 0) > 1;
-  add({ id: 'tabs.next', title: 'Next tab', menu: { in: 'go.tabs' }, keys: ['Ctrl+Tab'], available: stacked, run: () => tabs().step(1) });
-  add({ id: 'tabs.previous', title: 'Previous tab', menu: { in: 'go.tabs' }, keys: ['Ctrl+Shift+Tab'], available: stacked, run: () => tabs().step(-1) });
-  add({ id: 'tabs.moveLeft', title: 'Move tab up', menu: { in: 'go.tabs' }, keys: ['Ctrl+Shift+PageUp'], available: () => index() > 0, run: () => swap(-1) });
+  add({ id: 'tabs.next', title: 'Next tab', menu: { in: 'go.tabs' }, palette: 'typed', keys: ['Ctrl+Tab'], available: stacked, run: () => tabs().step(1) });
+  add({
+    id: 'tabs.previous',
+    title: 'Previous tab',
+    menu: { in: 'go.tabs' },
+    palette: 'typed',
+    keys: ['Ctrl+Shift+Tab'],
+    available: stacked,
+    run: () => tabs().step(-1),
+  });
+  add({
+    id: 'tabs.moveLeft',
+    title: 'Move tab up',
+    menu: { in: 'go.tabs' },
+    palette: 'typed',
+    keys: ['Ctrl+Shift+PageUp'],
+    available: () => index() > 0,
+    run: () => swap(-1),
+  });
   add({
     id: 'tabs.moveRight',
     title: 'Move tab down',
     menu: { in: 'go.tabs' },
+    palette: 'typed',
     keys: ['Ctrl+Shift+PageDown'],
     available: () => index() >= 0 && index() < pane()!.tabs.length - 1,
     run: () => swap(1),
   });
-  registerLayoutCommands(commands, browser);
   add({
     id: 'page.back',
     title: 'Back',
     menu: { in: 'go.page' },
+    palette: 'typed',
     keys: [mac ? 'Cmd+[' : 'Alt+Left'],
     available: () => page()?.canGoBack ?? false,
     capture: asked,
@@ -172,6 +195,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'page.forward',
     title: 'Forward',
     menu: { in: 'go.page' },
+    palette: 'typed',
     keys: [mac ? 'Cmd+]' : 'Alt+Right'],
     available: () => page()?.canGoForward ?? false,
     capture: asked,
@@ -181,6 +205,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'page.reload',
     title: 'Reload page',
     menu: { in: 'view.page' },
+    palette: 'typed',
     keys: ['Mod+R', 'F5'],
     available: hasTab,
     capture: asked,
@@ -190,6 +215,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'page.stop',
     title: 'Stop loading',
     menu: { in: 'view.page' },
+    palette: 'typed',
     available: () => page()?.loading ?? false,
     capture: asked,
     run: (_args, id) => tabs().stop(still(id)),
@@ -198,6 +224,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'address.focus',
     title: 'Go to an address or search',
     menu: { in: 'go.page' },
+    palette: 'typed',
     keys: ['Mod+L'],
     available: () => !shell().hidden,
     run: () => shell().focusAddress(),
@@ -207,7 +234,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     title: 'Show all commands',
     menu: { in: 'view.screens', opensWindow: true },
     keys: ['Mod+Shift+P'],
-    unlisted: true,
+    palette: 'never',
     run: () => shell().setScreen('palette'),
   });
   add({
@@ -224,14 +251,16 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'screen.close',
     title: 'Close the palette or screen',
     menu: { in: 'view.screens', onlyWhenAvailable: true },
-    unlisted: true,
+    palette: 'never',
     available: () => shell().screen !== null,
     run: () => shell().setScreen(null),
   });
+  registerLayoutCommands(commands, browser);
   add({
     id: 'packages.addFolder',
     title: 'Add a package from a folder',
     menu: { in: 'file.packages', opensWindow: true },
+    palette: 'typed',
     // As packages.chooseFolder, which runs it.
     access: 'full',
     // Answers what waits for the person's review, or nothing when they cancel.
@@ -288,16 +317,19 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'updates.check',
     title: 'Check for updates',
     menu: { in: 'app.updates', opensWindow: true },
+    palette: 'typed',
     available: () => update().state === 'idle' || update().failed === 'check',
     run: async () => {
       const result = await browser.checkAll({ asked: true });
       if (result === 'current') browser.say('cadflow is up to date.');
+      if (result === 'unavailable') browser.say('This copy of cadflow does not update itself.');
     },
   });
   add({
     id: 'updates.restart',
     title: 'Restart to update',
     menu: { in: 'app.updates', onlyWhenAvailable: true, opensWindow: true },
+    palette: 'typed',
     available: () => update().state === 'ready',
     run: () => updates.restart(),
   });
@@ -305,18 +337,22 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'updates.download',
     title: 'Download the update',
     menu: { in: 'app.updates', onlyWhenAvailable: true, opensWindow: true },
+    palette: 'typed',
     available: () => update().state === 'available' || (update().state === 'failed' && update().failed !== 'check'),
     run: () => updates.download(),
   });
-  // The tour points at the shell's rows, so it cannot start while they are hidden.
   const touring = () => browser.tour.step !== null;
   add({
     id: 'tour.start',
     title: 'Take the tour',
     menu: { in: 'help.tour' },
-    available: () => !shell().hidden && !touring(),
+    palette: 'never',
+    available: () => !touring(),
     run: () => {
+      // It points at the shell's rows, so they show, with no screen such as Settings over the pages.
       // The tabs step needs the New tab button in the sidebar.
+      if (shell().hidden) settings.set('shell.hidden', false);
+      if (shell().screen !== null) shell().setScreen(null);
       if (commands.available('layout.out')) tabs().arrange({ type: 'zoom' });
       if (!tabs().layoutState.sidebar) tabs().arrange({ type: 'sidebar' });
       browser.tour.start();
@@ -326,7 +362,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tour.next',
     title: 'Next step of the tour',
     menu: { in: 'help.tour', onlyWhenAvailable: true },
-    unlisted: true,
+    palette: 'never',
     available: touring,
     run: () => browser.tour.next(),
   });
@@ -334,7 +370,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tour.back',
     title: 'Previous step of the tour',
     menu: { in: 'help.tour', onlyWhenAvailable: true },
-    unlisted: true,
+    palette: 'never',
     available: () => touring() && browser.tour.step !== 'welcome',
     run: () => browser.tour.back(),
   });
@@ -342,7 +378,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tour.end',
     title: 'End the tour',
     menu: { in: 'help.tour', onlyWhenAvailable: true },
-    unlisted: true,
+    palette: 'never',
     available: touring,
     run: () => browser.tour.end(),
   });
@@ -354,7 +390,15 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     available: () => browser.panels.moved(),
     run: () => browser.panels.reset(),
   });
-  add({ id: 'app.quit', title: 'Quit cadflow', menu: { in: 'app.quit', opensWindow: true }, keys: mac ? ['Cmd+Q'] : [], unchained: true, run: browser.quit });
+  add({
+    id: 'app.quit',
+    title: 'Quit cadflow',
+    menu: { in: 'app.quit', opensWindow: true },
+    palette: 'never',
+    keys: mac ? ['Cmd+Q'] : [],
+    unchained: true,
+    run: browser.quit,
+  });
 
   // The person's answer to a change an outside program asked for, and what programs may do in the
   // document on screen. Only the person runs these or binds a key to them, so a program never
@@ -380,6 +424,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'outside.allow',
     title: 'Allow the change a program asked for',
     menu: { in: 'app.screens', onlyWhenAvailable: true },
+    palette: 'typed',
     person: true,
     available: waiting,
     capture: first,
@@ -389,6 +434,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'outside.refuse',
     title: 'Refuse the change a program asked for',
     menu: { in: 'app.screens', onlyWhenAvailable: true },
+    palette: 'typed',
     person: true,
     available: waiting,
     capture: first,
@@ -398,6 +444,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'outside.allowAlways',
     title: 'Always allow the program that asked to change this document',
     menu: { in: 'app.screens', onlyWhenAvailable: true },
+    palette: 'typed',
     person: true,
     available: waiting,
     capture: first,
@@ -424,6 +471,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'outside.readHere',
     title: 'Let outside programs only read this document',
     menu: { in: 'app.screens' },
+    palette: 'typed',
     person: true,
     available: choosable('read'),
     capture: here,
@@ -433,6 +481,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'outside.askHere',
     title: 'Ask before outside programs change this document',
     menu: { in: 'app.screens' },
+    palette: 'typed',
     person: true,
     available: choosable('ask'),
     capture: here,
@@ -442,6 +491,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'outside.allowHere',
     title: 'Let outside programs change this document',
     menu: { in: 'app.screens' },
+    palette: 'typed',
     person: true,
     available: choosable('allow'),
     capture: here,

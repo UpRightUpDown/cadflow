@@ -13,6 +13,45 @@ describe('registerBrowserCommands', () => {
     expect(ids.filter((id) => !reservedIds.includes(id.split('.')[0]!))).toEqual([]);
   });
 
+  it('opens the palette on what has no button on screen, and never offers what its own control is enough for', () => {
+    const specs: { id: string; takes?: string; palette?: string }[] = [];
+    registerBrowserCommands({ register: (spec: (typeof specs)[number]) => specs.push(spec) } as unknown as Commands, {} as Browser);
+    const placed = (palette?: string) => specs.filter((spec) => !spec.takes && spec.palette === palette).map(({ id }) => id);
+    expect(placed()).toEqual([
+      'tabs.reopen',
+      'settings.open',
+      'keys.open',
+      'packages.open',
+      'programs.open',
+      'layout.splitRight',
+      'layout.splitDown',
+      'bars.hide',
+      'bars.show',
+      'packages.resetPanels',
+    ]);
+    expect(placed('never')).toEqual(['palette.open', 'screen.close', 'tour.start', 'tour.next', 'tour.back', 'tour.end', 'app.quit']);
+  });
+
+  it('starts the tour over the pages: a screen closes, and the toolbar and sidebar it points at show', async () => {
+    const commands = new Commands();
+    const did: string[] = [];
+    registerBrowserCommands(commands, {
+      shell: () => ({
+        hidden: true,
+        screen: 'settings',
+        setScreen: (screen: unknown) => did.push(`screen ${String(screen)}`),
+        tabs: {
+          layoutState: { sidebar: false, current: 1, spaces: [{ id: 1, root: null, focus: null, zoom: null }] },
+          arrange: ({ type }: { type: string }) => did.push(type),
+        },
+      }),
+      settings: { set: (id: string, value: unknown) => did.push(`${id} ${String(value)}`) },
+      tour: { step: null, start: () => did.push('tour') },
+    } as unknown as Browser);
+    await commands.run('tour.start', { source: 'shell' });
+    expect(did).toEqual(['shell.hidden false', 'screen null', 'sidebar', 'tour']);
+  });
+
   it("moves a package's tab named by id to a window of its own while another tab is in front", async () => {
     const commands = new Commands();
     const moved: number[] = [];

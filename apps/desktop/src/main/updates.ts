@@ -98,7 +98,7 @@ export class Updates {
     // electron-updater downloads what its last check found, which can be hours old. A feed out of
     // reach leaves that to download.
     const newest = await this.#look(updater).catch(() => version);
-    if (!newest) return this.#set({ state: 'idle' });
+    if (!newest) return this.#set({ state: 'idle', ...(newest === null ? { current: true } : {}) });
     await this.#fetch(updater, newest);
   }
 
@@ -129,7 +129,7 @@ export class Updates {
       // A downloaded update stays when the feed has nothing newer.
       if (!version) {
         if (before.state === 'ready') return 'found';
-        this.#set({ state: 'idle' });
+        this.#set({ state: 'idle', current: true });
         return 'current';
       }
       if (!offered || before.version !== version) {

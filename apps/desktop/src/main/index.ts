@@ -282,6 +282,7 @@ const problems = (): ShellProblem[] => [
 function state(window: ShellWindow): ShellState {
   return {
     platform: process.platform,
+    version: app.getVersion(),
     keyboardLayout: keys.layout ?? {},
     // The tabs in the layout; a package's tab in a window of its own is out of it.
     tabs: window.tabs.list().filter((tab) => !tab.window),

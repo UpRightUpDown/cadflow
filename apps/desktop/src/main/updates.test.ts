@@ -187,7 +187,7 @@ describe('Updates', () => {
   it('answers current when there is no update', async () => {
     const { updates } = setUp({ updater: fakeUpdater({ version: null }) });
     expect(await updates.check({ asked: true })).toBe('current');
-    expect(updates.state).toEqual({ state: 'idle' });
+    expect(updates.state).toEqual({ state: 'idle', current: true });
   });
 
   it('downloads at its own next check an update that a check someone asked for offered', async () => {
