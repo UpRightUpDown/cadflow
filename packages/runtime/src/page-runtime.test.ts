@@ -2062,8 +2062,9 @@ describe('startPage', () => {
           return new Promise((resolve) => (finish = resolve)) as never;
         },
       });
-      const code = `cadflow.functions.handle('acme.a.nudge', async () => (await cadflow.partStudio.change(${JSON.stringify(extrude)}), 'nudged')); globalThis.own = () => void cadflow.partStudio.change(${JSON.stringify(extrude)}).catch(() => {});`;
+      const code = `cadflow.functions.handle('acme.a.nudge', async () => (await cadflow.partStudio.change(globalThis.plan), 'nudged')); globalThis.own = () => void cadflow.partStudio.change(globalThis.plan).catch(() => {});`;
       await page.send(packages([pkg('acme.a', code, 1, { functions: [{ id: 'acme.a.nudge', description: 'Nudges', errors: {} }] as never })]));
+      page.worlds[0]!.context.plan = extrude;
       await page.send({ type: 'call', call: 1, function: 'cadflow.document.info', args: {}, outside: ['p1'] });
       (page.worlds[0]!.context.own as () => void)();
       await vi.waitFor(() => expect(page.of('step')).toHaveLength(1));

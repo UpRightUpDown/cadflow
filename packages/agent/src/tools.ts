@@ -160,7 +160,7 @@ function addressOf(url: string) {
 }
 
 /**
- * The tabs that are still the agent's to move and close, of those it opened, each by the document it
+ * The tabs that are still the agent's to reuse and close, of those it opened, each by the document it
  * opened there: the tab still shows that document, or the page Onshape shows in place of one it does
  * not open, and no pane on screen shows the tab.
  */
@@ -274,7 +274,7 @@ export const tools: Record<string, Tool> = {
       const reused = (await ownTabs(hands)).find(({ url: shown }) => {
         const at = addressOf(shown);
         if (!kind || at?.hostname !== to.hostname || at.documentId !== documentId || at.kind !== kind || at.where !== where) return false;
-        return element === undefined ? configuration === null : at.element === element && at.configuration === configuration;
+        return (element === undefined || at.element === element) && at.configuration === configuration;
       });
       const info = await inTime(async (late) => {
         if (reused) return session.work(reused.id, itself, late);

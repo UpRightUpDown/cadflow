@@ -196,7 +196,7 @@ try {
   saw(`${undone}\n${gone.text}`);
 
   // The person closes the agent's tab. It is told so, and opens the document again where nobody looks.
-  const documentTabs = async () => (await app.client.call(tabsList, {})).tabs.filter(({ url }) => url.includes('onshape.com/'));
+  const documentTabs = async () => (await app.client.call(tabsList, {})).tabs.filter(({ url }) => new URL(url).origin === 'https://cad.onshape.com');
   await app.client.call(tabsClose, { id: (await documentTabs())[0]!.id });
   assert.match((await ask('outline')).text, /^closed: /);
   assert.match(await works('open', { url: app.document }), /^Working in Part Studio 1/);
