@@ -2604,7 +2604,7 @@ export interface FeatureStudioTools {
    * when another tab is on screen. Give it whenever anything ran since you showed the tab: the person
    * may have opened another studio meanwhile.
    * @places featureStudio
-   * @throws invalid-args `text`, `version` or `tab` is not text.
+   * @throws invalid-args `text`, `version` or `tab` is not text, or the options hold anything else.
    * @throws not-found No Feature Studio of the document has the name or id `tab` gives, or several have the name.
    * @throws stale The text is not the one `version` names, and nothing was written, or someone edited the text right after it was written, and it was not committed. The message says which. Read it again.
    * @throws cannot-edit The person can only view this document.

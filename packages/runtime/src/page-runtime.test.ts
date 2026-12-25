@@ -59,7 +59,12 @@ function tab(
         lost: () => {},
         calls,
         ...toolkit,
-        call: (name, args) => (name === 'step.aim' ? (aim?.(args) ?? { value: null }) : answer(name, args)),
+        call: (name, args) =>
+          name === 'step.aim'
+            ? (aim?.(args) ?? { value: null })
+            : name === 'featureStudio.aim'
+              ? (aim?.(args) ?? { value: { name: 'Gears' } })
+              : answer(name, args),
       },
       screen: screenKit(),
     }),
@@ -976,36 +981,45 @@ describe('startPage', () => {
   });
 
   // Onshape shows a tab before it has connected it, and the person can go to another meanwhile.
-  it('makes a change that waited only in the tab it was asked for in', async () => {
+  it('answers a call that waited only where it was asked for: in its tab, or in its workspace when it is for no tab', async () => {
     vi.useFakeTimers();
     try {
-      let [ready, element] = [false, 'gears'];
-      const called: string[] = [];
-      const page = tab({
-        ready: () => ready,
-        place: () => 'featureStudio',
-        element: () => element,
-        workspace: () => 'w1',
-        call: (name, args) => (called.push(`${name} in ${(args as { elementId?: string }).elementId}`), { value: null }),
-      });
-      await step(page.send(packages([pkg('acme.a', '')])));
-      const write = (call: number) => page.send({ type: 'eval', call, package: 'acme.a', code: codeOf("cadflow.featureStudio.write('mine')") });
-      await step(write(1));
-      element = 'shafts';
-      ready = true;
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(page.of('result')).toEqual([
-        { type: 'result', call: 1, value: { result: { code: 'wrong-place', message: expect.stringContaining('nothing was changed') } } },
-      ]);
-      await step(write(2), 5000);
-      expect(called).toEqual(['featureStudio.write in shafts']);
-      // A new tab goes to the workspace, whichever of its tabs is on screen by then.
-      ready = false;
-      await step(page.send({ type: 'eval', call: 3, package: 'acme.a', code: codeOf('cadflow.document.addFeatureStudio()') }));
-      element = 'gears';
-      ready = true;
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(called).toEqual(['featureStudio.write in shafts', 'document.addFeatureStudio in undefined']);
+      type Screen = { workspace: string | null; element: string | null };
+      const gears = { workspace: 'w1', element: 'gears' };
+      // Asks for a call at `from`, and answers whether the toolkit was called once Onshape connected `to`.
+      const runs = async (code: string, from: Screen, to: Screen) => {
+        let [ready, screen] = [false, from];
+        const called: string[] = [];
+        const page = tab({
+          ready: () => ready,
+          place: () => 'featureStudio',
+          element: () => screen.element,
+          workspace: () => screen.workspace,
+          call: (name) => (called.push(name), { value: null }),
+        });
+        await step(page.send(packages([pkg('acme.a', '')])));
+        await step(page.send({ type: 'eval', call: 1, package: 'acme.a', code: codeOf(`cadflow.${code}`) }));
+        [ready, screen] = [true, to];
+        await vi.advanceTimersByTimeAsync(5000);
+        const refused = JSON.stringify(page.of('result')).includes('wrong-place');
+        expect(refused).toBe(called.length === 0);
+        return !refused;
+      };
+      const [shafts, elsewhere] = [
+        { workspace: 'w1', element: 'shafts' },
+        { workspace: 'w2', element: 'other' },
+      ];
+      for (const code of ["featureStudio.write('mine')", 'featureStudio.read()', "document.showTab('Gears')", "partStudio.table('volumes')"]) {
+        expect([code, await runs(code, gears, gears), await runs(code, gears, shafts), await runs(code, gears, elsewhere)]).toEqual([code, true, false, false]);
+        // Before Onshape shows a tab, the call is for the first one.
+        expect([code, await runs(code, { workspace: null, element: null }, gears)]).toEqual([code, true]);
+      }
+      for (const code of ['document.addFeatureStudio()', "document.branch('v1', 'Try')"]) {
+        expect([code, await runs(code, gears, shafts), await runs(code, gears, elsewhere)]).toEqual([code, true, false]);
+        // The workspace is known a moment before the first of its tabs shows.
+        expect([code, await runs(code, { workspace: 'w1', element: null }, elsewhere)]).toEqual([code, false]);
+      }
+      expect(await runs('document.info()', gears, elsewhere)).toBe(true);
     } finally {
       vi.useRealTimers();
     }
@@ -2972,11 +2986,26 @@ describe('changes for outside programs', () => {
     });
     await vi.waitFor(() =>
       expect(page.of('ask').map((ask) => ask.what)).toEqual([
-        ['Write the Feature Studio on screen: 3 lines of FeatureScript'],
+        ['Write the Feature Studio Gears: 3 lines of FeatureScript'],
         ['Add the Feature Studio Gears'],
         ['Add fillet from the Feature Studio Gears', 'Add fillet'],
       ]),
     );
+  });
+
+  it('asks about no write that cannot go where it is sent', async () => {
+    const refused = { code: 'wrong-place', message: 'Shafts is not the tab on screen.' };
+    const page = tab({ aim: (args) => ((args as { tab?: string }).tab === 'Shafts' ? { error: refused } : { value: { name: 'Gears' } }) });
+    await page.send(packages([]));
+    await page.send({ type: 'call', call: 1, function: 'cadflow.featureStudio.write', args: { text: 'a', tab: 'Shafts' }, outside: ['p1'] });
+    await page.send({ type: 'call', call: 2, function: 'cadflow.featureStudio.write', args: { text: 'a', elementId: 'shafts' }, outside: ['p1'] });
+    await vi.waitFor(() =>
+      expect(page.of('error')).toEqual([
+        { type: 'error', call: 1, ...refused },
+        { type: 'error', call: 2, code: 'invalid-args', message: expect.stringContaining('not elementId') },
+      ]),
+    );
+    expect(page.of('ask')).toEqual([]);
   });
 
   it('never asks about reading or the view, nor about a call with no program, which is the person', async () => {

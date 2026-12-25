@@ -255,6 +255,8 @@ function page(
   featureScriptKit(world, documentKit(world));
   return {
     call: (name: string, args: Fields = {}) => world.call(name, args),
+    /** Asks to show a tab as the page runtime does, from the tab on screen. */
+    showTab: (to: string) => world.call('document.showTab', { tab: to, workspaceId: 'w1', elementId: tab }),
     sent,
     texts,
     edited,
@@ -284,7 +286,7 @@ describe('featureScriptKit', () => {
 
   it('answers a tab only once Onshape has answered every call the page made for it', async () => {
     const on = page();
-    const shown = on.call('document.showTab', { tab: 'Gears', from: 'w1' }) as Promise<unknown>;
+    const shown = on.showTab('Gears') as Promise<unknown>;
     let done = false;
     void shown.then(() => (done = true));
     await vi.advanceTimersByTimeAsync(300);
@@ -296,29 +298,29 @@ describe('featureScriptKit', () => {
   it('leaves a tab only once Onshape has answered what the page asked for it, and else says it is busy', async () => {
     const on = page();
     on.waiting.build = {};
-    const shown = on.call('document.showTab', { tab: 'Gears', from: 'w1' });
+    const shown = on.showTab('Gears');
     await vi.advanceTimersByTimeAsync(10_000);
     expect(on.tab()).toBe(ps);
     delete on.waiting.build;
     expect(await settled(shown)).toMatchObject({ value: { elementId: gears } });
     on.waiting.build = {};
-    expect(await settled(on.call('document.showTab', { tab: ps, from: 'w1' }))).toMatchObject({ error: { code: 'busy' } });
+    expect(await settled(on.showTab(ps))).toMatchObject({ error: { code: 'busy' } });
     expect(on.tab()).toBe(gears);
     // The tab on screen is not one to work in either, while a call for it waits.
-    expect(await settled(on.call('document.showTab', { tab: gears, from: 'w1' }))).toMatchObject({ error: { code: 'busy' } });
+    expect(await settled(on.showTab(gears))).toMatchObject({ error: { code: 'busy' } });
   });
 
   it('leaves the person where they went while it waited', async () => {
     const on = page();
     on.waiting.build = {};
-    const shown = on.call('document.showTab', { tab: 'Gears', from: 'w1' });
+    const shown = on.showTab('Gears');
     await vi.advanceTimersByTimeAsync(1000);
     on.show(other);
     delete on.waiting.build;
     expect(await settled(shown)).toMatchObject({ error: { code: 'wrong-place' } });
     expect(on.tab()).toBe(other);
     // The same tab in another workspace is another tab.
-    const again = on.call('document.showTab', { tab: 'Gears', from: 'w1' });
+    const again = on.showTab('Gears');
     await vi.advanceTimersByTimeAsync(200);
     expect(on.tab()).toBe(gears);
     on.open('w2');
@@ -326,7 +328,7 @@ describe('featureScriptKit', () => {
     // Gone from the tab it shows, it answers at once, whatever Onshape still works on there.
     on.open('w1');
     on.show(ps);
-    const left = on.call('document.showTab', { tab: 'Gears', from: 'w1' }) as Promise<unknown>;
+    const left = on.showTab('Gears') as Promise<unknown>;
     let answer: unknown;
     void left.then((value) => (answer = value));
     await vi.advanceTimersByTimeAsync(200);
@@ -340,11 +342,11 @@ describe('featureScriptKit', () => {
   it('waits for a tab that Onshape is slow to open, and says it is busy until then', async () => {
     const on = page({ opensIn: 14_000 });
     on.show(gears);
-    const shown = on.call('document.showTab', { tab: ps, from: 'w1' });
+    const shown = on.showTab(ps);
     await vi.advanceTimersByTimeAsync(12_000);
     expect(await on.call('partStudio.source')).toMatchObject({ error: { code: 'busy' } });
     // Asked for again, the tab on screen is still not one to work in.
-    const again = on.call('document.showTab', { tab: ps, from: 'w1' }) as Promise<unknown>;
+    const again = on.showTab(ps) as Promise<unknown>;
     let done = false;
     void again.then(() => (done = true));
     await vi.advanceTimersByTimeAsync(1000);
@@ -358,10 +360,10 @@ describe('featureScriptKit', () => {
   });
 
   it('leaves the tab where a dialog is open, or another workspace opened', async () => {
-    expect(await settled(page({ dialogOpen: true }).call('document.showTab', { tab: 'Gears', from: 'w1' }))).toMatchObject({ error: { code: 'busy' } });
+    expect(await settled(page({ dialogOpen: true }).showTab('Gears'))).toMatchObject({ error: { code: 'busy' } });
     const on = page();
     on.open('w2');
-    expect(await settled(on.call('document.showTab', { tab: 'Gears', from: 'w1' }))).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await settled(on.showTab('Gears'))).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it('writes only the span that differs, whole characters of it, and commits a text with no error', async () => {

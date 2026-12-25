@@ -176,7 +176,8 @@ export function featureScriptKit(world: PageWorld, { documentController, element
   // so a tab is left, and counts as shown, only once no call waits.
   async function showTab(args: Any): Promise<unknown> {
     if (typeof args.tab !== 'string' || !args.tab) throw new RangeError("Give showTab a tab's name or id, as document.tabs answers them.");
-    sameWorkspace(args.from, 'no tab was shown');
+    sameWorkspace(args.workspaceId, 'no tab was shown');
+    if (tabId() !== args.elementId) throw fail('wrong-place', `Another tab was opened before Onshape could show ${args.tab}, so it was not shown.`);
     const tabs = model()
       .getElements()
       .map((tab) => ({ id: String(tab.get('elementId')), name: String(tab.get('name')), type: tabKind(tab) }));
@@ -184,7 +185,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     const { name, type } = tabs.find((tab) => tab.id === id)!;
     const shows = () => {
       try {
-        return tabId() === id && model().get('workspaceId') === args.from;
+        return tabId() === id && model().get('workspaceId') === args.workspaceId;
       } catch {
         return false;
       }
@@ -368,29 +369,31 @@ export function featureScriptKit(world: PageWorld, { documentController, element
   let nextMessage = 1;
   const messageId = () => `cadflow-${Date.now()}-${nextMessage++}`;
 
-  async function writeStudio(args: Any): Promise<unknown> {
+  /** Refuses a write that cannot go to the studio it was asked for on, and answers that studio's name. */
+  function aimWrite(args: Any): { name: string } {
     if (typeof args.text !== 'string') throw new RangeError("Give featureStudio.write the studio's whole text.");
     if (args.version !== undefined && typeof args.version !== 'string') throw new RangeError('version is the one featureStudio.read answered with the text.');
     if (args.tab !== undefined && typeof args.tab !== 'string') throw new RangeError("tab is the Feature Studio's tab, by its name or id.");
-    // Onshape's editor keeps lines apart with \n alone.
-    const text = args.text.replace(/\r\n?/g, '\n');
-    const asked = () => {
-      sameWorkspace(args.workspaceId, 'nothing was written');
-      if (tabId() !== args.elementId) throw fail('wrong-place', 'The tab on screen changed before the text was written, so nothing was written.');
-    };
-    asked();
+    sameWorkspace(args.workspaceId, 'nothing was written');
+    if (tabId() !== args.elementId) throw fail('wrong-place', 'The tab on screen changed before the text was written, so nothing was written.');
+    const studios = model()
+      .getElements()
+      .filter((tab) => tabKind(tab) === 'featureStudio')
+      .map((tab) => ({ id: String(tab.get('elementId')), name: String(tab.get('name')) }));
     if (typeof args.tab === 'string') {
-      const studios = model()
-        .getElements()
-        .filter((tab) => tabKind(tab) === 'featureStudio')
-        .map((tab) => ({ id: String(tab.get('elementId')), name: String(tab.get('name')) }));
       if (oneNamed(args.tab, studios, ['Feature Studio', 'Feature Studios'], 'This document') !== args.elementId)
         throw fail('wrong-place', `${args.tab} is not the tab on screen, so nothing was written. Show it with document.showTab, then write.`);
     }
     canEdit('write in its Feature Studios');
+    return { name: studios.find(({ id }) => id === args.elementId)?.name ?? 'on screen' };
+  }
+  async function writeStudio(args: Any): Promise<unknown> {
+    aimWrite(args);
+    // Onshape's editor keeps lines apart with \n alone.
+    const text = (args.text as string).replace(/\r\n?/g, '\n');
     const open = await studio();
     const { elementId, session } = open;
-    asked();
+    aimWrite(args);
     if (args.version !== undefined && args.version !== versionOf(session))
       throw fail('stale', 'The Feature Studio changed since you read it, so nothing was written. Read it again.');
     const connection = elementConnection();
@@ -669,7 +672,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
 
   const functions: Record<string, ToolkitFunction> = {
     'document.showTab': {
-      bound: 'from',
+      bound: 'tab',
       inTurn: true,
       places: inDocument,
       needs: ['documentModel', 'activeElement', 'tabNavigation', 'openDialog'],
@@ -683,6 +686,8 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       run: addFeatureStudio,
     },
     'featureStudio.read': { places: ['featureStudio'], needs: ['documentModel', 'activeElement', 'studioEditor', 'studioCommits', 'notices'], run: readStudio },
+    // The runtime's look at where a write goes, before anyone is asked.
+    'featureStudio.aim': { own: true, places: ['featureStudio'], needs: ['documentModel', 'activeElement'], run: aimWrite },
     'featureStudio.write': {
       bound: 'tab',
       inTurn: true,
