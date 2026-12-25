@@ -5,9 +5,9 @@ import { poll } from './poll.ts';
 
 // A key from the keyboard reaches cadflow's main process before the page; the DevTools protocol's
 // key events skip that step, so they cannot press a binding. This probe runs in the app's main
-// process and sends a key through Electron's own input path, as the keyboard does, to the shell's page.
+// process and sends a key through Electron's own input path, as the keyboard does, to the shell's page or a tab's.
 const probe = `if (process.type === 'browser') setImmediate(() => {
-  const { app, BrowserWindow } = require('electron');
+  const { app, BrowserWindow, webContents } = require('electron');
   const { createServer } = require('node:http');
   const { writeFileSync } = require('node:fs');
   app.whenReady().then(() => {
@@ -16,9 +16,9 @@ const probe = `if (process.type === 'browser') setImmediate(() => {
       request.on('data', (part) => (body += part));
       request.on('end', () => {
         try {
-          const { keyCode, modifiers } = JSON.parse(body);
-          const shell = BrowserWindow.getAllWindows()[0].webContents;
-          for (const type of ['keyDown', 'keyUp']) shell.sendInputEvent({ type, keyCode, modifiers });
+          const { keyCode, modifiers, tab } = JSON.parse(body);
+          const page = tab ? webContents.getAllWebContents().find((one) => one.getURL().startsWith(tab)) : BrowserWindow.getAllWindows()[0].webContents;
+          for (const type of ['keyDown', 'keyUp']) page.sendInputEvent({ type, keyCode, modifiers });
           response.end('pressed');
         } catch (error) {
           response.end(String(error));
@@ -30,7 +30,7 @@ const probe = `if (process.type === 'browser') setImmediate(() => {
 });
 `;
 
-/** Keys as a binding is pressed: a letter with Ctrl, Alt or Shift. */
+/** Keys as a binding is pressed: a letter, or a key such as Enter, with Ctrl, Alt or Shift. */
 export interface Press {
   key: string;
   ctrl?: boolean;
@@ -40,9 +40,10 @@ export interface Press {
 
 /**
  * A keyboard for one launch of the app: `env` goes to launchApp, and `press` sends a key as the
- * person's keyboard does, so a binding runs.
+ * person's keyboard does, so a binding runs. With `tab`, the start of an address, it goes to the tab
+ * that shows it, where the focus decides whether a binding runs.
  */
-export function keyboard(): { env: NodeJS.ProcessEnv; press: (keys: Press) => Promise<void> } {
+export function keyboard(): { env: NodeJS.ProcessEnv; press: (keys: Press, tab?: string) => Promise<void> } {
   const folder = mkdtempSync(join(tmpdir(), 'cadflow-keyboard-'));
   const file = join(folder, 'keyboard.cjs');
   const portFile = join(folder, 'port');
@@ -50,10 +51,10 @@ export function keyboard(): { env: NodeJS.ProcessEnv; press: (keys: Press) => Pr
   writeFileSync(file, probe);
   return {
     env: { NODE_OPTIONS: `--require "${file.replaceAll('\\', '/')}"`, CADFLOW_SCENARIO_KEYBOARD: portFile },
-    press: async (keys) => {
+    press: async (keys, tab) => {
       const port = await poll('the keyboard', async () => (existsSync(portFile) ? readFileSync(portFile, 'utf8') : null));
       const modifiers = [...(keys.ctrl ? ['control'] : []), ...(keys.alt ? ['alt'] : []), ...(keys.shift ? ['shift'] : [])];
-      const answer = await fetch(`http://127.0.0.1:${port}/`, { method: 'POST', body: JSON.stringify({ keyCode: keys.key.toUpperCase(), modifiers }) });
+      const answer = await fetch(`http://127.0.0.1:${port}/`, { method: 'POST', body: JSON.stringify({ keyCode: keys.key.toUpperCase(), modifiers, tab }) });
       const said = await answer.text();
       if (said !== 'pressed') throw new Error(`The keyboard could not press ${keys.key}: ${said}`);
     },

@@ -36,6 +36,8 @@ export interface OnshapeScreen {
   project(points: number[][]): ({ x: number; y: number } | null)[];
   /** Onshape's id of what is under the pointer now, read at once, or null. */
   hovered(): string | null;
+  /** Where the pointer last was on the page, in CSS pixels, or null when it has not moved over it yet. */
+  pointer(): { x: number; y: number } | null;
   /** What the item with Onshape's id under the pointer is, or null for an item that is not a face, edge or vertex of a part. Never throws. */
   geometry(id: string): ToolkitAnswer | Promise<ToolkitAnswer>;
   /** The point in the model under a point of the page, in millimeters, or null over empty space. Never throws. */
@@ -667,6 +669,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
         return typeof id === 'string' ? id : null;
       }, null);
     },
+    pointer: () => pointer,
     async geometry(id) {
       try {
         const entry = (use('hover') as { models: Record<string, unknown>[] }).models.find((model) => model.selectionId === id);

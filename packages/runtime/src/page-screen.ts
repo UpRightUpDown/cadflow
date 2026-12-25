@@ -3,14 +3,15 @@ import type { Frame, PagePackage, PageMessage, PanelPlace, PlacedPanel } from '@
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
 import type { DialogEvent } from '@cadflow/toolkit/onshape-dialogs';
 import type { OnshapeScreen, Rect } from '@cadflow/toolkit/onshape-screen';
-import type { Corner, DialogShown, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
+import type { InText } from './keys.ts';
+import type { Corner, DialogShown, Extent, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
 
 /**
  * Where a host element sits: the column beside the document, a corner of the view, its top or bottom
- * bar, on a point in the model, or by the pointer. A `dialog` host waits there until the toolkit moves
- * it into one of Onshape's dialogs.
+ * bar, on a point in the model, by the pointer, or beside something as a box. A `dialog` host waits
+ * there until the toolkit moves it into one of Onshape's dialogs.
  */
-export type Slot = 'side' | Corner | 'prompt' | 'message' | 'point' | 'pointer' | 'dialog';
+export type Slot = 'side' | Corner | 'prompt' | 'message' | 'point' | 'pointer' | 'beside' | 'dialog';
 export type Theme = 'light' | 'dark';
 
 /** One input event as the page's window saw it. `onHost` says it is aimed at a package's own interface. */
@@ -39,6 +40,8 @@ export interface PageDom {
   layout(view: Rect | null, top: number): void;
   /** Moves a point or pointer host to a place in the view, in CSS pixels from the view's corner. */
   at(id: string, x: number, y: number, shown: boolean): void;
+  /** Stands a box beside `what`, in CSS pixels from the view's corner, or in the upper middle of the view for null. It stays there, inside the view, as it grows and as the view changes size. */
+  beside(id: string, what: Bounds | null): void;
   /** Puts a floating panel's host where the person left it in the view, or back in its corner's stack. */
   float(id: string, place: PanelPlace | null): void;
   theme(theme: Theme): void;
@@ -47,8 +50,16 @@ export interface PageDom {
   /** Hears where the pointer moves, keeping nothing from the page. */
   pointer(fn: (x: number, y: number) => void): () => void;
   resized(fn: () => void): () => void;
-  /** Whether the focus is in a text box inside a package's interface, so keys typed there type. */
-  typing(on: boolean): void;
+  /** Whether the focus is in a text box or a box of a package's interface, so keys pressed there are its own. */
+  typing(where: InText): void;
+}
+
+/** What a box stands beside: a point, or the bounds of several. */
+export interface Bounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 
 /** The width of the column beside the document, in CSS pixels. */
@@ -56,6 +67,60 @@ export const sideWidth = 320;
 // A press and release closer than this is a click, not a drag.
 const clickSlop = 4;
 const pointerOffset = 16;
+const besideGap = 16;
+const viewEdge = 8;
+const roomFor = (value: number, length: number, limit: number) => value >= viewEdge && value + length <= limit - viewEdge;
+// Where a box of this width stands at the right or the left of `what`, or undefined with no room at either side.
+const sideOf = (what: Bounds, width: number, limit: number) =>
+  [what.right + besideGap, what.left - besideGap - width].find((value) => roomFor(value, width, limit));
+
+// What bounds the part of a point, or of the line between two, that a view of `room` shows, or null when it shows none.
+function inView([from, to = from]: { x: number; y: number }[], room: { width: number; height: number }): Bounds | null {
+  if (!from || !to) return null;
+  // How far along the line the view begins and ends to show it.
+  let [first, last] = [0, 1];
+  for (const [at, along, limit] of [
+    [from.x, to.x - from.x, room.width],
+    [from.y, to.y - from.y, room.height],
+  ] as const) {
+    if (along === 0) {
+      if (at < 0 || at > limit) return null;
+      continue;
+    }
+    const [one, other] = [-at / along, (limit - at) / along];
+    first = Math.max(first, Math.min(one, other));
+    last = Math.min(last, Math.max(one, other));
+  }
+  if (first > last) return null;
+  const x = [first, last].map((part) => from.x + (to.x - from.x) * part);
+  const y = [first, last].map((part) => from.y + (to.y - from.y) * part);
+  return { left: Math.min(...x), top: Math.min(...y), right: Math.max(...x), bottom: Math.max(...y) };
+}
+
+/** Where a box stands from what it is beside: at a side of it, below or above it, or over it with no room for any. */
+export type Side = 'beside' | 'below' | 'above' | 'over';
+
+/**
+ * Where a box of `size` stands in a view of `room`: to the right of `what`, or to its left, level
+ * with its top, or below or above it when neither side has the room. It never leaves the view.
+ * Beside nothing, it stands in the upper middle. `kept` is the side it stands at already, which it
+ * does not leave as it grows.
+ */
+export function standBeside(
+  room: { width: number; height: number },
+  what: Bounds | null,
+  size: { width: number; height: number },
+  kept?: Side,
+): { x: number; y: number; side: Side } {
+  const within = (value: number, length: number, limit: number) => Math.round(Math.max(viewEdge, Math.min(value, limit - viewEdge - length)));
+  // Level with nothing, it starts high enough to grow down where it stands.
+  if (!what) return { x: within((room.width - size.width) / 2, size.width, room.width), y: within(room.height / 4, size.height, room.height), side: 'over' };
+  const x = sideOf(what, size.width, room.width);
+  if (x !== undefined) return { x: Math.round(x), y: within(what.top, size.height, room.height), side: 'beside' };
+  const tops = { below: what.bottom + besideGap, above: what.top - besideGap - size.height, over: what.top };
+  const side = kept && kept !== 'beside' ? kept : ((['below', 'above'] as const).find((s) => roomFor(tops[s], size.height, room.height)) ?? 'over');
+  return { x: within(what.left, size.width, room.width), y: within(tops[side], size.height, room.height), side };
+}
 
 interface Host {
   pkg: string;
@@ -63,9 +128,12 @@ interface Host {
   at?: Point;
   /** For a point: the tab of the document it is in, so it shows only there. */
   element?: string | null;
-  /** For a panel: its id, and what its close button does. */
+  /** For a panel: its id. */
   panel?: string;
+  /** For a panel or a box: what the person closing it does. */
   close?: () => void;
+  /** For a box: its package, which hears that it closed. */
+  of?: PagePackage;
   /** For a row in a dialog: the dialog it is in. Its `close` takes it away as the dialog goes. */
   dialog?: string;
 }
@@ -218,7 +286,7 @@ export class PageScreen {
       },
       close: (id) => {
         const host = this.#hosts.get(id);
-        if (host?.pkg === pkg.id && host.panel) this.#closePanel(pkg, id);
+        if (host?.pkg === pkg.id && (host.panel || host.slot === 'beside')) this.#closeByPerson(pkg, id);
       },
       take: (handler, overView = true) => gone() ?? this.#take(pkg, handler, overView !== false),
       release: () => {
@@ -226,8 +294,8 @@ export class PageScreen {
       },
       geometry: async (id) => gone() ?? this.#kit()?.geometry(String(id)) ?? fail('not-available', 'The 3D view is not ready.'),
       pointAt: async (x, y) => gone() ?? this.#kit()?.pointAt(Number(x), Number(y)) ?? fail('not-available', 'The 3D view is not ready.'),
-      typing: (on) => {
-        if (alive()) this.#dom?.typing(on === true);
+      typing: (where) => {
+        if (alive()) this.#dom?.typing(where === 'box' || where === true ? where : false);
       },
       icon: (name) => (typeof name === 'string' && iconName.test(name) ? this.#icons(name) : null),
       topRow: (item) => {
@@ -308,14 +376,15 @@ export class PageScreen {
     for (const [id, host] of this.#hosts) if (host.panel !== undefined && host.slot !== 'side') this.#dom?.float(id, this.#placed.get(host.panel) ?? null);
   }
 
-  // The close command and the close button both end here: the package hears of it through onClose.
-  #closePanel(pkg: PagePackage, id: string): void {
+  // A panel's close command and close button, and Esc in a box, all end here: the package hears of it
+  // through onClose.
+  #closeByPerson(pkg: PagePackage, id: string): void {
     const host = this.#hosts.get(id)!;
     try {
       host.close?.();
     } catch (error) {
-      // The package's onClose threw, or its world is gone; the panel still goes.
-      const title = pkg.panels.find((p) => p.id === host.panel)?.title ?? host.panel;
+      // The package's onClose threw, or its world is gone; what it showed still goes.
+      const title = pkg.panels.find((p) => p.id === host.panel)?.title ?? host.panel ?? 'A box';
       this.#send({
         type: 'log',
         package: pkg.id,
@@ -335,7 +404,7 @@ export class PageScreen {
     if (!declared) return null;
     const open = [...this.#hosts].find(([, host]) => host.panel === declared.id);
     if (command.endsWith('.close')) {
-      if (open) this.#closePanel(pkg, open[0]);
+      if (open) this.#closeByPerson(pkg, open[0]);
       return ok;
     }
     if (open) return ok;
@@ -363,9 +432,12 @@ export class PageScreen {
     this.#watchDialogs();
   }
 
-  /** Input is over the view on screen, so it ends when the person moves to another place or tab of the document. */
+  /** Input is over the view on screen, and a box is beside something in it, so both end when the person moves to another place or tab of the document. */
   placeChanged(): void {
     if (this.#holder) this.#release(true);
+    // A copy: what a package runs as its box closes may close others, or open one, which stays.
+    const boxes = [...this.#hosts].filter(([, host]) => host.slot === 'beside');
+    for (const [id, host] of boxes) if (this.#hosts.has(id)) this.#closeByPerson(host.of!, id);
     this.#makeRoom();
     this.#watch();
     this.#refresh();
@@ -453,7 +525,9 @@ export class PageScreen {
       pkg: pkg.id,
       slot,
       ...(spec.place === 'point' ? { at: spec.at, element: this.#element() } : {}),
-      ...(panel ? { panel: panel.id, ...(close ? { close } : {}) } : {}),
+      ...(panel ? { panel: panel.id } : {}),
+      ...(spec.place === 'beside' ? { of: pkg } : {}),
+      ...((panel || spec.place === 'beside') && close ? { close } : {}),
     });
     const placed = panel?.place === 'float' ? this.#placed.get(panel.id) : undefined;
     if (placed) this.#dom!.float(id, placed);
@@ -462,7 +536,44 @@ export class PageScreen {
     if (panel) this.#tellPanels(pkg.id);
     this.#watch();
     this.#refresh();
+    // After the layout, so it stands in the view as it is now.
+    if (spec.place === 'beside') this.#dom!.beside(id, this.#bounds(spec.at));
     return id;
+  }
+
+  // What a box opens beside, from the view's corner: the things as they show now, or the pointer when
+  // the view shows none of them or has no room at their sides, as with an edge that crosses all of it.
+  // Null with no pointer.
+  #bounds(things: Extent[]): Bounds | null {
+    const kit = this.#kit();
+    const { left, top, width, height } = this.#view ?? { left: 0, top: 0, width: Infinity, height: Infinity };
+    const around = (all: Bounds[]): Bounds | null =>
+      all.length === 0
+        ? null
+        : {
+            left: Math.min(...all.map((b) => b.left)),
+            top: Math.min(...all.map((b) => b.top)),
+            right: Math.max(...all.map((b) => b.right)),
+            bottom: Math.max(...all.map((b) => b.bottom)),
+          };
+    const projected = (things.length > 0 && kit?.project(things.flat())) || [];
+    let next = 0;
+    // Each on its own: two things off opposite edges bound a view that shows neither.
+    const shown = things.flatMap((points) => {
+      const ends = projected.slice(next, (next += points.length));
+      // An end behind the camera leaves nothing to say how much of the line shows.
+      if (!ends.every((at) => at !== null)) return [];
+      return (
+        inView(
+          ends.map((at) => ({ x: at.x - left, y: at.y - top })),
+          { width, height },
+        ) ?? []
+      );
+    });
+    const what = around(shown);
+    if (what && sideOf(what, sideWidth, width) !== undefined) return what;
+    const pointer = kit?.pointer();
+    return pointer ? { left: pointer.x - left, top: pointer.y - top, right: pointer.x - left, bottom: pointer.y - top } : null;
   }
 
   // The main process offers a panel's show or close command by whether it is open here.

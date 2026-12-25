@@ -18,7 +18,7 @@ import type { DialogShown, PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cad
 import css from './screen.css?inline';
 import { propertyDefaults, shadowTokens } from './styles.ts';
 import { typesText } from './types-text.ts';
-import { describe, pickRules, same, type Item, type Kind } from './items.ts';
+import { describe, isPoint, pickRules, placesOf, same, type Item, type Kind } from './items.ts';
 
 type Node = React.ReactNode;
 
@@ -32,7 +32,7 @@ const invalid = (message: string) => coded('invalid-args', message);
 function makeScreen(raw: ScreenRaw) {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`${css}\n${propertyDefaults(css)}\n${shadowTokens(tokens)}`);
-  const roots = new Set<{ root: Root; id: string }>();
+  const roots = new Set<{ root: Root; id: string; shadow: ShadowRoot }>();
   let off: Error | null = null;
 
   // A component that throws turns off this package's whole interface in this tab, once.
@@ -59,9 +59,11 @@ function makeScreen(raw: ScreenRaw) {
 
   // Places a host element, gives it a closed shadow root that only this world holds, and draws into it.
   // `through` lets the pointer pass to the view, for a label that stands where the person clicks.
-  // `close` is what a panel's close button does, which its close command does too.
+  // `close` is what the person closing a panel or a box does.
   function mount(spec: PlaceSpec, draw: (host: HTMLElement, id: string) => Node, through = false, close?: () => void) {
     if (off) throw off;
+    // What of this package's own had the focus, which only this world sees: a box gives it back as it goes.
+    const before = spec.place === 'beside' ? [...roots].map((shown) => shown.shadow.activeElement).find((element) => element !== null) : undefined;
     const id = unwrap<string>(raw.place(spec, close));
     const host = document.querySelector<HTMLElement>(`[data-cadflow-screen="${id}"]`);
     if (!host) throw coded('failed', 'cadflow could not find the place it made for this interface.');
@@ -71,16 +73,18 @@ function makeScreen(raw: ScreenRaw) {
     const container = document.createElement('div');
     container.className = 'contents';
     shadow.append(container);
-    // Keys pressed in a text box or a list of the package's own stay there: cadflow's bindings and Onshape's
-    // shortcuts leave them alone. Only this world sees inside the closed root, so it says so.
-    shadow.addEventListener('focusin', (event) => raw.typing(typesText(event.target)));
+    // Keys pressed in a text box or a list of the package's own stay there, and so do all keys in a box:
+    // cadflow's bindings and Onshape's shortcuts leave them alone. Only this world sees inside the closed
+    // root, so it says so.
+    const staysHere = (target: EventTarget | null) => spec.place === 'beside' || typesText(target);
+    shadow.addEventListener('focusin', (event) => raw.typing(spec.place === 'beside' ? 'box' : typesText(event.target)));
     shadow.addEventListener('focusout', () => raw.typing(false));
     for (const type of ['keydown', 'keyup', 'keypress']) {
       shadow.addEventListener(type, (event) => {
-        if (typesText(event.target)) event.stopPropagation();
+        if (staysHere(event.target)) event.stopPropagation();
       });
     }
-    const entry = { root: createRoot(container), id };
+    const entry = { root: createRoot(container), id, shadow };
     roots.add(entry);
     const render = () => entry.root.render(<Guard>{draw(host, id)}</Guard>);
     render();
@@ -91,8 +95,11 @@ function makeScreen(raw: ScreenRaw) {
       close() {
         if (!open) return;
         open = false;
-        if (roots.delete(entry)) entry.root.unmount();
+        // The host goes first, while a text box in it still holds the focus, which then goes back.
+        const focused = shadow.activeElement !== null;
         raw.remove(id);
+        if (focused && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+        if (roots.delete(entry)) entry.root.unmount();
       },
     };
   }
@@ -265,9 +272,48 @@ function makeScreen(raw: ScreenRaw) {
     );
   }
 
-  const isPoint = (at: unknown): at is Point => Array.isArray(at) && at.length === 3 && at.every((n) => typeof n === 'number' && Number.isFinite(n));
+  // What had the focus may go, or turn gray, as a package draws its box again, such as a button while it
+  // works. The page would take the focus then, and Esc with it, so the frame takes it instead.
+  function keepFocus(frame: HTMLElement): () => void {
+    const shadowRoot = frame.getRootNode() as ShadowRoot;
+    // autoFocus has put the focus in already.
+    let last = shadowRoot.activeElement;
+    const check = () => {
+      if (!last || shadowRoot.activeElement === last) return;
+      const gone = !last.isConnected || last.matches(':disabled') || !last.checkVisibility({ visibilityProperty: true });
+      last = shadowRoot.activeElement;
+      if (gone && !last) frame.focus({ preventScroll: true });
+    };
+    frame.addEventListener('focusin', (event) => (last = event.target as Element));
+    // Only once it is known whether it left the box or the box lost it.
+    frame.addEventListener('focusout', () => queueMicrotask(check));
+    const changes = new MutationObserver(check);
+    changes.observe(frame, { childList: true, subtree: true });
+    return () => changes.disconnect();
+  }
 
-  type Where = { place: 'point'; at: Point } | { place: 'pointer' };
+  // A box beside something: the package's own content in cadflow's frame. Esc pressed in it closes it,
+  // unless something inside kept the key. It appears at once, as a key opens it more often than not.
+  function Beside({ label, onEsc, children }: { label: string; onEsc: () => void; children: Node }) {
+    const frame = React.useRef<HTMLDivElement>(null);
+    React.useEffect(() => keepFocus(frame.current!), []);
+    return (
+      <div
+        ref={frame}
+        role="dialog"
+        aria-label={label}
+        tabIndex={-1}
+        className="min-h-0 overflow-auto rounded-lg raised p-3 outline-none"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing && !event.defaultPrevented) onEsc();
+        }}
+      >
+        {children}
+      </div>
+    );
+  }
+
+  type Where = { place: 'point'; at: Point } | { place: 'pointer' } | { place: 'beside'; at: unknown; label: string; onClose?: (() => void) | undefined };
   function show(where: Where, node: Node) {
     if (typeof where !== 'object' || where === null) throw invalid('Give show a place, such as { place: "point", at: [0, 0, 0] }.');
     let spec: PlaceSpec;
@@ -279,11 +325,36 @@ function makeScreen(raw: ScreenRaw) {
       spec = { place: 'point', at: where.at };
     } else if (where.place === 'pointer') {
       spec = { place: 'pointer' };
+    } else if (where.place === 'beside') {
+      const at = placesOf(where.at);
+      if (!at) throw invalid("A box needs at: a point, [x, y, z] in millimeters, a selected thing, a list of them, or 'pointer'.");
+      if (typeof where.label !== 'string' || where.label.trim() === '') throw invalid('A box needs a label, which says what it is for.');
+      if (where.onClose !== undefined && typeof where.onClose !== 'function') throw invalid('onClose must be a function.');
+      spec = { place: 'beside', at };
     } else {
-      throw invalid('place must be point or pointer.');
+      throw invalid('place must be point, pointer or beside.');
     }
     let current = node;
-    const shown = mount(spec, () => (where.place === 'point' ? <Pinned>{current}</Pinned> : <Label>{current}</Label>));
+    const { label, onClose } = where.place === 'beside' ? where : {};
+    const shown = mount(
+      spec,
+      (_host, id) =>
+        label !== undefined ? (
+          <Beside label={label} onEsc={() => raw.close(id)}>
+            {current}
+          </Beside>
+        ) : where.place === 'point' ? (
+          <Pinned>{current}</Pinned>
+        ) : (
+          <Label>{current}</Label>
+        ),
+      false,
+      // Closed by the person, or as another tab of the document shows; never by the package's own close.
+      () => {
+        shown.close();
+        onClose?.();
+      },
+    );
     return Object.freeze({
       render(next: Node) {
         current = next;

@@ -592,7 +592,7 @@ ipcMain.on(channels.holding, (event, holding: unknown) => {
   if (shell?.isTabFrame(event)) keys.holding(event.sender.id, holding === true);
 });
 ipcMain.on(channels.editable, (event, inText: unknown) => {
-  if (shell?.isTabFrame(event) || shell?.isShellFrame(event)) keys.inText(event.sender.id, inText === true);
+  if (shell?.isTabFrame(event) || shell?.isShellFrame(event)) keys.inText(event.sender.id, inText === 'box' || inText === true ? inText : false);
 });
 ipcMain.on(channels.recording, (event, recording: unknown) => {
   if (shell?.isShellFrame(event)) keys.recording(recording === true);

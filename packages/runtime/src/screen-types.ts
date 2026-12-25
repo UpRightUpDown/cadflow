@@ -2,20 +2,25 @@
 // The world's side is cadflow's screen library, built in apps/desktop/src/package-screen.
 
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
+import type { InText } from './keys.ts';
 
 /** A point in the model, in millimeters. */
 export type Point = [number, number, number];
+/** All of a point, or of the straight line between two. */
+export type Extent = [Point] | [Point, Point];
 export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 /**
  * Where a host element goes. `panel` is one the manifest declares, in the column beside the document
  * or a stack in a corner of the 3D view; `point` follows a point in the model and `pointer` the
- * pointer; `prompt` and `message` are the ready-made bars at the top and bottom of the view.
+ * pointer; `beside` opens a box beside things, or the pointer with none, where it stays; `prompt` and
+ * `message` are the ready-made bars at the top and bottom of the view.
  */
 export type PlaceSpec =
   | { place: 'panel'; id: string }
   | { place: 'point'; at: Point }
   | { place: 'pointer' }
+  | { place: 'beside'; at: Extent[] }
   | { place: 'prompt' }
   | { place: 'message' }
   /** A package's row in a feature dialog that `dialogRow` was told of. */
@@ -50,7 +55,7 @@ export type IconNode = [string, Record<string, string>][];
 export interface ScreenRaw {
   /**
    * Makes a host element at a place and answers the value of its `data-cadflow-screen`; the world
-   * attaches its shadow root. For a panel, `close` does what its close button does.
+   * attaches its shadow root. For a panel or a box, `close` does what the person closing it does.
    */
   place(spec: PlaceSpec, close?: () => void): ToolkitAnswer;
   /**
@@ -67,15 +72,15 @@ export interface ScreenRaw {
    */
   moveFloat(id: string, box: { left: number; top: number; width: number; height: number }, how: { done: boolean; sized: boolean }): void;
   remove(id: string): void;
-  /** A panel's close button was pressed: closes it as its close command does. */
+  /** The person pressed a panel's close button, or Esc in a box: closes it, and its package hears of it. */
   close(id: string): void;
   /**
    * Takes the keyboard and pointer over the view for this package, or answers `busy`. Without
    * `overView`, only the keyboard matters, as for a question, and no 3D view need be on screen.
    */
   take(handler: (event: ScreenInput) => void, overView?: boolean): ToolkitAnswer;
-  /** The focus went in or out of a text box in the package's interface. */
-  typing(on: boolean): void;
+  /** The focus went in or out of a text box in the package's interface, or of a box it opened. */
+  typing(where: InText): void;
   release(): void;
   /** What the item with Onshape's id is, as typed geometry, or null. */
   geometry(id: string): Promise<ToolkitAnswer>;

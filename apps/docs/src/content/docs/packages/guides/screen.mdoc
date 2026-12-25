@@ -76,6 +76,39 @@ label.close();
 
 A `pointer` label follows the pointer over the view instead.
 
+## Open a box beside something
+
+A `beside` box is for what the person types or chooses at the thing they are working on. Give it a point, something selected, a list of them, or `'pointer'`, and a `label` that says what it is for. It stands to the right of what you give, or on another side where there is more room, and stays there as the view turns. This one opens from a key beside the selection, or by the pointer with nothing selected, with the cursor in it:
+
+```ts
+const { React, ui } = cadflow.screen;
+const h = React.createElement;
+
+cadflow.commands.handle('acme.note', async () => {
+  let text = '';
+  const box = cadflow.screen.show(
+    { place: 'beside', at: await cadflow.selection.items(), label: 'Note', onClose: () => cadflow.log('Closed.') },
+    h(ui.Textarea, {
+      autoFocus: true,
+      'aria-label': 'Note',
+      onChange: (event) => {
+        text = event.target.value;
+      },
+      onKeyDown: (event) => {
+        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        cadflow.log(`Noted: ${text}`);
+        box.close();
+      },
+    }),
+  );
+});
+```
+
+`autoFocus` is what puts the keyboard in the box. Give it to a button in a box of choices, and leave it out when the person should go on working in Onshape.
+
+Esc in the box closes it and calls `onClose`, and so does moving to another tab of the document. The focus then goes back to where it was, except to another package's text box. Every other key pressed in the box stays there too, so Space on a button presses it and leaves the selection as it is, and Enter runs no binding. Only a binding with Ctrl, Alt or Command, of a function key, or that the person set to run in text boxes too, still runs. Esc pressed anywhere else stays Onshape's. Keep what the person typed so far in your own code if it should be there the next time. A box has no close button of cadflow's: draw one if yours holds more than a text box.
+
 ## Ask the person to pick
 
 `screen.pick` asks for a face, an edge or a vertex. The prompt shows at the top of the view, a label by the pointer says what a click would pick, and the answer is the item, typed, with `at`, the point clicked. A `filter` allows only the items it answers true for. Esc, or moving to another place, ends the pick, and it answers null, as `ask` does:

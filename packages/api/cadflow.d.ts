@@ -4005,8 +4005,8 @@ export interface ElementPointerEvent {
   readonly preventDefault: () => void;
 }
 
-/** What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names; an `option` takes its `value`. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release. */
-export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; value?: string; key?: string | number; role?: string; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+/** What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names; an `option` takes its `value`. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release. `onKeyDown` hears each key pressed in what the element holds. */
+export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; value?: string; key?: string | number; role?: string; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; onKeyDown?: (event: InputKeyEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 
 /**
  * React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every
@@ -4041,6 +4041,8 @@ export interface ButtonProps {
   title?: string;
   /** What a screen reader says, for a button with only an icon. */
   'aria-label'?: string;
+  /** Focuses the button when it first shows, as in a box of choices a key opened. */
+  autoFocus?: boolean;
   /** What the button shows: a label that names its action, and an icon if you like. */
   children?: ScreenNode;
 }
@@ -4073,7 +4075,7 @@ export interface InputProps {
   autoFocus?: boolean;
 }
 
-/** A key pressed in a text box, as `InputProps.onKeyDown` gets it. */
+/** A key pressed in a text box or in an element, as `onKeyDown` gets it. */
 export interface InputKeyEvent {
   /** The key, as the browser names it, such as `a`, `Enter`, `Escape` or `ArrowDown`. */
   key: string;
@@ -4085,11 +4087,13 @@ export interface InputKeyEvent {
   ctrlKey: boolean;
   /** Whether the Command key on a Mac, or the Windows key, was held. */
   metaKey: boolean;
-  /** Keeps the key from the box, so an arrow key does not move the cursor and a character key types nothing. */
+  /** The browser's own event. While `isComposing`, the key belongs to the person's input method, as an Enter that picks a Japanese word does. */
+  nativeEvent: { isComposing: boolean };
+  /** Keeps the key from a text box, so an arrow key does not move the cursor and a character key types nothing. */
   preventDefault: () => void;
 }
 
-/** A text box for several lines' props. Enter starts a new line. */
+/** A text box for several lines' props. Enter starts a new line, unless your `onKeyDown` keeps it. */
 export interface TextareaProps {
   /** The text in the box, when your component keeps it in state. */
   value?: string;
@@ -4103,6 +4107,10 @@ export interface TextareaProps {
   disabled?: boolean;
   /** What a screen reader says the box is for. */
   'aria-label'?: string;
+  /** Runs on each key that reaches the box, before the box takes it, as `InputProps.onKeyDown` does. To save on Enter and start a new line on Shift+Enter, call `event.preventDefault()` for an Enter without Shift. */
+  onKeyDown?: (event: InputKeyEvent) => void;
+  /** Puts the cursor in the box when it first shows, after any text it holds, so the person can type at once, as after a key opens a box beside the pointer. */
+  autoFocus?: boolean;
 }
 
 /** A switch's props. */
@@ -4150,11 +4158,44 @@ export interface Components {
 }
 
 /**
- * Where `screen.show` puts a label: `point` pins it to a point in the model, and it follows the view
- * as it turns; `pointer` keeps it by the pointer over the view. A panel is declared in your
+ * Where `screen.show` puts something: `point` pins a label to a point in the model, and it follows the
+ * view as it turns; `pointer` keeps a label by the pointer over the view; `beside` opens a box. A panel is declared in your
  * manifest and drawn with `screen.panel`.
  */
-export type Where = { place: 'point'; at: Point } | { place: 'pointer' };
+export type Where = { place: 'point'; at: Point } | { place: 'pointer' } | Beside;
+
+/**
+ * A box that opens beside something in the view, for what the person types or chooses there. It
+ * stands to the right of it, or on another side where there is more room, and stays where it opened
+ * as the view turns. It is as wide as a panel beside the document, grows with what you draw, and never
+ * leaves the view: a taller one scrolls.
+ */
+export interface Beside {
+  /** Opens a box. */
+  place: 'beside';
+  /**
+   * What it opens beside: a point in the model, a selected thing as `selection.items` answers it, a
+   * list of them, which it stands clear of together, or the pointer. It opens by the pointer too when
+   * the view shows none of them or has no room at their sides, and for an empty list. Of what is
+   * selected, only a point, a vertex and a straight edge say where all of them is, so with anything
+   * else it opens by the pointer. So `await cadflow.selection.items()` opens it by what the person
+   * clicked, or where they point with nothing selected.
+   */
+  at: Point | Selected | (Point | Selected)[] | 'pointer';
+  /** What a screen reader says the box is for, such as `Note`. */
+  label: string;
+  /**
+   * Runs when the person closes the box with Esc, or it goes because another tab of the document
+   * shows. It does not run when your own code closes it. Esc closes the box while the focus is in
+   * it, unless something inside it kept the key with `event.preventDefault()`; pressed anywhere
+   * else, Esc is Onshape's. Every key pressed in the box is its own, on a button too: Onshape does
+   * not hear it, and only a binding with Ctrl, Alt or Command, of a function key, or that the person
+   * set to run in text boxes too, runs. The box takes the focus only when something in it has
+   * `autoFocus` or the person clicks in it, and keeps it as you draw it again. As it goes, the focus
+   * returns to where it was, except to another package's text box.
+   */
+  onClose?: () => void;
+}
 
 /**
  * A panel your manifest declares, as `screen.panel` answers it. Its show and close commands, and its
@@ -4359,10 +4400,10 @@ export interface ScreenTools {
   /** A Lucide icon by its name, such as `ruler` or `panel-right`, 16 pixels by default. An unknown name draws an empty space. */
   readonly Icon: Component<{ name: string; size?: number }>;
   /**
-   * Shows `node` as a label in a place on screen and answers a handle to draw it again, move it or
-   * close it. What you show goes when your package is turned off, and when its tab loads again.
+   * Shows `node` as a label or in a box at a place on screen, and answers a handle to draw it again,
+   * move it or close it. What you show goes when your package is turned off, and when its tab loads again.
    * @places onshape
-   * @throws invalid-args The place is not `point` or `pointer`, or a point is not three numbers.
+   * @throws invalid-args The place is not `point`, `pointer` or `beside`, a point is not three numbers, or a box has no `label`.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -4370,6 +4411,12 @@ export interface ScreenTools {
    * label.move([10, 0, 0]);
    * label.render('Moved');
    * label.close();
+   * const { React, ui } = cadflow.screen;
+   * const box = cadflow.screen.show(
+   *   { place: 'beside', at: 'pointer', label: 'Note' },
+   *   React.createElement(ui.Textarea, { autoFocus: true, 'aria-label': 'Note' }),
+   * );
+   * box.close();
    */
   show(where: Where, node: ScreenNode): Shown;
   /**

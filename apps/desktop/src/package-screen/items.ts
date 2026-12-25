@@ -1,5 +1,5 @@
 // The items `pick` asks for, as the toolkit types them, what a pick allows, and how the hover label names each.
-import type { Point } from '@cadflow/runtime/screen-types';
+import type { Extent, Point } from '@cadflow/runtime/screen-types';
 
 export type Kind = 'face' | 'edge' | 'vertex';
 export type Item =
@@ -25,6 +25,29 @@ const surfaces: Record<string, string> = {
   other: 'Face',
 };
 const curves: Record<string, string> = { line: 'Straight edge', circle: 'Circular edge', other: 'Edge' };
+
+export const isPoint = (at: unknown): at is Point => Array.isArray(at) && at.length === 3 && at.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+/**
+ * The things a box beside `at` stands clear of, each by all of it: `at` is a point, a
+ * selected thing or a list of them, or 'pointer'. Only a point, a vertex and a straight edge say where
+ * all of them is. A round thing may be a part of its circle, and a flat face's origin may lie off it.
+ * With one of those there are none, which means the pointer, where a person clicked. Null for
+ * anything else.
+ */
+export function placesOf(at: unknown): Extent[] | null {
+  if (at === 'pointer') return [];
+  const places = (Array.isArray(at) && !isPoint(at) ? at : [at]).map(placeOf);
+  if (!places.every((place) => place !== null)) return null;
+  return places.includes('unknown') ? [] : places.filter((place) => place !== 'unknown');
+}
+function placeOf(one: unknown): Extent | 'unknown' | null {
+  if (isPoint(one)) return [one];
+  if (typeof one !== 'object' || one === null || typeof (one as { kind?: unknown }).kind !== 'string') return null;
+  const { point, curve, from, to } = one as { point?: unknown; curve?: unknown; from?: unknown; to?: unknown };
+  if (isPoint(point)) return [point];
+  return curve === 'line' && isPoint(from) && isPoint(to) ? [from, to] : 'unknown';
+}
 
 /** Whether two items are the same: one id can be on several instances of a part in an Assembly. */
 export const same = (a: Item, b: Item) => a.id === b.id && (a.path ?? []).join('\n') === (b.path ?? []).join('\n');

@@ -1,5 +1,6 @@
 import { ipcRenderer } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
+import type { InText } from '@cadflow/runtime/keys';
 import { typesText } from '../package-screen/types-text.ts';
 
 // Whether typing into the focused element types text, looking inside open shadow roots. A focused
@@ -12,16 +13,16 @@ function focusTypesText(element: Element | null): boolean {
 }
 
 /**
- * Tells the main process whether the focus is in a text box, so a key that types text is not
- * taken for a command. It only listens; it never changes the page. It answers the function a package's interface
- * calls when the focus goes in or out of a text box of its own, which only that package's world sees.
+ * Tells the main process whether the focus is in a text box or a package's box, so a key that is
+ * theirs is not taken for a command. It only listens; it never changes the page. It answers the function a package's interface
+ * calls when the focus goes in or out of one of its own, which only that package's world sees.
  */
-export function reportTextFocus(): (typing: boolean) => void {
-  let last = false;
+export function reportTextFocus(): (typing: InText) => void {
+  let last: InText = false;
   // Focus inside a package's interface is behind a closed shadow root, which only its world can see into.
-  let inPackage = false;
+  let inPackage: InText = false;
   const report = (element: Element | null) => {
-    const now = focusTypesText(element) || (inPackage && element !== null && element.closest('[data-cadflow-screen]') !== null);
+    const now = element?.closest('[data-cadflow-screen]') && inPackage ? inPackage : focusTypesText(element);
     if (now !== last) ipcRenderer.send(channels.editable, now);
     last = now;
   };

@@ -10,6 +10,7 @@ import { fakeWorld } from './world-fake.ts';
 // The toolkit's screen part, with nothing on screen unless a test says otherwise.
 const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
   hovered: () => null,
+  pointer: () => null,
   rects: () => ({ view: null, document: null }),
   theme: () => 'light',
   watch: () => null,

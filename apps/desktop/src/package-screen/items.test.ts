@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickRules, same } from './items.ts';
+import { pickRules, placesOf, same } from './items.ts';
 
 describe('pickRules', () => {
   it('takes one kind or several, and without a count picks one item', () => {
@@ -21,6 +21,40 @@ describe('pickRules', () => {
     for (const count of [0, 1.5, { min: 3, max: 2 }, { min: 0 }, 'two']) {
       expect(() => pickRules({ kind: 'face', prompt: 'Pick', count })).toThrow(/count/);
     }
+  });
+});
+
+describe('placesOf', () => {
+  it('takes points, vertices and straight edges, each on its own', () => {
+    expect(placesOf([1, 2, 3])).toEqual([[[1, 2, 3]]]);
+    const line = { kind: 'edge', id: 'a', curve: 'line', from: [0, 0, 0], to: [0, 0, 9] };
+    expect(placesOf([[1, 2, 3], { kind: 'vertex', id: 'a', point: [4, 5, 6] }, line])).toEqual([
+      [[1, 2, 3]],
+      [[4, 5, 6]],
+      [
+        [0, 0, 0],
+        [0, 0, 9],
+      ],
+    ]);
+  });
+
+  it('gives none for the pointer, and for a thing that does not say where all of it is', () => {
+    for (const at of [
+      'pointer',
+      [],
+      { kind: 'face', id: 'a', surface: 'plane', origin: [0, 0, 0], normal: [0, 0, 1] },
+      // An arc and a whole circle read the same.
+      { kind: 'edge', id: 'a', curve: 'circle', center: [0, 0, 0], axis: [0, 0, 1], radius: 100 },
+      { kind: 'edge', id: 'a', curve: 'circle', from: [0, 0, 0], to: [0, 0, 9] },
+      { kind: 'face', id: 'a', surface: 'sphere', origin: [0, 0, 0], axis: [0, 0, 1], radius: 100 },
+      // A box beside the point alone could stand over the part.
+      [[1, 2, 3], { kind: 'part', id: 'a', name: 'Part 1' }],
+    ])
+      expect(placesOf(at)).toEqual([]);
+  });
+
+  it('answers null for anything else', () => {
+    for (const at of [undefined, null, 'mouse', 5, [1, 2], [1, 2, Number.NaN], [[1, 2, 3], 'pointer'], [[]], { id: 'a' }]) expect(placesOf(at)).toBeNull();
   });
 });
 

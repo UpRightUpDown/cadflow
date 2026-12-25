@@ -2,8 +2,9 @@
 // runtime decides what goes where from what the toolkit reads of Onshape's page; this only moves
 // cadflow's own elements and listens. Each host element gets a shadow root from its package's world.
 import type { PanelPlace } from '@cadflow/contracts/page';
-import type { DomInput, PageDom, Slot, Theme } from '@cadflow/runtime/page-screen';
-import { sideWidth } from '@cadflow/runtime/page-screen';
+import type { InText } from '@cadflow/runtime/keys';
+import type { Bounds, DomInput, PageDom, Slot, Theme } from '@cadflow/runtime/page-screen';
+import { sideWidth, standBeside, type Side } from '@cadflow/runtime/page-screen';
 
 const attribute = 'data-cadflow-screen';
 
@@ -18,7 +19,7 @@ function box(element: HTMLElement, style: Partial<CSSStyleDeclaration>): HTMLEle
 const stacked: Partial<CSSStyleDeclaration> = { display: 'flex', flexDirection: 'column', minHeight: 'calc-size(max-content, min(size, 200px))' };
 const isCorner = (slot: Slot) => slot.startsWith('top-') || slot.startsWith('bottom-');
 
-export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boolean) => void }): PageDom {
+export function pageDom(tell: { typing: (where: InText) => void; holding: (on: boolean) => void }): PageDom {
   const make = (style: Partial<CSSStyleDeclaration>) => box(document.createElement('div'), { position: 'absolute', pointerEvents: 'none', ...style });
   const stack = (style: Partial<CSSStyleDeclaration>) =>
     make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', maxWidth: '50%', maxHeight: '100%', boxSizing: 'border-box', ...style });
@@ -39,7 +40,8 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px', right: '0', bottom: '0', width: `${sideWidth}px`, boxSizing: 'border-box' }),
       { position: 'fixed' },
     );
-    slots.view = make({ overflow: 'hidden' });
+    // Not `hidden`, which a text box focused past the edge would scroll, and everything in the view with it.
+    slots.view = make({ overflow: 'clip' });
     slots['top-left'] = stack({ top: '0', left: '0' });
     slots['top-right'] = stack({ top: '0', right: '0', alignItems: 'flex-end' });
     slots['bottom-left'] = stack({ bottom: '0', left: '0', flexDirection: 'column-reverse' });
@@ -48,6 +50,7 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
     slots.message = stack({ bottom: '0', left: '50%', transform: 'translateX(-50%)', alignItems: 'center', flexDirection: 'column-reverse', padding: '16px' });
     slots.point = make({ inset: '0' });
     slots.pointer = make({ inset: '0' });
+    slots.beside = make({ inset: '0' });
     // A row for one of Onshape's dialogs waits here, unseen, until the toolkit moves it into the dialog.
     slots.dialog = make({ display: 'none' });
     slots.view.append(
@@ -59,6 +62,8 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       slots['bottom-right'],
       slots.prompt,
       slots.message,
+      // Last, over the rest: the person has just opened it.
+      slots.beside,
     );
     root.append(slots.side, slots.view, slots.dialog);
     document.documentElement.append(root);
@@ -67,7 +72,31 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
   let theme: Theme = 'light';
   let next = 1;
   const nonce = Math.random().toString(36).slice(2);
-  const hosts = new Map<string, { element: HTMLElement; slot: Slot; place?: PanelPlace }>();
+  interface Placed {
+    element: HTMLElement;
+    slot: Slot;
+    place?: PanelPlace;
+    /** For a box: what it stands beside, and what had the focus as it opened, which gets it back. */
+    beside?: Bounds | null;
+    /** For a box: the side it stands at, kept from when its content was first drawn. */
+    side?: Side;
+    before?: Element | null;
+  }
+  const hosts = new Map<string, Placed>();
+
+  // Measured again whenever its content makes it taller, so it stays inside the view as it grows.
+  function standBox(host: Placed): void {
+    const { element, beside } = host;
+    if (beside === undefined) return;
+    const room = { width: slots.view.clientWidth, height: slots.view.clientHeight };
+    const size = { width: element.offsetWidth, height: element.offsetHeight };
+    const { x, y, side } = standBeside(room, beside, size, host.side);
+    if (size.height > 0) host.side = side;
+    Object.assign(element.style, { left: `${x}px`, top: `${y}px` });
+  }
+  const grown = new ResizeObserver((entries) => {
+    for (const { target } of entries) for (const host of hosts.values()) if (host.element === target) standBox(host);
+  });
 
   // A floating panel the person moved stands in the view, its distance kept from the corner it is
   // nearest; it moves in from the edges when the view is too small for it there. It stays in its
@@ -152,21 +181,37 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
         ...(slot === 'side' ? { flex: '1 1 0', minHeight: '0' } : {}),
         ...(slot === 'point' || slot === 'pointer' ? { position: 'absolute', left: '0', top: '0', visibility: 'hidden' } : {}),
         ...(isCorner(slot) ? stacked : {}),
+        // A box as wide as the side column, in a view with the room; taller than the view, it scrolls.
+        ...(slot === 'beside'
+          ? {
+              position: 'absolute',
+              boxSizing: 'border-box',
+              width: `min(${sideWidth}px, calc(100% - 16px))`,
+              maxHeight: 'calc(100% - 16px)',
+              display: 'flex',
+              flexDirection: 'column',
+            }
+          : {}),
         // A row in a dialog: the host's stylesheet resets `display` to `inline`, so it is set here.
         ...(slot === 'dialog' ? { display: 'block' } : {}),
       });
       element.setAttribute(attribute, id);
       element.setAttribute('data-theme', theme);
       slots[slot].append(element);
-      hosts.set(id, { element, slot });
+      hosts.set(id, { element, slot, ...(slot === 'beside' ? { before: document.activeElement } : {}) });
       return id;
     },
     remove(id) {
-      const element = hosts.get(id)?.element;
+      const host = hosts.get(id);
+      if (!host) return;
+      const { element, before } = host;
       // A text box that goes with its host takes the focus with it, and no focusout may come.
-      if (element && (element === document.activeElement || element.contains(document.activeElement))) tell.typing(false);
-      element?.remove();
+      const focused = element === document.activeElement || element.contains(document.activeElement);
+      if (focused) tell.typing(false);
+      grown.unobserve(element);
+      element.remove();
       hosts.delete(id);
+      if (focused && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     },
     layout(view, top) {
       if (!root) return;
@@ -174,7 +219,17 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       const area = view ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
       Object.assign(slots.view.style, { left: `${area.left}px`, top: `${area.top}px`, width: `${area.width}px`, height: `${area.height}px` });
       slots.side.style.top = `${top}px`;
-      for (const host of hosts.values()) if (host.place) stand(host.element, host.place);
+      for (const host of hosts.values()) {
+        if (host.place) stand(host.element, host.place);
+        standBox(host);
+      }
+    },
+    beside(id, what) {
+      const host = hosts.get(id);
+      if (!host) return;
+      host.beside = what;
+      standBox(host);
+      grown.observe(host.element);
     },
     at(id, x, y, shown) {
       const host = hosts.get(id);
@@ -211,7 +266,7 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
         tell.holding(false);
       };
     },
-    typing: (on) => tell.typing(on),
+    typing: (where) => tell.typing(where),
     pointer(fn) {
       const moved = (event: PointerEvent) => fn(event.clientX, event.clientY);
       window.addEventListener('pointermove', moved, { capture: true, passive: true });

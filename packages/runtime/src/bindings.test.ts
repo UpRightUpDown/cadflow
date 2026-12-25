@@ -225,6 +225,21 @@ describe('KeyDispatcher', () => {
     expect(keys.press(chord('Ctrl+T'), true)).toEqual({ kind: 'run', command: 'tabs.new' });
   });
 
+  it("leaves a package's box all but its function keys and those with Ctrl, Alt or Cmd, unless the binding says it applies there", () => {
+    const keys = dispatcher([
+      { keys: 'Enter', command: 'keys.open' },
+      { keys: 'Shift+Enter', command: 'keys.open' },
+      { keys: 'Escape', command: 'palette.open' },
+      { keys: 'G', command: 'palette.open' },
+      { keys: 'Up', command: 'keys.open', inText: true },
+      { keys: 'F6', command: 'keys.open' },
+    ]);
+    for (const own of ['Enter', 'Shift+Enter', 'Escape', 'G']) expect(keys.press(chord(own), 'box')).toEqual({ kind: 'pass' });
+    for (const bound of ['Up', 'F6']) expect(keys.press(chord(bound), 'box')).toEqual({ kind: 'run', command: 'keys.open' });
+    expect(keys.press(chord('Ctrl+T'), 'box')).toEqual({ kind: 'run', command: 'tabs.new' });
+    expect(keys.press(chord('Enter'), true)).toEqual({ kind: 'run', command: 'keys.open' });
+  });
+
   it('lets a key that types text type it in a text box, even after the start of a sequence', () => {
     const keys = dispatcher([{ keys: 'Ctrl+K G', command: 'keys.open' }]);
     expect(keys.press(chord('Ctrl+K'), true)).toEqual({ kind: 'wait' });
