@@ -278,7 +278,7 @@ function makeScreen(raw: ScreenRaw) {
     let last = shadowRoot.activeElement;
     const check = () => {
       if (!last || shadowRoot.activeElement === last) return;
-      const gone = !last.isConnected || last.matches(':disabled') || !last.checkVisibility();
+      const gone = !last.isConnected || last.matches(':disabled') || !last.checkVisibility({ visibilityProperty: true });
       last = shadowRoot.activeElement;
       if (gone && !last) frame.focus({ preventScroll: true });
     };

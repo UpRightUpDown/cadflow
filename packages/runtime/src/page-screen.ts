@@ -3,7 +3,7 @@ import type { Frame, PagePackage, PageMessage, PanelPlace, PlacedPanel } from '@
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
 import type { DialogEvent } from '@cadflow/toolkit/onshape-dialogs';
 import type { OnshapeScreen, Rect } from '@cadflow/toolkit/onshape-screen';
-import type { Corner, DialogShown, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
+import type { Corner, DialogShown, Extent, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
 
 /**
  * Where a host element sits: the column beside the document, a corner of the view, its top or bottom
@@ -543,7 +543,7 @@ export class PageScreen {
   // What a box opens beside, from the view's corner: the things as they show now, or the pointer when
   // the view shows none of them or has no room at their sides, as with an edge that crosses all of it.
   // Null with no pointer.
-  #bounds(things: Point[][]): Bounds | null {
+  #bounds(things: Extent[]): Bounds | null {
     const kit = this.#kit();
     const { left, top, width, height } = this.#view ?? { left: 0, top: 0, width: Infinity, height: Infinity };
     const around = (all: Bounds[]): Bounds | null =>
@@ -555,7 +555,7 @@ export class PageScreen {
             right: Math.max(...all.map((b) => b.right)),
             bottom: Math.max(...all.map((b) => b.bottom)),
           };
-    const projected = kit?.project(things.flat()) ?? [];
+    const projected = (things.length > 0 && kit?.project(things.flat())) || [];
     let next = 0;
     // Each on its own: two things off opposite edges bound a view that shows neither.
     const shown = things.flatMap((points) => {

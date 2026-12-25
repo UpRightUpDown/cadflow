@@ -3,7 +3,7 @@ import { pageMessage, type PageMessage, type PagePackage, type PanelPlace } from
 import type { DialogEvent } from '@cadflow/toolkit/onshape-dialogs';
 import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { PageScreen, standBeside, type DomInput, type PageDom } from './page-screen.ts';
-import type { ScreenInput } from './screen-types.ts';
+import type { Extent, ScreenInput } from './screen-types.ts';
 
 const pkg = (id: string): PagePackage => ({
   id,
@@ -568,18 +568,17 @@ describe('PageScreen, a box beside something', () => {
     const { screen, boxes, pointer } = page(view);
     const a = screen.raw(pkg('acme.a'), () => true);
     expect(boxes.get(id(a.place({ place: 'beside', at: [] })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
-    const points: [number, number, number][] = [
+    const points: Extent = [
       [400, 250, 0],
       [460, 220, 0],
-      [0, 0, -1],
     ];
     expect(boxes.get(id(a.place({ place: 'beside', at: [points] })))).toEqual({ left: 300, top: 170, right: 360, bottom: 200 });
     // Points the view does not show, or with no room at either side, leave it by the pointer.
-    const edge: [number, number, number][] = [
+    const edge: Extent = [
       [150, 250, 0],
       [860, 220, 0],
     ];
-    const away: [number, number, number][][] = [[[0, 0, -1]], [[1200, 250, 0]], [[400, -300, 0]], [[400, 900, 0]], edge];
+    const away: Extent[] = [[[0, 0, -1]], [[1200, 250, 0]], [[400, -300, 0]], [[400, 900, 0]], edge];
     for (const points of away) expect(boxes.get(id(a.place({ place: 'beside', at: [points] })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
     // A line past the corner of the view, which its bounds reach into, and one the view shows a part of.
     const [past, across] = [
@@ -591,15 +590,15 @@ describe('PageScreen, a box beside something', () => {
         [0, 250, 0],
         [300, -50, 0],
       ],
-    ] as [number, number, number][][];
+    ] as Extent[];
     expect(boxes.get(id(a.place({ place: 'beside', at: [past!] })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
     expect(boxes.get(id(a.place({ place: 'beside', at: [across!] })))).toEqual({ left: 0, top: 0, right: 100, bottom: 100 });
     // Two points off opposite edges of the view, which shows neither.
-    const apart = [[[150, -100, 0]], [[150, 900, 0]]] as [number, number, number][][];
+    const apart = [[[150, -100, 0]], [[150, 900, 0]]] as Extent[];
     expect(boxes.get(id(a.place({ place: 'beside', at: apart })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
     // With no pointer either, it stands in the middle of the view.
     pointer.at = null;
-    for (const things of [[], [edge], [[[0, 0, -1]]], [[[400, -300, 0]]]] as [number, number, number][][][])
+    for (const things of [[], [edge], [[[0, 0, -1]]], [[[400, -300, 0]]]] as Extent[][])
       expect(boxes.get(id(a.place({ place: 'beside', at: things })))).toBeNull();
   });
 

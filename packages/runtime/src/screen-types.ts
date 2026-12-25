@@ -5,19 +5,21 @@ import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
 
 /** A point in the model, in millimeters. */
 export type Point = [number, number, number];
+/** All of a point, or of the straight line between two. */
+export type Extent = [Point] | [Point, Point];
 export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 /**
  * Where a host element goes. `panel` is one the manifest declares, in the column beside the document
  * or a stack in a corner of the 3D view; `point` follows a point in the model and `pointer` the
- * pointer; `beside` opens a box beside things, each by the points that bound it, or the pointer with none, where it stays; `prompt` and `message`
- * are the ready-made bars at the top and bottom of the view.
+ * pointer; `beside` opens a box beside things, or the pointer with none, where it stays; `prompt` and
+ * `message` are the ready-made bars at the top and bottom of the view.
  */
 export type PlaceSpec =
   | { place: 'panel'; id: string }
   | { place: 'point'; at: Point }
   | { place: 'pointer' }
-  | { place: 'beside'; at: Point[][] }
+  | { place: 'beside'; at: Extent[] }
   | { place: 'prompt' }
   | { place: 'message' }
   /** A package's row in a feature dialog that `dialogRow` was told of. */

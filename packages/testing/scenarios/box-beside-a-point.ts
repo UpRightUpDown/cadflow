@@ -105,7 +105,7 @@ try {
     evaluate(
       `const { React, ui } = cadflow.screen; const h = React.createElement; globalThis.closes ??= 0; let kept = false;
       globalThis.choices = cadflow.screen.show({ place: 'beside', at: 'pointer', label: 'Choices', onClose: () => globalThis.closes++ },
-        h('div', { onKeyDown: (event) => { if (event.key === 'Escape' && !kept) { kept = true; event.preventDefault(); } } }, h(ui.Button, { autoFocus: true }, 'Thicken'))); return null;`,
+        h('div', { onKeyDown: (event) => { if (event.key === 'Escape' && !kept) { kept = true; event.preventDefault(); } } }, h(ui.Button, { autoFocus: true, ref: (button) => { if (button) globalThis.thicken = button; } }, 'Thicken'))); return null;`,
     );
   const gone = () => poll('the choices to close', async () => (await find(page, choices)) === null, 10_000);
   await showChoices();
@@ -117,11 +117,19 @@ try {
   assert.deepEqual(await selected(), [edge.id], 'An Esc the package kept reached Onshape.');
   await key(page, 'Escape');
   await gone();
-  for (const working of ["'Working…'", "h(ui.Button, { disabled: true }, 'Thicken')"]) {
+  for (const { working, same } of [
+    { working: "'Working…'", same: false },
+    { working: "h('div', null, h(ui.Button, { disabled: true }, 'Thicken'))", same: true },
+  ]) {
     await showChoices();
     await drawn();
     await evaluate(`const { React, ui } = cadflow.screen; const h = React.createElement; globalThis.choices.render(${working}); return null;`);
     await drawn();
+    assert.equal(
+      await evaluate('return globalThis.thicken.isConnected && globalThis.thicken.disabled;'),
+      same,
+      'The button that had the focus was not the one grayed out.',
+    );
     await key(page, 'Escape');
     await gone();
   }
@@ -131,7 +139,7 @@ try {
   await gone();
   assert.equal(await evaluate('return globalThis.closes;'), 3, 'onClose runs once each time the person closes the box, and never for close().');
   saw(
-    'its package kept one Esc and the next closed the box; drawn again with its button gone, then grayed out, it still heard Esc; onClose ran for Esc and not for close()',
+    'its package kept one Esc and the next closed the box; drawn again with its button gone, then the same button grayed out, it still heard Esc; onClose ran for Esc and not for close()',
   );
 
   // While an input method composes, Enter takes its word and Esc drops it: neither is the box's.
