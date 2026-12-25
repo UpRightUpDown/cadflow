@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { Item, PartGeometry, Point } from '@cadflow/api/cadflow.d.ts';
-import { closeFakes, fakeCadflow } from '@cadflow/client/fake-cadflow';
+import { closeFakes, fakeCadflow, token } from '@cadflow/client/fake-cadflow';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { serveAgent } from './server.ts';
 
@@ -77,6 +77,10 @@ function studio() {
     changes: [] as unknown[],
     /** A function that fails once a change was made. */
     breaks: '',
+    /** Functions that always fail. */
+    unreadable: [] as string[],
+    /** The function during whose call the person opens another tab. */
+    leavesAt: '',
     calls: [] as { id: string; args: unknown }[],
   };
   const functions: Record<string, (args: never) => unknown> = {
@@ -132,6 +136,7 @@ function studio() {
       state.changes.push(args);
       return { added: [], refs: {} };
     },
+    'cadflow.onshape.undo': () => ({ entries: ['Suppress : Hole 1 (outside control)'] }),
     'cadflow.featureStudio.read': () => ({ text: state.text, version: state.version, committed: true, problems: [] }),
     'cadflow.featureStudio.write': ({ text }: { text: string }) => {
       Object.assign(state, { text, version: `${state.version}+` });
@@ -144,8 +149,10 @@ function studio() {
         result: { tabs: [{ id: 7, title: 'Bracket', url: 'https://cad.onshape.com/', active: true, loading: false, canGoBack: false, canGoForward: false }] },
       };
     const { id, args } = params as { id: string; args: never };
-    state.calls.push({ id, args });
-    if (state.changes.length > 0 && state.breaks === id) return { error: 'failed' };
+    // Which tab is on screen is asked around every call.
+    if (id !== 'cadflow.document.info') state.calls.push({ id, args });
+    if ((state.changes.length > 0 && state.breaks === id) || state.unreadable.includes(id)) return { error: 'failed' };
+    if (state.leavesAt === id) Object.assign(state, { elementId: 'e3', elementName: 'Someone else', leavesAt: '' });
     return { result: { result: functions[id]!(args) } };
   };
   return { state, answer };
@@ -164,12 +171,13 @@ afterEach(async () => {
 
 const runOn = (port: number) => writeFileSync(join(folder, 'port.json'), JSON.stringify({ port }));
 
-async function agent(patience = 5000) {
+async function agent(patience = 5000, leave?: AbortSignal) {
   const [ours, theirs] = InMemoryTransport.createLinkedPair();
   void serveAgent(theirs, { userFolder: folder, patience });
   const client = new Client({ name: 'test-agent', title: 'Test agent', version: '1' });
   await client.connect(ours);
   clients.push(client);
+  leave?.addEventListener('abort', () => void client.close());
   return async (name: string, args: Record<string, unknown> = {}, signal?: AbortSignal) => {
     const { content, isError } = await client.callTool({ name, arguments: args }, undefined, signal ? { signal } : {});
     const text = (content as { type: string; text?: string }[]).map((each) => each.text ?? each.type).join('\n');
@@ -195,6 +203,22 @@ test('an agent pairs once, and works again after cadflow restarts without asking
   expect(readdirSync(join(folder, 'agents'))).toEqual([expect.stringMatching(/^test-agent-\w{8}\.token$/)]);
 });
 
+test('an agent paired at Read is told what to ask for, and one that leaves takes its request to pair with it', async () => {
+  const { answer } = studio();
+  let person: unknown = { approved: true, token, access: 'read' };
+  const fake = await fakeCadflow({ answer, pairs: () => person });
+  runOn(fake.port);
+  expect(await (await agent())('outline')).toMatch(/^ERROR not-allowed: The person paired Test agent at Read.*unpair it/);
+  rmSync(join(folder, 'agents'), { recursive: true });
+  person = 'never';
+  const leaving = new AbortController();
+  const answered = (await agent(5000, leaving.signal))('outline').catch(() => 'left');
+  await vi.waitFor(() => expect(fake.waiting()).toBe(1));
+  leaving.abort();
+  await vi.waitFor(() => expect(fake.waiting()).toBe(0));
+  expect(await answered).toBe('left');
+});
+
 test('names stand for faces in a change, until the model makes the face something else', async () => {
   const { state, answer } = studio();
   runOn((await fakeCadflow({ answer })).port);
@@ -203,6 +227,9 @@ test('names stand for faces in a change, until the model makes the face somethin
   expect(holes).toMatch(/^1 found\.\nF1 \{"surface":"cylinder".*"radius":3,.*"on":"Block","box":\[\[7,7,0\],\[13,13,10\]\],"madeBy":"Hole 1"\}$/);
   expect(await call('find', { facing: '+z', shape: 'plane' })).toContain('F2 {"surface":"plane"');
   expect(await call('find', { kind: 'edge', touching: 'F1' })).toContain('E1 {"curve":"circle"');
+  // Inside the hole's box, however far that is from its middle.
+  expect(await call('find', { near: [10, 10, 1], limit: 1 })).toMatch(/\nF1 .*"away":0,/);
+  expect(await call('find', { madeBy: 'Hole 9' })).toBe('ERROR not-found: No feature is named Hole 9. outline lists them.');
   await call('change', { changes: [{ sketch: { on: { id: 'F2' }, entities: [] } }] });
   expect(state.changes).toEqual([{ changes: [{ sketch: { on: { id: 'top' }, entities: [] } }], tab: 'e1' }]);
   state.holeRadius = 4;
@@ -273,6 +300,19 @@ test('a change that was made is never answered as an error, even when cadflow ca
   expect(said).toMatch(/^Done\.\nIt was made, so do not make it again\./);
 });
 
+test('a change is made though cadflow cannot read all that was there before it', async () => {
+  const { state, answer } = studio();
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent();
+  const change = { changes: [{ suppress: 'Hole 1' }] };
+  state.unreadable = ['cadflow.partStudio.massProperties', 'cadflow.partStudio.problems'];
+  expect(await call('outline')).toContain('Block (P1): 40 x 20 x 10 mm');
+  expect(await call('change', change)).toMatch(/^Done\.\nparts: Block \(P1\)\nvolume of all parts: not known/);
+  state.unreadable = ['cadflow.partStudio.parts'];
+  expect(await call('change', change)).toMatch(/^Done\.\nIt was made/);
+  expect(state.changes).toHaveLength(2);
+});
+
 test('names reach the parts inside sub-assemblies, and tell two copies of one apart', async () => {
   const { state, answer } = studio();
   Object.assign(state, { elementId: 'a1', elementName: 'Assembly 1', place: 'assembly' });
@@ -308,12 +348,33 @@ test('an agent stops when the person opens another tab, until it names the tab i
   expect(await call('change', { changes: [{ suppress: 'Hole 1' }] })).toContain('Done.');
 });
 
+test('what is read while the person goes to another tab is refused, and a change made before that is told as made', async () => {
+  const { state, answer } = studio();
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent();
+  await call('outline');
+  state.leavesAt = 'cadflow.partStudio.partGeometry';
+  expect(await call('find', { hole: true })).toContain('ERROR moved: The person opened Someone else while you worked in Part Studio 1.');
+  await call('outline', { tab: 'Part Studio 1' });
+  state.leavesAt = 'cadflow.partStudio.change';
+  expect(await call('change', { changes: [{ suppress: 'Hole 1' }] })).toMatch(
+    /^Done\.\nIt was made, so do not make it again\..*The person opened Someone else/,
+  );
+  // The undo names its tab, so cadflow refuses it where the person went meanwhile.
+  await call('undo', { tab: 'Part Studio 1' });
+  expect(state.calls.find(({ id }) => id === 'cadflow.onshape.undo')).toEqual({ id: 'cadflow.onshape.undo', args: { tab: 'e1' } });
+});
+
 test('code is written only over the code the agent read', async () => {
   const { state, answer } = studio();
   runOn((await fakeCadflow({ answer })).port);
   const call = await agent();
   await call('outline');
   const edits = [{ old: 'two', new: 'three' }];
+  // A name that is wrong makes no studio, and shows no tab.
+  expect(await call('write_code', { studio: 'Gaers', edits })).toContain('ERROR not-found: There is no Feature Studio Gaers to edit. There is Gears.');
+  expect(await call('write_code', { studio: 'Part Studio 1', text: 'x' })).toContain('ERROR wrong-place');
+  expect(state.calls.map(({ id }) => id).filter((id) => /addFeatureStudio|showTab/.test(id))).toEqual([]);
   expect(await call('write_code', { studio: 'Gears', edits })).toContain('ERROR stale: Read the code first');
   expect(await call('read_code', { tab: 'Gears' })).toContain('2\ttwo');
   state.version = 'v2';

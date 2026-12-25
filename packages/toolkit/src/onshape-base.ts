@@ -110,6 +110,11 @@ export const tabKind = (tab: unknown): 'partStudio' | 'assembly' | 'featureStudi
   if (get(tab, 'dataType') === 'onshape-app/drawing') return 'drawing';
   return ({ 0: 'partStudio', 1: 'assembly', 3: 'featureStudio', 8: 'variableStudio' } as const)[get(tab, 'elementType') as 0] ?? 'other';
 };
+/** The bodies a composite part is made of, from what the view keeps of the part: none for any other part. */
+export const constituentsOf = (body: unknown): string[] => {
+  const ids = (body as { constituentBodyIds_?: unknown } | null | undefined)?.constituentBodyIds_;
+  return Array.isArray(ids) ? ids.map(String) : [];
+};
 /** The names of the open document's tabs, by their ids. */
 export const tabNamesOf = (model: unknown): Map<string, string> =>
   new Map((call(model, 'getElements') as unknown[]).map((tab) => [String(get(tab, 'elementId')), String(get(tab, 'name'))]));

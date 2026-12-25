@@ -7,6 +7,16 @@ import type { ArgsOf, OperationDefinition, ResultOf } from '@cadflow/contracts/o
 import { tabsList } from '@cadflow/contracts/operations';
 import { functionsCall } from '@cadflow/contracts/package';
 
+// The fields that hold a name or a message, which the tools give a line of its own.
+const oneLined = new Set(['name', 'elementName', 'title', 'message']);
+const line = (text: string) => text.replaceAll(/[\r\n\u2028\u2029]+/g, ' ');
+/** `value` with each name on one line, so that none can pass for a line of an answer. */
+function withLines(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withLines);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, typeof each === 'string' && oneLined.has(key) ? line(each) : withLines(each)]));
+}
+
 /** An error the agent reads: what went wrong, and what to do next. */
 export class ToolError extends Error {
   readonly code: string;
@@ -35,6 +45,7 @@ export class Session {
   readonly #options: SessionOptions;
   #connection: Connection | null = null;
   #asking = false;
+  readonly #ended = new AbortController();
   #at: { tab: number; info: DocumentInfo } | null = null;
 
   constructor(options: SessionOptions) {
@@ -71,8 +82,9 @@ export class Session {
   async #paired(port: number): Promise<string> {
     this.#asking = true;
     try {
-      const { token } = await pair(port, { name: this.#options.name, access: 'act' });
+      const { token, access } = await pair(port, { name: this.#options.name, access: 'act' }, this.#ended.signal);
       this.#keep(token);
+      if (access === 'read') throw this.#tooLittle();
       return token;
     } catch (error) {
       if (error instanceof CadflowError && error.code === 'turned-away')
@@ -81,6 +93,13 @@ export class Session {
     } finally {
       this.#asking = false;
     }
+  }
+
+  #tooLittle(): ToolError {
+    return new ToolError(
+      'not-allowed',
+      `The person paired ${this.#options.name} at Read, which is too little to work in a document. Ask them to unpair it on cadflow's Programs screen, then call this again: it asks to pair, and they pair it at Act. If you should only look, they can then set "Changes to your models" to Read only.`,
+    );
   }
 
   async #connected(): Promise<Connection> {
@@ -127,9 +146,12 @@ export class Session {
   }
 
   async #callIn<F extends keyof FunctionMap & string>(tab: number, id: F, args: FunctionMap[F]['args']): Promise<FunctionMap[F]['result']> {
-    const answer = await this.run(functionsCall, { id, args: args as unknown as Record<string, never>, tab });
-    if (answer.error) throw new ToolError(answer.error.code, answer.error.message);
-    return answer.result as FunctionMap[F]['result'];
+    const answer = await this.run(functionsCall, { id, args: args as unknown as Record<string, never>, tab }).catch((error: unknown) => {
+      // The operation itself is refused only to a program paired at Read: a function that is refused answers so.
+      throw error instanceof CadflowError && error.code === 'not-allowed' ? this.#tooLittle() : error;
+    });
+    if (answer.error) throw new ToolError(answer.error.code, line(answer.error.message));
+    return withLines(answer.result) as FunctionMap[F]['result'];
   }
 
   /**
@@ -177,6 +199,28 @@ export class Session {
     return info;
   }
 
+  /**
+   * Answers what `work` read, and refuses when the person went to another tab meanwhile: some of it
+   * may be from there, and a failure may be that tab's.
+   */
+  async here<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } finally {
+      // Nothing is asked of a cadflow that is gone, as that would ask the person to pair again.
+      if (this.#at && this.#connection) await this.at();
+    }
+  }
+
+  /** Whether the tab the agent works in is still on screen. */
+  async onScreen(): Promise<boolean> {
+    if (!this.#connection) return false;
+    return this.at().then(
+      () => true,
+      () => false,
+    );
+  }
+
   async #info(tab: number): Promise<DocumentInfo> {
     try {
       return await this.#callIn(tab, 'cadflow.document.info', {});
@@ -190,6 +234,7 @@ export class Session {
   }
 
   close(): void {
+    this.#ended.abort();
     void this.#connection?.close();
   }
 }

@@ -554,9 +554,9 @@ const bootstrap = `(() => {
     onshape: Object.freeze({
       closeDialog: () => toolkit('onshape.closeDialog'),
       commands: () => toolkit('onshape.commands'),
-      redo: () => toolkit('onshape.redo'),
+      redo: (options) => toolkit('onshape.redo', options),
       run: (id) => toolkit('onshape.run', { id }),
-      undo: () => toolkit('onshape.undo'),
+      undo: (options) => toolkit('onshape.undo', options),
     }),
     partStudio: Object.freeze({
       change: (changes, options) => step('partStudio.change', changes, options),

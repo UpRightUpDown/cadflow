@@ -5652,10 +5652,27 @@ export function changesKit(world: PageWorld): void {
       ...(draws('spline') ? ['splineFit'] : []),
     ];
   };
+  // The id of the tab of one of these kinds that a caller names by its name or id.
+  const tabIdOf = (tab: string, of: Kind[], nouns: [string, string]) =>
+    oneNamed(
+      tab,
+      (call(documentModel(), 'getElements') as Node[])
+        .filter((t) => of.some((kind) => t.get('elementType') === tabType[kind]))
+        .map((t) => ({ id: String(t.get('elementId')), name: String(t.get('name')) })),
+      nouns,
+      'This document',
+    );
+
   // An undo or redo waits its turn after any step, and is not one: a step on top is widened as Ctrl+Z's is.
   function undoCall(name: 'onshape.undo' | 'onshape.redo', args: Record<string, unknown>): Promise<unknown> {
     const kind = placeNow()!;
-    const { elementId, workspaceId } = args;
+    const { tab, elementId, workspaceId } = args;
+    if (tab !== undefined && typeof tab !== 'string') throw fail('invalid-args', `Give ${name} the name or id of a tab, or no tab for the one on screen.`);
+    if (tab !== undefined && tabIdOf(tab, kinds, ['tab', 'tabs']) !== elementId)
+      throw fail(
+        'wrong-place',
+        `${name} works only in the tab on screen, and ${tab} is not on screen, so nothing was ${name === 'onshape.undo' ? 'undone' : 'redone'}. Open it, then call it again.`,
+      );
     if (typeof elementId !== 'string')
       throw fail('wrong-place', `${name} works only in a Part Studio, an Assembly or a Variable Studio, and none was on screen when it was asked for.`);
     // As a step: another workspace has its tabs by the same ids.
@@ -5684,14 +5701,7 @@ export function changesKit(world: PageWorld): void {
     if (tab !== undefined && typeof tab !== 'string')
       throw fail('invalid-args', `Give ${name} the name or id of ${where} as its tab, or no tab for the one on screen.`);
     if (typeof tab === 'string') {
-      const tabs = (call(documentModel(), 'getElements') as Node[]).filter((t) => t.get('elementType') === tabType[kind]);
-      const tabId = oneNamed(
-        tab,
-        tabs.map((t) => ({ id: String(t.get('elementId')), name: String(t.get('name')) })),
-        [tabName[kind], `${tabName[kind]}s`],
-        'This document',
-      );
-      if (tabId !== elementId)
+      if (tabIdOf(tab, [kind], [tabName[kind], `${tabName[kind]}s`]) !== elementId)
         throw fail('wrong-place', `${name} changes only the tab on screen, and ${tab} is not on screen, so nothing was changed. Open it, then send the step.`);
     }
     if (placeNow() !== kind) {

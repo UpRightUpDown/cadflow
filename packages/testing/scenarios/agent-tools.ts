@@ -3,7 +3,7 @@
 // change waits for the person, who refuses one and then always allows. The agent writes a custom
 // feature with a mistake, is told the line, mends it, adds the feature on a face it found, measures
 // what it made, looks at it, and takes it back with one undo. After cadflow starts again, the same
-// agent goes on without being paired again.
+// agent opens the document and goes on without being paired again.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -138,14 +138,17 @@ try {
   assert.match((await ask('outline')).text, /^not-running: /);
   const again = await launchApp({ run: app.run });
   quit = again.quit;
+  // The run's branch went as cadflow quit, so the agent reads the scratch document itself.
   const after = await poll('the agent to find cadflow again', async () => {
-    const { text } = await ask('outline');
+    const { text } = await ask('open', { url: process.env.CADFLOW_SCENARIO_DOCUMENT! });
     return /^(not-running|lost): /.test(text) ? null : text;
   });
   const { waiting: asks, programs } = await again.client.call(programsList, {});
   assert.equal(asks, null, 'The agent does not ask to pair again.');
   assert.equal(programs.length, 1);
-  saw(`After cadflow started again, the agent's first call answered: ${after.split('\n')[0]}`);
+  const still = await works('find', { facing: '+z', limit: 1 });
+  assert.match(still, /^\d+ found\.\nF\d+ /);
+  saw(`After cadflow started again, the agent opened the document: ${after}\n${still}`);
 } finally {
   opened.forEach((page) => page.close());
   await agent.close();

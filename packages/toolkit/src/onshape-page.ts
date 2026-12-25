@@ -9,6 +9,7 @@ import {
   has,
   inDocument,
   Missing,
+  constituentsOf,
   oneNamed,
   shapeless,
   studioOf,
@@ -413,7 +414,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
   type Vec = number[];
   type Mesh = { points?: ArrayLike<number>; indices?: ArrayLike<number>; primitiveType?: number };
   type Meta = { bodyId?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: Mesh };
-  type Body = { isTessellationLoaded?: unknown; constituentBodyIds_?: unknown };
+  type Body = { isTessellationLoaded?: unknown };
   type Studio = {
     id?: unknown;
     microversionIdAndConfiguration?: { microversion?: { theId?: unknown } };
@@ -480,7 +481,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         ...at,
         ...(facing ? { axis: unitOf(direction) } : {}),
         ...(Number.isFinite(radius) && radius > 0 ? { radius: roundTo(radius * 1000, 1e4) } : {}),
-        ...(surface === 'torus' && Number.isFinite(minorRadius) ? { minorRadius: roundTo(minorRadius * 1000, 1e4) } : {}),
+        ...(surface === 'torus' && Number.isFinite(minorRadius) && minorRadius > 0 ? { minorRadius: roundTo(minorRadius * 1000, 1e4) } : {}),
       };
       if (surface !== 'cylinder') return shape;
       if (!finite(origin) || !facing) return { ...shape, hole: flipped };
@@ -700,8 +701,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
     );
   };
   // The bodies that make parts: each part's own, and a composite part's with it.
-  const madeOf = (parts: string[], bodies: Body[]) =>
-    new Set([...parts, ...bodies.flatMap((body) => (Array.isArray(body.constituentBodyIds_) ? (body.constituentBodyIds_ as unknown[]).map(String) : []))]);
+  const madeOf = (parts: string[], bodies: Body[]) => new Set([...parts, ...bodies.flatMap(constituentsOf)]);
   // The part an instance holds as the 3D view drew it: its Part Studio's entities and the bodies
   // that make the part, a composite part's with it. Null when Onshape has not drawn it.
   const drawnPart = (drawn: Drawn, path: string[]) => {

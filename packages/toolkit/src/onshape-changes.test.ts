@@ -1578,6 +1578,19 @@ describe('onshapeChanges', () => {
     });
   });
 
+  it('undoes only in the tab it is given', async () => {
+    const page = twoTabs();
+    const changes = onshapeChanges(page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    const undo = (tab: unknown) => changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1', tab });
+    for (const tab of ['e2', 'Part Studio 2'])
+      expect(await undo(tab)).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('nothing was undone') } });
+    expect(await undo('nope')).toMatchObject({ error: { code: 'not-found' } });
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    expect(await undo('e1')).toHaveProperty('value');
+    expect(page.features()).toEqual([]);
+  });
+
   it('says where a step may go before it is sent, for the runtime to refuse it before anyone hears of it', () => {
     const page = twoTabs();
     const changes = onshapeChanges(page.root);

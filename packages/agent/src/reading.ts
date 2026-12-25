@@ -78,6 +78,9 @@ export const bodyOf = (item: Item) => (item.path ? idOf({ path: item.path }) : i
 export const placeOf = ({ position, axes, ...is }: Instance) =>
   [`at ${pointText(position)}`, `z along ${pointText(axes.z)}`, ...(['fixed', 'suppressed', 'hidden'] as const).filter((each) => is[each])].join(', ');
 
+/** What `read` answers, or null when it fails: one thing cadflow cannot read keeps nothing else from the agent. */
+export const orNull = <T>(read: Promise<T>) => read.catch(() => null);
+
 // Each mate's values are a question of their own to Onshape.
 const mostMates = 30;
 
@@ -86,8 +89,9 @@ export async function mateStates({ session }: Hands, mates: Mate[]): Promise<Map
   const states = new Map<string, string>();
   for (const { id, state, message, type } of mates) {
     const moves = state === 'ok' && mates.length <= mostMates && !['fastened', 'ball', 'tangent', 'width', 'other'].includes(type);
-    const values = moves ? Object.entries(await session.call('cadflow.assembly.mateValues', { mate: id })) : [];
-    states.set(id, [message ? `${state}: ${message}` : state, ...values.map(([move, value]) => `${move} ${round(value as number)}`)].join(', '));
+    const values = moves ? await orNull(session.call('cadflow.assembly.mateValues', { mate: id })) : {};
+    const at = values ? Object.entries(values).map(([move, value]) => `${move} ${round(value as number)}`) : ['its values are not known'];
+    states.set(id, [message ? `${state}: ${message}` : state, ...at].join(', '));
   }
   return states;
 }
@@ -165,8 +169,8 @@ export function itemLine(name: string, item: Item, features: Map<string, string>
 }
 
 /** How large a part is and where. */
-export function sizeOf(geometry: PartGeometry): string {
-  if (!geometry.box) return 'size unknown';
+export function sizeOf(geometry: PartGeometry | null): string {
+  if (!geometry?.box) return 'size unknown';
   const [low, high] = geometry.box;
   return `${high.map((far, i) => round(far - low[i]!)).join(' x ')} mm, from ${pointText(low)} to ${pointText(high)}`;
 }
@@ -202,9 +206,11 @@ type Change = FunctionMap['cadflow.partStudio.change']['result'];
 interface State {
   /** Each feature, mate or instance, by id. */
   rows: Map<string, { name: string; state: string }>;
+  /** The parts of a Part Studio. */
   bodies: Body[];
+  /** Null where cadflow could not read it, or an Assembly has none. */
   volume: number | null;
-  problems: string[];
+  problems: string[] | null;
 }
 
 /** What the tab holds now, to say afterwards what a change did. */
@@ -213,12 +219,13 @@ export async function stateOf(hands: Hands, info: DocumentInfo): Promise<State> 
   if (info.place === 'partStudio') {
     const features = await featuresOf(hands);
     const all = await bodies(hands, info);
-    const { problems } = await session.call('cadflow.partStudio.problems', {});
+    const found = await orNull(session.call('cadflow.partStudio.problems', {}));
+    const mass = all.length > 0 ? await orNull(session.call('cadflow.partStudio.massProperties', {})) : { volume: 0 };
     return {
       rows: new Map(features.map(({ id, name, state }) => [id, { name, state }])),
       bodies: all,
-      volume: all.length > 0 ? (await session.call('cadflow.partStudio.massProperties', {})).volume : 0,
-      problems: problemLines(problems),
+      volume: mass?.volume ?? null,
+      problems: found && problemLines(found.problems),
     };
   }
   if (info.place === 'assembly') {
@@ -229,7 +236,7 @@ export async function stateOf(hands: Hands, info: DocumentInfo): Promise<State> 
     );
     return {
       rows: new Map([...instances.map((each) => [each.id, { name: each.name, state: placeOf(each) }] as const), ...solved]),
-      bodies: await bodies(hands, info),
+      bodies: [],
       volume: null,
       problems: [],
     };
@@ -242,7 +249,8 @@ export async function stateOf(hands: Hands, info: DocumentInfo): Promise<State> 
 const mostRead = 20;
 
 /** What a change did: what is new, gone or different, and the faces the new features made. */
-export async function whatChanged(hands: Hands, info: DocumentInfo, before: State, added: Change['added']): Promise<string> {
+export async function whatChanged(hands: Hands, info: DocumentInfo, before: State | null, added: Change['added']): Promise<string> {
+  if (!before) throw new Error('It could not read what was there before.');
   const after = await stateOf(hands, info);
   const lines: string[] = [];
   for (const [id, { name, state }] of after.rows) {
@@ -254,7 +262,8 @@ export async function whatChanged(hands: Hands, info: DocumentInfo, before: Stat
   const partNames = (state: State) => state.bodies.map(({ name, id }) => `${name} (${id})`).join(', ') || 'none';
   if (info.place === 'partStudio') {
     lines.push(partNames(before) === partNames(after) ? `parts: ${partNames(after)}` : `parts: ${partNames(before)} -> ${partNames(after)}`);
-    if (before.volume !== null && after.volume !== null) lines.push(`volume of all parts: ${round(before.volume)} -> ${round(after.volume)} mm3`);
+    const volumes = [before, after].map(({ volume }) => (volume === null ? 'not known' : round(volume)));
+    lines.push(`volume of all parts: ${volumes.join(' -> ')} mm3`);
     const made = new Set(added);
     if (made.size > 0 && after.bodies.length <= mostRead) {
       const features = new Map([...after.rows].map(([id, { name }]) => [id, name]));
@@ -272,7 +281,7 @@ export async function whatChanged(hands: Hands, info: DocumentInfo, before: Stat
         );
     }
   }
-  const news = after.problems.filter((each) => !before.problems.includes(each));
-  if (news.length > 0) lines.push('new problems:', ...news);
+  const news = after.problems?.filter((each) => !before.problems?.includes(each)) ?? ['cadflow could not read them'];
+  if (news.length > 0) lines.push(before.problems ? 'new problems:' : 'problems, new or not:', ...news);
   return lines.join('\n') || 'Nothing cadflow reads here is different.';
 }

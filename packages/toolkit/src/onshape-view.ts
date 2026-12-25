@@ -12,6 +12,7 @@ import {
   Failure,
   has,
   Missing,
+  constituentsOf,
   oneNamed,
   sendToOnshape,
   shapeless,
@@ -940,12 +941,14 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     const parts = (manager.displayedPartStudio as PartStudio | null | undefined)?.bodyComponent;
     if (!parts) throw shapeless();
     for (const id of only) if (!(id in parts.bodyMetaData)) throw missing(id);
+    // A composite part is drawn as the bodies in it.
+    const kept = new Set(only.flatMap((id) => [id, ...constituentsOf(parts.bodyMetaData[id])]));
     return Object.keys(parts.bodyMetaData)
-      .filter((part) => !only.includes(part))
+      .filter((part) => !kept.has(part))
       .flatMap((part) => parts.getBodyOccurrenceData(part, 0) ?? []);
   }
 
-  // What a Part Studio shows beside its parts, its sketches, planes and mate connectors, and an
+  // What a Part Studio shows beside its parts, its sketches, planes, mate connectors and origin, and an
   // Assembly beside its instances, its origin, mate connectors and mates, each with how the view
   // hides it and shows it again. This is the drawing only: the person's own choice stays.
   function besideParts(kit: PictureKit): { hide(): void; show(): void }[] {
@@ -967,6 +970,8 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
         ['sketchComponent', 'hideSketch', 'showSketch'],
         ['planeComponent', 'hideConstructionPlane', 'showConstructionPlane'],
         ['mateConnectorComponent', 'hideMateConnector', 'showMateConnector'],
+        // The origin, which would make a part far from it small.
+        ['pointBodyComponent', 'hidePointBodies', 'showPointBodies'],
       ] as const
     ).flatMap(([component, hide, show]) => {
       const drawn = (studio as Any | null | undefined)?.[component];

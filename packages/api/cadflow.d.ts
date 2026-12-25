@@ -56,7 +56,7 @@ export interface PictureOptions {
   /**
    * The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as
    * `view.highlight` takes items. A face or edge of an instance shows the whole instance. A
-   * Part Studio's sketches and planes, an Assembly's origin, and mates and mate connectors stay out
+   * Part Studio's sketches and planes, the origin, and mates and mate connectors stay out
    * too. Left out, everything the view shows.
    */
   items?: ViewItem[];
@@ -1999,10 +1999,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.onshape.run': { args: { id: string }; result: { dialog: boolean } };
   /** The same as `cadflow.onshape.closeDialog()`. */
   'cadflow.onshape.closeDialog': { args: Record<string, never>; result: { closed: boolean } };
-  /** The same as `cadflow.onshape.undo()`. */
-  'cadflow.onshape.undo': { args: Record<string, never>; result: { entries: string[] } };
-  /** The same as `cadflow.onshape.redo()`. */
-  'cadflow.onshape.redo': { args: Record<string, never>; result: { entries: string[] } };
+  /** The same as `cadflow.onshape.undo({ tab })`. */
+  'cadflow.onshape.undo': { args: { tab?: string }; result: { entries: string[] } };
+  /** The same as `cadflow.onshape.redo({ tab })`. */
+  'cadflow.onshape.redo': { args: { tab?: string }; result: { entries: string[] } };
 }
 
 /**
@@ -3938,12 +3938,15 @@ export interface OnshapeTools {
    * Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry
    * in Onshape's undo list, or the whole step a package's `change` made when that step is on top,
    * whoever made it. Answers once the model shows the undo, so a read right after sees it, with the
-   * entries it took back, newest first, as the undo list shows them.
+   * entries it took back, newest first, as the undo list shows them. With `tab`, the name or id of
+   * the tab you mean, it undoes nothing when another tab is on screen.
    * @places partStudio, assembly, variableStudio
    * @throws rejected There is nothing to undo.
    * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was undone.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Variable Studio, or it changed before the undo was sent. Nothing was undone.
+   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Variable Studio, or not the `tab` you gave, or it changed before the undo was sent. Nothing was undone.
+   * @throws not-found The document has no Part Studio, Assembly or Variable Studio by the `tab` you gave, or several by its name.
+   * @throws invalid-args `tab` is not a text.
    * @throws not-available Onshape's page has changed and cadflow cannot find what undoing needs.
    * @throws failed Onshape did not show the undo in time. The message says what to check.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -3951,16 +3954,19 @@ export interface OnshapeTools {
    * const { entries } = await cadflow.onshape.undo();
    * cadflow.notify(`Undid ${entries.join(', ')}.`);
    */
-  undo(): Promise<{ entries: string[] }>;
+  undo(options?: { tab?: string }): Promise<{ entries: string[] }>;
   /**
    * Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that
    * one undo took back. Answers once the model shows the redo, so a read right after sees it, with
-   * the entries it put back, newest first, as the undo list shows them.
+   * the entries it put back, newest first, as the undo list shows them. With `tab`, the name or id
+   * of the tab you mean, it redoes nothing when another tab is on screen.
    * @places partStudio, assembly, variableStudio
    * @throws rejected There is nothing to redo.
    * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was redone.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Variable Studio, or it changed before the redo was sent. Nothing was redone.
+   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Variable Studio, or not the `tab` you gave, or it changed before the redo was sent. Nothing was redone.
+   * @throws not-found The document has no Part Studio, Assembly or Variable Studio by the `tab` you gave, or several by its name.
+   * @throws invalid-args `tab` is not a text.
    * @throws not-available Onshape's page has changed and cadflow cannot find what redoing needs.
    * @throws failed Onshape did not show the redo in time. The message says what to check.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -3968,7 +3974,7 @@ export interface OnshapeTools {
    * await cadflow.onshape.undo();
    * await cadflow.onshape.redo();
    */
-  redo(): Promise<{ entries: string[] }>;
+  redo(options?: { tab?: string }): Promise<{ entries: string[] }>;
 }
 
 /** What React made with `createElement`. */

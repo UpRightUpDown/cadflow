@@ -2,7 +2,7 @@
 // made and written with a mistake, which Onshape's compiler names and which is not committed; then
 // written right, with a custom feature and a custom table. The feature goes into the Part Studio, and
 // one undo takes it out; the table answers the parts' volumes; the feature's own error is refused with
-// its message. The tabs are changed back and forth, as Onshape once sent no text to a studio opened
+// its message, and a mistake found as it runs with its line. The tabs are changed back and forth, as Onshape once sent no text to a studio opened
 // too early.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -20,11 +20,16 @@ export const post = defineFeature(function(context is Context, id is Id, definit
         isLength(definition.height, LENGTH_BOUNDS);
         annotation { "Name" : "Fail" }
         definition.fail is boolean;
+        annotation { "Name" : "Reach past" }
+        definition.reach is boolean;
     }
     {
         println("height " ~ toString(definition.height));
         if (definition.fail)
             throw regenError("Asked to fail", ["height"]);
+        const sizes = [1, 2];
+        if (definition.reach)
+            println(sizes[5]);
         fCylinder(context, id + "post", {
                     "topCenter" : vector(4 * inch, 0 * inch, definition.height),
                     "bottomCenter" : vector(4, 0, 0) * inch,
@@ -142,6 +147,16 @@ try {
   assert.match(failed.message, /Asked to fail/);
   assert.deepEqual(await features(), [...start, 'Post 1: ok']);
   saw(`refused: ${failed.message}`);
+
+  // A mistake Onshape finds only as the feature runs is refused with the line it is on.
+  const past = await refused(cadflow('partStudio.change', { changes: [{ edit: refs.post, parameters: { reach: true } }] }));
+  const at =
+    script('0.25 * inch')
+      .split('\n')
+      .findIndex((text) => text.includes('sizes[5]')) + 1;
+  assert.match(past.message, new RegExp(`at line ${at} of Posts\\.`));
+  assert.deepEqual(await features(), [...start, 'Post 1: ok']);
+  saw(`refused: ${past.message}`);
 
   // Written again, the feature in the model follows its studio.
   for (const radius of ['0.5 * inch', '0.75 * inch', '0.375 * inch']) {

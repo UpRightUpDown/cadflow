@@ -46,13 +46,15 @@ export function readPort(userFolder: string): number | null {
 /**
  * Asks the cadflow on this port to pair, and answers the program's own token once the person pairs
  * it. Fails with cadflow's reason: `turned-away` when the person says no, and `busy` when cadflow
- * cannot ask them yet, as while another program waits.
+ * cannot ask them yet, as while another program waits. Once `givenUp` aborts, cadflow takes the question away.
  */
-export function pair(port: number, ask: PairAsk): Promise<{ token: string; access: Access }> {
+export function pair(port: number, ask: PairAsk, givenUp?: AbortSignal): Promise<{ token: string; access: Access }> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(`ws://127.0.0.1:${port}/pair`, { handshakeTimeout });
     let answered = false;
     const fail = (error: CadflowError) => answered || ((answered = true), reject(error));
+    if (givenUp?.aborted) socket.terminate();
+    else givenUp?.addEventListener('abort', () => socket.terminate(), { once: true });
     socket.once('open', () => socket.send(JSON.stringify(ask)));
     socket.once('message', (data) => {
       let answer;

@@ -16,6 +16,7 @@ import {
   itemsOf,
   mateStates,
   mustBe,
+  orNull,
   placeOf,
   pointText,
   problemLines,
@@ -43,7 +44,13 @@ const tool = <S extends z.ZodRawShape>(
   shape: S,
   run: (hands: Hands, args: z.infer<z.ZodObject<S>>) => Promise<Answer>,
   options: { changes?: true } = {},
-): Tool => ({ description, args: z.strictObject(shape), reads: !options.changes, run: run as Tool['run'] });
+): Tool => ({
+  description,
+  args: z.strictObject(shape),
+  reads: !options.changes,
+  // What a tool reads is of the tab it was asked about, all of it.
+  run: ('tab' in shape && !options.changes ? (hands, args) => hands.session.here(() => run(hands, args)) : run) as Tool['run'],
+});
 
 const tab = z.string().optional().describe('The document tab to work in, by its name or id: it is shown first. Left out, the one you worked in last');
 const point = z.tuple([z.number(), z.number(), z.number()]);
@@ -90,15 +97,18 @@ const away = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] -
 /** The box an item fills, as its part's geometry has it. */
 const boxOf = (item: Item, { faces, edges }: PartGeometry): [Point, Point] | undefined =>
   item.kind === 'vertex' ? item.point && [item.point, item.point] : [...faces, ...edges].find(({ id }) => id === item.id)?.box;
+/** How far a point is from a box, and 0 inside it. */
+const awayFrom = (from: Point, [low, high]: [Point, Point]) => Math.hypot(...from.map((at, i) => Math.max(low[i]! - at, 0, at - high[i]!)));
 const middle = ([low, high]: [Point, Point]) => low.map((at, i) => (at + high[i]!) / 2) as Point;
 
 /** The declaration of `name` in the API's types, with its comment. */
 function declarationOf(types: string, name: string): string | null {
+  if (!/^\w+$/.test(name)) return null;
   const lines = types.split('\n');
   const at = lines.findIndex((line) => new RegExp(`^export (type|interface) ${name}\\b`).test(line));
   if (at < 0) return null;
   let from = at;
-  if (lines[at - 1]?.trim() === '*/') while (!lines[--from]!.startsWith('/**'));
+  if (lines[at - 1]?.trim() === '*/') while (from > 0 && !lines[--from]!.startsWith('/**'));
   const next = lines.findIndex((line, i) => i > at && /^(\/\*\*|export |declare )/.test(line));
   return lines
     .slice(from, next < 0 ? undefined : next)
@@ -110,11 +120,13 @@ function declarationOf(types: string, name: string): string | null {
  * What a step that was made did, or why cadflow cannot say. It was made either way, and an agent
  * told of an error would make it again.
  */
-const reported = (what: Promise<string>) =>
-  what.catch(
-    (error: unknown) =>
-      `It was made, so do not make it again. cadflow could not read what is different: ${error instanceof Error ? error.message : String(error)} outline says what is there now.`,
-  );
+const reported = ({ session }: Hands, what: () => Promise<string>) =>
+  session
+    .here(what)
+    .catch(
+      (error: unknown) =>
+        `It was made, so do not make it again. cadflow could not read what is different: ${error instanceof Error ? error.message : String(error)} outline says what is there now.`,
+    );
 
 const numbered = (lines: string[], from: number) => lines.map((line, i) => `${from + i}\t${line}`).join('\n');
 
@@ -134,7 +146,6 @@ export const tools: Record<string, Tool> = {
       if (info.place === 'partStudio') {
         const features = await featuresOf(hands);
         const parts = await session.call('cadflow.partStudio.parts', {});
-        const all = await bodies(hands, info);
         lines.push(
           `\nFeatures, in order (${features.length}):`,
           ...some(
@@ -144,12 +155,13 @@ export const tools: Record<string, Tool> = {
           ),
           `\nParts (${parts.length}):`,
         );
-        for (const [i, { name, id, material, hidden }] of parts.entries()) {
-          const size = parts.length <= mostSized ? `: ${sizeOf(await all[i]!.read())}` : '';
+        for (const { name, id, material, hidden } of parts) {
+          const size = parts.length <= mostSized ? `: ${sizeOf(await orNull(session.call('cadflow.partStudio.partGeometry', { part: id })))}` : '';
           lines.push(`${name} (${id})${size}${material ? `, ${material.name}` : ''}${hidden ? ', hidden' : ''}`);
         }
-        const { problems } = await session.call('cadflow.partStudio.problems', {});
-        if (problems.length > 0) lines.push('\nProblems:', ...problemLines(problems));
+        const found = await orNull(session.call('cadflow.partStudio.problems', {}));
+        if (!found) lines.push('\nProblems: cadflow could not read them.');
+        else if (found.problems.length > 0) lines.push('\nProblems:', ...problemLines(found.problems));
       } else if (info.place === 'assembly') {
         const { instances, mates, relations } = await session.call('cadflow.assembly.tree', {});
         const row = (each: (typeof instances)[number], depth: number): string[] => [
@@ -296,9 +308,19 @@ export const tools: Record<string, Tool> = {
       if ((whole === undefined) === (edits === undefined)) throw new ToolError('invalid-args', 'Give text or edits, one of them.');
       const { session, versions } = hands;
       await session.inDocument();
-      const exists = (await session.call('cadflow.document.tabs', {})).some(({ name, elementId }) => name === studio || elementId === studio);
-      const made = exists ? null : await session.call('cadflow.document.addFeatureStudio', { name: studio });
-      const info = await session.at(made?.elementId ?? studio);
+      const tabs = await session.call('cadflow.document.tabs', {});
+      const called = tabs.filter(({ name, elementId }) => name === studio || elementId === studio);
+      const studios = called.filter(({ type }) => type === 'featureStudio');
+      // Refused before it is shown, so the person's screen stays where it is.
+      if (called.length > 0 && studios.length === 0)
+        throw new ToolError('wrong-place', `${studio} is not a Feature Studio. Give the name of one, or a new name.`);
+      if (studios.length === 0 && edits)
+        throw new ToolError(
+          'not-found',
+          `There is no Feature Studio ${studio} to edit. There is ${tabs.flatMap(({ name, type }) => (type === 'featureStudio' ? [name] : [])).join(', ') || 'none'}. Give text to make a new one.`,
+        );
+      const made = studios.length > 0 ? null : await session.call('cadflow.document.addFeatureStudio', { name: studio });
+      const info = await session.at(made?.elementId ?? (studios.length === 1 ? studios[0]!.elementId : studio));
       mustBe(info, 'featureStudio');
       const now = await session.call('cadflow.featureStudio.read', {});
       if (!made && versions.get(info.elementId) !== now.version)
@@ -314,7 +336,12 @@ export const tools: Record<string, Tool> = {
         if (times !== 1) throw new ToolError('not-found', `The old text of edit ${i + 1} is in the code ${times} times, not once. Nothing was written.`);
         text = text.replace(old, () => next);
       }
-      const { version, committed, problems } = await session.call('cadflow.featureStudio.write', { text, version: now.version, tab: info.elementId });
+      const { version, committed, problems } = await session
+        .call('cadflow.featureStudio.write', { text, version: now.version, tab: info.elementId })
+        .catch((error: unknown) => {
+          if (!made || !(error instanceof ToolError)) throw error;
+          throw new ToolError(error.code, `${error.message} The Feature Studio ${studio} was made: call read_code on it before you write again.`);
+        });
       versions.set(info.elementId, version);
       return [
         committed ? `Written to ${info.elementName} and committed.` : `Written to ${info.elementName}, and not committed: it has an error.`,
@@ -325,7 +352,7 @@ export const tools: Record<string, Tool> = {
   ),
 
   find: tool(
-    'Finds faces, edges or vertices of parts by what they are, and gives each a name such as F3 that your other calls take. Each comes with its numbers, the part it is on, the feature that made it and the box it fills. Narrow it down rather than list everything.',
+    'Finds faces, edges or vertices of parts by what they are, and gives each a name such as F3 that your other calls take. Each comes with its numbers, the part it is on and the feature that made it, and a face with the box it fills. Narrow it down rather than list everything.',
     {
       kind: z.enum(['face', 'edge', 'vertex']).default('face'),
       in: names.optional().describe('Only in these parts, or instances in an Assembly, by name or id. A sub-assembly stands for every part in it'),
@@ -337,7 +364,7 @@ export const tools: Record<string, Tool> = {
         .describe('For flat faces, the way they face, out of the part. For round faces, lines and circles, the axis they run along, either way'),
       madeBy: z.string().optional().describe('The name or id of the feature that made it'),
       touching: z.string().optional().describe('The name of a face, edge or vertex it must share an edge or a corner with, such as F3'),
-      near: point.optional().describe('Nearest to this point first'),
+      near: point.optional().describe('Nearest to this point first, by the box each fills'),
       limit: z.int().min(1).max(100).default(25),
       tab,
     },
@@ -347,7 +374,7 @@ export const tools: Record<string, Tool> = {
       const features = await featureNames(hands, info);
       const beside = touching === undefined ? undefined : (await itemsOf(hands, info, [touching])).get(touching)!;
       const way = facing === undefined ? undefined : directions[facing]!;
-      const found: { item: Item; on: string; box: ReturnType<typeof boxOf>; far: number }[] = [];
+      const found: { item: Item; on: string; box: ReturnType<typeof boxOf>; far: [number, number] }[] = [];
       for (const body of all) {
         const geometry = await body.read();
         const { faces, edges, vertices } = geometry;
@@ -369,10 +396,17 @@ export const tools: Record<string, Tool> = {
           }
           if (beside && (!its || item.id === beside.id || ![...reachOf(item, geometry)].some((id) => its.has(id)))) continue;
           const box = boxOf(item, geometry);
-          found.push({ item, on: body.name, box, far: near && box ? away(middle(box), near) : Infinity });
+          found.push({ item, on: body.name, box, far: near && box ? [awayFrom(near, box), away(middle(box), near)] : [Infinity, Infinity] });
         }
       }
-      if (near) found.sort((a, b) => a.far - b.far);
+      if (near) found.sort((a, b) => a.far[0] - b.far[0] || a.far[1] - b.far[1] || 0);
+      if (found.length === 0 && madeBy !== undefined && !features.has(madeBy) && ![...features.values()].includes(madeBy))
+        throw new ToolError(
+          'not-found',
+          info.place === 'assembly'
+            ? `cadflow has not seen a feature ${madeBy}. Call outline on the Part Studio it is in first: an Assembly does not name the features of its parts.`
+            : `No feature is named ${madeBy}. outline lists them.`,
+        );
       if (found.length === 0) return `No ${kind} fits, of ${all.length} ${all.length === 1 ? 'part' : 'parts'} looked at.`;
       return [
         `${found.length} found.`,
@@ -380,7 +414,7 @@ export const tools: Record<string, Tool> = {
           itemLine(hands.refs.name(info.elementId, item), item, features, {
             on,
             ...(item.kind === 'face' && box ? { box } : {}),
-            ...(far < Infinity ? { away: round(far) } : {}),
+            ...(far[0] < Infinity ? { away: round(far[0]) } : {}),
           }),
         ),
       ].join('\n');
@@ -553,7 +587,7 @@ export const tools: Record<string, Tool> = {
           title,
           columns.map(({ name }) => name).join(' | '),
           ...some(
-            rows.map((row) => columns.map(({ id }) => row[id] ?? '').join(' | ')),
+            rows.map((row) => columns.map(({ id }) => String(row[id] ?? '').replaceAll(/\s+/g, ' ')).join(' | ')),
             200,
             '',
           ),
@@ -580,11 +614,11 @@ export const tools: Record<string, Tool> = {
       const info = await session.at(named);
       mustBe(info, 'partStudio', 'assembly', 'variableStudio');
       const items = await itemsOf(hands, info, Refs.namesIn(changes));
-      const before = await stateOf(hands, info);
+      const before = await orNull(stateOf(hands, info));
       const args = { changes: withIds(changes, items) as Change[], tab: info.elementId };
       const { added, refs } = await session.call(`cadflow.${info.place as 'partStudio'}.change`, args);
       const by = Object.keys(refs).length > 0 ? `\nrefs: ${JSON.stringify(refs)}` : '';
-      return `Done.\n${await reported(whatChanged(hands, info, before, added))}${by}`;
+      return `Done.\n${await reported(hands, () => whatChanged(hands, info, before, added))}${by}`;
     },
     changed,
   ),
@@ -595,10 +629,10 @@ export const tools: Record<string, Tool> = {
     async (hands, { tab: named }) => {
       const info = await hands.session.at(named);
       mustBe(info, 'partStudio', 'assembly', 'variableStudio');
-      const before = await stateOf(hands, info);
-      const { entries } = await hands.session.call('cadflow.onshape.undo', {});
+      const before = await orNull(stateOf(hands, info));
+      const { entries } = await hands.session.call('cadflow.onshape.undo', { tab: info.elementId });
       // Onshape's list says who made each entry, which here is the agent itself.
-      return `Took back ${entries.map((entry) => entry.replace(/ \(outside control\)$/, '')).join(', ')}.\n${await reported(whatChanged(hands, info, before, []))}`;
+      return `Took back ${entries.map((entry) => entry.replace(/ \(outside control\)$/, '')).join(', ')}.\n${await reported(hands, () => whatChanged(hands, info, before, []))}`;
     },
     changed,
   ),
