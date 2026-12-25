@@ -107,7 +107,7 @@ cadflow.commands.handle('acme.note', async () => {
 
 `autoFocus` is what puts the keyboard in the box. Give it to a button in a box of choices, and leave it out when the person should go on working in Onshape.
 
-Esc in the box closes it and calls `onClose`, and so does moving to another tab of the document. The focus then goes back to where it was, except to another package's text box. Every other key pressed in the box stays there too, so Space on a button presses it and leaves the selection as it is, and Enter runs no binding. Only a binding with Ctrl, Alt or Cmd, or of a function key, still runs. Esc pressed anywhere else stays Onshape's. Keep what the person typed so far in your own code if it should be there the next time. A box has no close button of cadflow's: draw one if yours holds more than a text box.
+Esc in the box closes it and calls `onClose`, and so does moving to another tab of the document. The focus then goes back to where it was, except to another package's text box. Every other key pressed in the box stays there too, so Space on a button presses it and leaves the selection as it is, and Enter runs no binding. Only a binding with Ctrl, Alt or Command, or of a function key, still runs. Esc pressed anywhere else stays Onshape's. Keep what the person typed so far in your own code if it should be there the next time. A box has no close button of cadflow's: draw one if yours holds more than a text box.
 
 ## Ask the person to pick
 

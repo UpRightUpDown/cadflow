@@ -230,7 +230,10 @@ try {
   await key(page, 'Enter');
   await closed('on Enter over empty space');
   await open();
-  assert.ok(JSON.stringify(await page.send('DOM.getDocument', { depth: -1, pierce: true })).includes('Half a thought kept'), 'Enter over empty space lost the words.');
+  assert.ok(
+    JSON.stringify(await page.send('DOM.getDocument', { depth: -1, pierce: true })).includes('Half a thought kept'),
+    'Enter over empty space lost the words.',
+  );
   saw('Enter over empty space pinned nothing, and the next box had the words');
 
   // The other theme, for its picture: this changes only this page, never the account's choice.
