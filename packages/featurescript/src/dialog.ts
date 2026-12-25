@@ -18,7 +18,7 @@ interface ItemBase {
   shownWhen?: Condition;
 }
 
-interface Group extends ItemBase {
+export interface Group extends ItemBase {
   kind: 'group';
   label: string;
   collapsed: boolean;
@@ -47,7 +47,7 @@ export interface LookupLevel {
   options: { value: string; next?: LookupLevel }[];
 }
 
-type Field = FieldBase &
+export type Field = FieldBase &
   (
     | { kind: 'checkbox'; default: boolean }
     | { kind: 'choice'; type: string; options: Choice[]; default?: string }
