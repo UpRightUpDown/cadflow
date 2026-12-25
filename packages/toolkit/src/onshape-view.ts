@@ -944,6 +944,23 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       .flatMap((part) => parts.getBodyOccurrenceData(part, 0) ?? []);
   }
 
+  // The sketches, planes and mate connectors a Part Studio shows beside its parts, each with how the
+  // view hides it and shows it again. This is the drawing only: the person's own choice stays.
+  function besideParts(kit: PictureKit): { hide(): void; show(): void }[] {
+    const studio = (kit.viewer.getModelViewManagers as () => { getManager(): Any | null })().getManager()?.displayedPartStudio;
+    return (
+      [
+        ['sketchComponent', 'hideSketch', 'showSketch'],
+        ['planeComponent', 'hideConstructionPlane', 'showConstructionPlane'],
+        ['mateConnectorComponent', 'hideMateConnector', 'showMateConnector'],
+      ] as const
+    ).flatMap(([component, hide, show]) => {
+      const drawn = (studio as Any | null | undefined)?.[component];
+      if (!has(studio, hide, show) || !has(drawn, 'getVisibleFeatureIds')) throw shapeless();
+      return (call(drawn, 'getVisibleFeatureIds') as string[]).map((id) => ({ hide: () => call(studio, hide, id), show: () => call(studio, show, id) }));
+    });
+  }
+
   // A picture of the view as it draws the model, from a camera of its own and with only some parts
   // or instances, drawn and read in one go with the person's view drawn again after it, so the
   // screen never shows it. Onshape's own print and image of the view draw the same way.
@@ -968,6 +985,7 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     const kit = use('picture') as PictureKit;
     const { viewer, canvas } = kit;
     const hidden = (only ? leftOut(kit, only) : []).map((shown) => ({ shown, was: shown.getVisibility() })).filter(({ was }) => was !== 0);
+    const beside = only && place() === 'partStudio' ? besideParts(kit) : [];
     const shot = viewer.getCamera().clone();
     if (turn) shot.setViewPositionAndOrientation(new Float32Array(eye ?? Array.from(shot.eye)), new Float32Array(turn.direction), new Float32Array(turn.up));
     if (typeof camera?.height === 'number') {
@@ -983,6 +1001,7 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       // Onshape's own image of the view leaves its view cube out.
       cube?.hide();
       for (const { shown } of hidden) shown.setVisibility(0);
+      for (const each of beside) each.hide();
       if (fit) {
         const target = kit.fitter.getZoomFitTargetCamera(shot.getFrame(), viewer.getFitBounds(shot.getFrame()), true);
         if (target) shot.copyFrom(target);
@@ -991,6 +1010,7 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       png = canvas.toDataURL('image/png');
     } finally {
       for (const { shown, was } of hidden) shown.setVisibility(was);
+      for (const each of beside) each.show();
       cube?.show();
       viewer.draw();
     }

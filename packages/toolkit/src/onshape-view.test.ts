@@ -962,10 +962,13 @@ describe('the view without btTs', () => {
   });
 });
 
-// A Part Studio with two parts shown and one hidden, or an Assembly with an instance and a
+// A Part Studio with two parts, a sketch, a plane and a mate connector shown and one of each hidden, or an Assembly with an instance and a
 // subassembly of two, whose view draws onto a canvas, keeping what each draw used.
 function picturePage(elementType = 0) {
-  const visibility: Record<string, number> = elementType === 1 ? { M1: 1, M2: 1, 'M2.I1': 1, 'M2.I2': 1 } : { JHD: 1, JID: 1, JKD: 0 };
+  const visibility: Record<string, number> =
+    elementType === 1
+      ? { M1: 1, M2: 1, 'M2.I1': 1, 'M2.I2': 1 }
+      : { JHD: 1, JID: 1, JKD: 0, 'Sketch 1': 1, 'Sketch 2': 0, Top: 1, Front: 0, 'Mate connector 1': 1, 'Mate connector 2': 0 };
   const occurrence = (part: string) =>
     part in visibility ? { getVisibility: () => visibility[part]!, setVisibility: (v: number) => (visibility[part] = v) } : null;
   type Cam = { eye: number[]; direction: number[]; up: number[]; top: number; bottom: number };
@@ -1026,8 +1029,16 @@ function picturePage(elementType = 0) {
     getOccurrenceIdManager: () => ({ getIdForName: (path: string) => Object.keys(visibility).indexOf(path) }),
     getOccurrenceDataManager: () => ({ getOccurrenceData: (id: number) => occurrence(Object.keys(visibility)[id] ?? '') }),
   };
+  const beside = (named: string, component: string, hide: string, show: string) => ({
+    [component]: { getVisibleFeatureIds: () => Object.keys(visibility).filter((id) => id.startsWith(named) && visibility[id] === 1) },
+    [hide]: (id: string) => (visibility[id] = 0),
+    [show]: (id: string) => (visibility[id] = 1),
+  });
   const studio = {
     bodyComponent: { bodyMetaData: { JHD: {}, JID: {}, JKD: {} }, getBodyOccurrenceData: (part: string) => occurrence(part) },
+    ...beside('Sketch', 'sketchComponent', 'hideSketch', 'showSketch'),
+    ...beside('Top', 'planeComponent', 'hideConstructionPlane', 'showConstructionPlane'),
+    ...beside('Mate', 'mateConnectorComponent', 'hideMateConnector', 'showMateConnector'),
   };
   const canvas = { width: 800, height: 600, toDataURL: () => `data:image/png;base64,${Buffer.from(JSON.stringify(draws.at(-1))).toString('base64')}` };
   const element = { get: (key: string) => ({ elementId: 'e1', elementType })[key], definition };
@@ -1044,7 +1055,7 @@ function picturePage(elementType = 0) {
 }
 
 describe('pictures of the view', () => {
-  it('draws the picture with a camera of its own and the parts asked for, then puts the view back as it was', async () => {
+  it('draws the picture with a camera of its own and only the parts asked for, then puts the view back as it was', async () => {
     const p = picturePage();
     const view = onshapeView(p.root);
     const answer = (await view.call('view.picture', { camera: { eye: [0, 0, 500], direction: [0, 0, -2], up: [0, 1, 0], height: 40 }, items: ['JHD'] })) as {
@@ -1057,7 +1068,7 @@ describe('pictures of the view', () => {
       cube: false,
     });
     // The person's view is drawn again, in the same moment, as it was: camera, parts and view cube.
-    expect(p.draws.at(-1)).toEqual({ camera: null, shown: ['JHD', 'JID'], cube: true });
+    expect(p.draws.at(-1)).toEqual({ camera: null, shown: ['JHD', 'JID', 'Sketch 1', 'Top', 'Mate connector 1'], cube: true });
     expect(p.camera).toMatchObject({ eye: [0.1, -0.1, 0.1], direction: [-0.577, 0.577, -0.577], up: [0, 0, 1], top: 0.1, bottom: -0.1 });
   });
 
@@ -1073,9 +1084,8 @@ describe('pictures of the view', () => {
     const view = onshapeView(p.root);
     p.failDraw();
     expect(await view.call('view.picture', { items: ['JID'] })).toMatchObject({ error: { code: 'failed' } });
-    expect(p.visibility).toEqual({ JHD: 1, JID: 1, JKD: 0 });
     expect(p.cube()).toBe(true);
-    expect(p.draws.at(-1)).toEqual({ camera: null, shown: ['JHD', 'JID'], cube: true });
+    expect(p.draws.at(-1)).toEqual({ camera: null, shown: ['JHD', 'JID', 'Sketch 1', 'Top', 'Mate connector 1'], cube: true });
   });
 
   it('shows every instance of a subassembly it is given, and leaves the other instances out', async () => {

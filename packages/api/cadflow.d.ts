@@ -55,8 +55,9 @@ export interface PictureOptions {
   camera?: { eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number };
   /**
    * The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as
-   * `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out,
-   * everything the view shows.
+   * `view.highlight` takes items. A face or edge of an instance shows the whole instance. The
+   * sketches, planes and mate connectors of a Part Studio stay out too. Left out, everything the
+   * view shows.
    */
   items?: ViewItem[];
   /** Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. */

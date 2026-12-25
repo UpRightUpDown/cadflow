@@ -24,6 +24,57 @@ import {
 } from './onshape-base.ts';
 import type { DocumentReach } from './onshape-document.ts';
 
+// What Onshape says of a script: its own notices, by its number for each level.
+type Location = {
+  document?: string;
+  topLevel?: string;
+  line?: number;
+  column?: number;
+  endLine?: number;
+  endColumn?: number;
+};
+type Notice = { notice: { level?: number; message?: string; stackTrace?: Location[] } };
+type Notices = { getNotices(): Notice[]; getMicroversion?(): string | null } & Any;
+const levels: Record<number, string> = { 0: 'error', 1: 'error', 2: 'warning' };
+
+/** Reads the notices Onshape's FeatureScript notices panel lists. */
+export function noticesIn({ use }: PageWorld) {
+  return {
+    problemsOf(set: Notices) {
+      const names = tabNamesOf(use('documentModel'));
+      return set.getNotices().map(({ notice }) => ({
+        level: levels[notice.level ?? 3] ?? 'info',
+        message: String(notice.message ?? ''),
+        // Innermost first, as Onshape gives them. Line 0 is code Onshape makes for the model, with no text to look at.
+        at: (notice.stackTrace ?? [])
+          .filter((place) => (place.line ?? 0) > 0)
+          .map((place) => {
+            const from = String(place.document ?? '');
+            return {
+              file: names.get(from) ?? from,
+              elementId: names.has(from) ? from : null,
+              within: String(place.topLevel ?? ''),
+              line: place.line!,
+              column: place.column ?? 1,
+              endLine: place.endLine ?? place.line!,
+              endColumn: place.endColumn ?? place.column ?? 1,
+            };
+          }),
+      }));
+    },
+    /** What the Part Studio on screen said as it was last built, or undefined while that is still on its way. */
+    builtNotices(elementId: string): Notices | undefined {
+      const sets = (use('notices') as Any).partStudioNoticeSetsByElementId as Record<string, { partStudioNoticeSet?: Notices } | undefined>;
+      const now = sets[elementId]?.partStudioNoticeSet;
+      if (now === undefined) return undefined;
+      if (!has(now, 'getNotices', 'getMicroversion')) throw shapeless();
+      // The notices name the version of the Part Studio they are of.
+      const version = ((use('activeElement') as { get(key: string): unknown }).get('microversionId') as { theId?: unknown } | undefined)?.theId;
+      return now.getMicroversion!() === version ? now : undefined;
+    },
+  };
+}
+
 export function featureScriptKit(world: PageWorld, { documentController, elementConnection, until, bounded, ask }: DocumentReach): void {
   type Model = { get(key: string): unknown; getActiveElement(): unknown; getElements(): { get(key: string): unknown }[] };
   const { use, btTs, messageClass } = world;
@@ -249,40 +300,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     return { elementId, name: String(shown()!.get('name')) };
   }
 
-  // What Onshape says of a script: its own notices, by its number for each level.
-  type Location = {
-    document?: string;
-    topLevel?: string;
-    line?: number;
-    column?: number;
-    endLine?: number;
-    endColumn?: number;
-  };
-  type Notice = { notice: { level?: number; message?: string; stackTrace?: Location[] } };
-  type Notices = { getNotices(): Notice[]; getMicroversion?(): string | null } & Any;
-  const levels: Record<number, string> = { 0: 'error', 1: 'error', 2: 'warning' };
-  const problemsOf = (set: Notices) => {
-    const names = tabNamesOf(model());
-    return set.getNotices().map(({ notice }) => ({
-      level: levels[notice.level ?? 3] ?? 'info',
-      message: String(notice.message ?? ''),
-      // Innermost first, as Onshape gives them. Line 0 is code Onshape makes for the model, with no text to look at.
-      at: (notice.stackTrace ?? [])
-        .filter((place) => (place.line ?? 0) > 0)
-        .map((place) => {
-          const from = String(place.document ?? '');
-          return {
-            file: names.get(from) ?? from,
-            elementId: names.has(from) ? from : null,
-            within: String(place.topLevel ?? ''),
-            line: place.line!,
-            column: place.column ?? 1,
-            endLine: place.endLine ?? place.line!,
-            endColumn: place.endColumn ?? place.column ?? 1,
-          };
-        }),
-    }));
-  };
+  const { problemsOf, builtNotices } = noticesIn(world);
 
   // The Feature Studio on screen, once its text has loaded and what the person typed has been sent.
   type Session = {
@@ -508,19 +526,10 @@ export function featureScriptKit(world: PageWorld, { documentController, element
   async function studioProblems(): Promise<unknown> {
     const here = staying();
     const elementId = tabId();
-    const set = () =>
-      ((use('notices') as Any).partStudioNoticeSetsByElementId as Record<string, { partStudioNoticeSet?: Notices } | undefined>)[elementId]
-        ?.partStudioNoticeSet;
-    // The notices name the version of the Part Studio they are of.
-    const current = () => {
-      const now = set();
-      if (now === undefined) return false;
-      if (!has(now, 'getNotices', 'getMicroversion')) throw shapeless();
-      return now.getMicroversion!() === (active().get('microversionId') as { theId?: unknown } | undefined)?.theId;
-    };
-    if (!(await until(() => !here() || current(), worksWithin))) throw fail('busy', 'Onshape is still building the Part Studio. Try again in a moment.');
+    if (!(await until(() => !here() || builtNotices(elementId) !== undefined, worksWithin)))
+      throw fail('busy', 'Onshape is still building the Part Studio. Try again in a moment.');
     if (!here()) throw fail('wrong-place', 'The tab on screen changed before Onshape had built the Part Studio.');
-    const now = set()!;
+    const now = builtNotices(elementId)!;
     return { problems: problemsOf(now), console: String(now.consoleOutput ?? '').trim() };
   }
 
