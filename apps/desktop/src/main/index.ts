@@ -414,12 +414,13 @@ const workAreas = () => screen.getAllDisplays().map((display) => display.workAre
 
 function openWindow(): ShellWindow {
   const screens = screen.getAllDisplays().map((display) => display.bounds);
-  const saved = readSessionFile(sessionFile, workAreas());
+  const saved = readSessionFile(sessionFile);
+  const { window: place, places } = reachable({ window: saved?.window, places: saved?.places ?? [] }, workAreas());
   placeAtStart = saved?.window;
   placesAtStart = new Map((saved?.places ?? []).map((place) => [place.page, place.bounds]));
   const opened = new ShellWindow({
-    bounds: unseen ? undefined : saved?.window?.bounds,
-    maximized: unseen ? undefined : saved?.window?.maximized,
+    bounds: unseen ? undefined : place?.bounds,
+    maximized: unseen ? undefined : place?.maximized,
     // A run an agent starts works off screen, so it never covers or takes the focus from a person.
     ...(unseen ? { unseen: offScreenBounds({ width: 1280, height: 800 }, screens) } : {}),
     hidden: settings.get('shell.hidden') === true,
@@ -488,7 +489,7 @@ function openWindow(): ShellWindow {
     return own === null || packages.runs(own.id);
   };
   const restoring = settings.get('tabs.restore') === true && saved !== null;
-  opened.tabs.restore(restoring ? saved.tabs.filter(kept) : [], restoring ? saved.layout : undefined, saved?.places);
+  opened.tabs.restore(restoring ? saved.tabs.filter(kept) : [], restoring ? saved.layout : undefined, places);
   if (opened.tabs.count === 0) void opened.tabs.open(String(settings.get('tabs.home')));
   opened.window.on('close', () => saveSession(opened));
   opened.window.on('closed', () => {

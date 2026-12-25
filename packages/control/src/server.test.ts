@@ -128,6 +128,7 @@ describe('the control server', () => {
     const operations = new Operations();
     const finish: (() => void)[] = [];
     operations.handle(slow, () => new Promise((resolve) => finish.push(() => resolve({ text: 'done' }))));
+    operations.handle(echo, (args) => args);
     running.push(await startControlServer({ operations, userFolder, log: () => {}, onUse: (inUse) => heard.push(inUse) }));
     const client = await ControlClient.connect(userFolder);
     void client.call(slow, { text: 'go' }).catch(() => {});
@@ -140,7 +141,7 @@ describe('the control server', () => {
     void next.call(slow, { text: 'go' }).catch(() => {});
     await vi.waitFor(() => expect(finish).toHaveLength(2));
     finish[0]!();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await next.call(echo, { text: 'hi' })).toEqual({ text: 'hi' });
     expect(heard).toEqual([true, false, true]);
   });
 
