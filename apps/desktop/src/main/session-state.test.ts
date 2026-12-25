@@ -1,8 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { startLayout } from './arrange.ts';
-import { offScreenBounds, readSession } from './session-state.ts';
+import { offScreenBounds, reachable, readSession } from './session-state.ts';
 
 const screens = [{ x: 0, y: 0, width: 1920, height: 1040 }];
+
+describe('reachable', () => {
+  it('drops the places on a screen that has gone, and keeps the rest', () => {
+    const near = { x: 100, y: 100, width: 800, height: 600 };
+    const far = { ...near, x: 2100 };
+    const saved = {
+      window: { bounds: far, maximized: true },
+      places: [
+        { page: 'a', bounds: near },
+        { page: 'b', bounds: far },
+      ],
+    };
+    const docked = [...screens, { x: 1920, y: 0, width: 1920, height: 1040 }];
+    expect(reachable(saved, docked)).toEqual(saved);
+    expect(reachable(saved, screens)).toEqual({ places: [{ page: 'a', bounds: near }, { page: 'b' }] });
+  });
+});
 
 describe('readSession', () => {
   it('gives back the tabs, the layout and the window as they were saved', () => {

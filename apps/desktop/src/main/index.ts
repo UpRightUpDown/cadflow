@@ -66,7 +66,7 @@ import { registerRuns } from './runs.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { packageTabSchemeEntry, startPackageTabs } from './package-tabs.ts';
-import { offScreenBounds, readSessionFile } from './session-state.ts';
+import { offScreenBounds, reachable, readSessionFile } from './session-state.ts';
 import { serveShellPages, shellSchemeEntry } from './shell-pages.ts';
 import { ShellWindow } from './shell-window.ts';
 import { tabOf } from './tabs.ts';
@@ -410,12 +410,11 @@ const keys = new KeyInput({
 // The tabs as last listed, so a change to them can be told to outside control as events.
 let listed: Tab[] = [];
 
+const workAreas = () => screen.getAllDisplays().map((display) => display.workArea);
+
 function openWindow(): ShellWindow {
   const screens = screen.getAllDisplays().map((display) => display.bounds);
-  const saved = readSessionFile(
-    sessionFile,
-    screen.getAllDisplays().map((display) => display.workArea),
-  );
+  const saved = readSessionFile(sessionFile, workAreas());
   placeAtStart = saved?.window;
   placesAtStart = new Map((saved?.places ?? []).map((place) => [place.page, place.bounds]));
   const opened = new ShellWindow({
@@ -686,7 +685,10 @@ function bringForward(): void {
   if (!window) return void openWindow();
   if (window.isMinimized()) window.restore();
   if (wasUnseen) {
-    shell!.takeOver(placeAtStart, placesAtStart);
+    // A screen may have gone since the start, as when a laptop left its dock.
+    const saved = { window: placeAtStart, places: [...placesAtStart].map(([page, bounds]) => ({ page, bounds })) };
+    const { window: place, places } = reachable(saved, workAreas());
+    shell!.takeOver(place, new Map(places.map((each) => [each.page, each.bounds])));
     if (inBackground) {
       if (mac) void app.dock?.show();
       if (firstRun) tour.start();

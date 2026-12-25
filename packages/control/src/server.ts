@@ -76,7 +76,12 @@ export async function startControlServer(options: {
   // An open connection that asks for nothing is no use: an agent's program keeps its own for days.
   const use = () => {
     if (++inUse === 1) options.onUse?.(true);
-    return () => void (--inUse === 0 && options.onUse?.(false));
+    let over = false;
+    return () => {
+      if (over) return;
+      over = true;
+      if (--inUse === 0) options.onUse?.(false);
+    };
   };
   const held = new Map<WebSocket, { caller: Caller; token: string }>();
   // A program paired for one connection gets exactly one: JSON-RPC only, one socket at a time, and
@@ -261,6 +266,9 @@ function serveRpc(
 ): void {
   log('info', caller.program ? 'A paired program connected over JSON-RPC.' : 'A program connected over JSON-RPC.');
   const send = (message: RpcResponse) => socket.send(JSON.stringify(message));
+  // A call can wait on Onshape for ever. Once its program has left, nobody is using cadflow for it.
+  const uses = new Set<() => void>();
+  socket.once('close', () => uses.forEach((used) => used()));
   socket.on('message', (data) => {
     let json: unknown;
     try {
@@ -283,7 +291,8 @@ function serveRpc(
     // never waits for a program to read it. A socket left unread ends at its own close timeout.
     let sent = () => {};
     const used = use();
-    const answer = (message: RpcResponse) => (used(), send(message), sent());
+    uses.add(used);
+    const answer = (message: RpcResponse) => (uses.delete(used), used(), send(message), sent());
     void answering(new Promise<void>((resolve) => (sent = resolve)), () => operations.call(method, params, caller)).then(
       (result) => answer({ jsonrpc: '2.0', id, result }),
       (error: unknown) => {
