@@ -2059,14 +2059,14 @@ export interface SignInCode {
 /**
  * The person's own browser, where they are signed in to other sites, for host code. It opens
  * only the sites your manifest names in `asks.browser`, over HTTPS, or over HTTP at `127.0.0.1` and
- * `localhost`. A package opens at most ten pages a minute.
+ * `localhost`. A package may ask for ten pages a minute, counting any that did not open.
  */
 export interface Browser {
   /**
    * Opens a page in the person's own browser, such as a thread or an order your package made for
    * them. For a page inside cadflow, use `cadflow.tabs.open`.
    * @places app
-   * @throws not-allowed Your manifest does not name the address's host in `asks.browser`, the address is not HTTPS or HTTP on this computer, or your package opened ten pages in the last minute.
+   * @throws not-allowed Your manifest does not name the address's host in `asks.browser`, the address is not HTTPS or HTTP on this computer, or your package asked for ten pages in the last minute.
    * @throws invalid-args The address cannot be read.
    * @throws failed The browser could not open.
    * @throws not-available Page code called it: the browser opens only from host code.
@@ -2088,7 +2088,7 @@ export interface Browser {
    * @throws declined The person refused the sign-in.
    * @throws canceled Another sign-in of your package began, or your package stopped.
    * @throws timed-out The person did not finish within ten minutes.
-   * @throws not-allowed Your manifest does not name the address's host in `asks.browser`, the address is not HTTPS or HTTP on this computer, or your package opened ten pages in the last minute.
+   * @throws not-allowed Your manifest does not name the address's host in `asks.browser`, the address is not HTTPS or HTTP on this computer, or your package asked for ten pages in the last minute.
    * @throws invalid-args The address cannot be read.
    * @throws failed The browser could not open, or the site could not sign the person in. The message says why.
    * @throws not-available Page code called it: the browser opens only from host code.

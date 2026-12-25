@@ -41,7 +41,7 @@ export interface SignedIn {
 const signInLimit = 10 * 60_000;
 
 // What a site sends back on the redirect address: a code or an error, never both (RFC 6749, 4.1.2).
-const filled = z.string().min(1).max(4096);
+const filled = z.string().min(1);
 const answered = z.union([
   z.object({ state: filled, code: filled, error: z.undefined().optional() }),
   z.object({ state: filled, error: filled, code: z.undefined().optional() }),
@@ -107,7 +107,8 @@ export async function browserSignIn(
         // Only the browser's visit to the redirect address, under that name, can be the answer.
         if (!url || request.method !== 'GET' || request.headers.host !== host || url.pathname !== '/callback')
           return void show(response, 404, 'Nothing here', 'This address only takes the answer to a sign-in from cadflow.');
-        const given = answered.safeParse(Object.fromEntries(url.searchParams));
+        // A parameter without a value counts as left out (RFC 6749, 3.1).
+        const given = answered.safeParse(Object.fromEntries([...url.searchParams].filter(([, value]) => value !== '')));
         if (!given.success || !sameText(given.data.state, state))
           return void show(response, 400, 'Not the sign-in cadflow asked for', 'Go back to cadflow and start the sign-in again.');
         const { code, error } = given.data;

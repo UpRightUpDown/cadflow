@@ -122,7 +122,7 @@ export interface Desktop {
 // A package that opens a document as it starts starts again in that tab and opens another, one tab
 // at a time however slowly each loads; so it may have this many it opened open at once.
 const mostTabsOpen = 10;
-// Pages opened in the person's browser cannot be counted or closed, so a package opens this many a minute.
+// Pages opened in the person's browser cannot be counted or closed, so a package asks for this many a minute.
 const mostBrowserPages = 10;
 
 const header = `// The packages you turned on, by id, in the order they run. The packages screen writes here too.
@@ -156,7 +156,7 @@ export class Packages {
   readonly #settings: Settings;
   // The tabs each package opened, and a mark for each it is opening now, so asking at once opens no more.
   readonly #tabsOpened = new Map<string, Set<number | symbol>>();
-  // When each package opened a page in the person's browser, within the last minute, and the sign-in each waits on.
+  // When each package asked for a page in the person's browser, within the last minute, and the sign-in each waits on.
   readonly #browserOpened = new Map<string, number[]>();
   readonly #signIns = new Map<string, AbortController>();
   readonly #keymap: Keymap;
@@ -1436,7 +1436,10 @@ ${code}
           const now = Date.now();
           const recent = (this.#browserOpened.get(id) ?? []).filter((time) => now - time < 60_000);
           if (recent.length >= mostBrowserPages)
-            return failure('not-allowed', `${id} opened ${mostBrowserPages} pages in the browser in the last minute. Wait before it opens another.`);
+            return failure(
+              'not-allowed',
+              `${id} asked the browser for ${mostBrowserPages} pages in the last minute, counting any that did not open. Wait before it asks again.`,
+            );
           this.#browserOpened.set(id, [...recent, now]);
           const open = async (address: string) => {
             await desktop.openBrowser(address).catch((error: unknown) => {

@@ -123,6 +123,14 @@ describe('browserSignIn', () => {
     expect((await signedIn).code).toBe('real');
   });
 
+  it('takes a long code, and passes over parameters the site left empty', async () => {
+    const { page, signedIn } = start();
+    const asked = (await page).searchParams;
+    const code = 'c'.repeat(6000);
+    expect((await visit(asked.get('redirect_uri')!, { code, state: asked.get('state')!, error: '', error_description: '' })).status).toBe(200);
+    expect((await signedIn).code).toBe(code);
+  });
+
   it('fails with declined when the person refuses, and failed when the site cannot sign them in', async () => {
     for (const [error, code] of [
       ['access_denied', 'declined'],
