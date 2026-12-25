@@ -226,14 +226,14 @@ try {
   assert.equal(scrolled, 0, "Focusing the box scrolled cadflow's layer over the view.");
   saw(`by the pointer in the lower right corner, grown by 14 lines, the box stays inside the view, and nothing else in the view moved`);
 
-  // Enter has nowhere to pin a note over empty space, so the words wait for the next box.
+  // Enter has nowhere to pin a note with nothing of the model under the pointer, so the words wait for the next box.
   await key(page, 'Enter');
-  await closed('on Enter over empty space');
+  await closed('on Enter with nothing under the pointer');
   const showsWords = async () => JSON.stringify(await page.send('DOM.getDocument', { depth: -1, pierce: true })).includes('Half a thought kept');
-  assert.ok(!(await showsWords()), 'Enter over empty space pinned the note.');
+  assert.ok(!(await showsWords()), 'Enter with nothing under the pointer pinned the note.');
   await open();
-  assert.ok(await showsWords(), 'Enter over empty space lost the words.');
-  saw('Enter over empty space pinned nothing, and the next box had the words');
+  assert.ok(await showsWords(), 'Enter with nothing under the pointer lost the words.');
+  saw('Enter with nothing of the model under the pointer pinned nothing, and the next box had the words');
 
   // The other theme, for its picture: this changes only this page, never the account's choice.
   const theme = await page.read<string>('document.body.dataset.osTheme');
