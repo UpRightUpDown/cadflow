@@ -367,6 +367,17 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     return { version, committed: true, problems };
   }
 
+  // Onshape sends a tab one table at a time, and its code only while the pane counts as open, so
+  // reads of the same kind go one after another.
+  const alone = (run: (args: Any) => Promise<unknown>) => {
+    let last: Promise<unknown> = Promise.resolve();
+    return (args: Any) => {
+      const next = last.then(() => run(args));
+      last = next.catch(() => {});
+      return next;
+    };
+  };
+
   // A Part Studio's code comes as a tree: each node's pieces of text go round its branches.
   type Source = { text: string[]; subNodes: Source[] };
   const flat = ({ text, subNodes }: Source): string => text.map((piece, i) => piece + (subNodes[i] ? flat(subNodes[i]) : '')).join('');
@@ -568,10 +579,14 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       needs: ['documentModel', 'activeElement', 'studioEditor', 'studioCommits', 'notices'],
       run: writeStudio,
     },
-    'partStudio.source': { places: ['partStudio'], needs: ['documentModel', 'activeElement', 'sourceCode'], run: sourceOf },
+    'partStudio.source': { places: ['partStudio'], needs: ['documentModel', 'activeElement', 'sourceCode'], run: alone(sourceOf) },
     'partStudio.problems': { places: ['partStudio'], needs: ['documentModel', 'activeElement', 'notices'], run: studioProblems },
     'partStudio.tableTypes': { places: ['partStudio'], needs: ['documentModel', 'activeElement', 'featureSpecs', 'customTables'], run: tableTypes },
-    'partStudio.table': { places: ['partStudio'], needs: ['documentModel', 'activeElement', 'featureSpecs', 'customTables', 'tablePane'], run: readTable },
+    'partStudio.table': {
+      places: ['partStudio'],
+      needs: ['documentModel', 'activeElement', 'featureSpecs', 'customTables', 'tablePane'],
+      run: alone(readTable),
+    },
   };
 
   world.add({ pieces, functions });

@@ -53,7 +53,12 @@ function page(
     [shafts]: { text: '', version: 1, committed: true },
   };
   const heard = new Map<string, Set<(message: Fields) => void>>();
-  const push = (name: string, fields: Fields) => setTimeout(() => heard.get(name)?.forEach((fn) => fn(fields)), 20);
+  // Onshape works out only the last table a tab asked for.
+  let lastTable: unknown;
+  const push = (name: string, fields: Fields) =>
+    setTimeout(() => {
+      if (!name.endsWith('GBTUiFSTableData') || lastTable === fields.messageId) heard.get(name)?.forEach((fn) => fn(fields));
+    }, 20);
   // Shown code reaches the pane by the document controller's vent.
   const events: Record<string, ((tree: unknown) => void)[]> = {};
   if (options.paneOpen) events.updatePartStudioFeatureScriptSourceTree = [() => {}];
@@ -81,6 +86,7 @@ function page(
           ),
         20,
       );
+    if (name === 'ui.computedtable.GBTUiFSTableSubscriptionCall') lastTable = message.messageId;
     if (name === 'ui.computedtable.GBTUiFSTableSubscriptionCall' && message.tableId)
       push('ui.computedtable.GBTUiFSTableData', {
         elementId: message.elementId,
@@ -350,6 +356,17 @@ describe('featureScriptKit', () => {
       'the table',
       'the pane',
     ]);
+  });
+
+  it('answers two tables, or two reads of the code, asked for at once', async () => {
+    const on = page();
+    const titles = (await settled(Promise.all(['One', 'Two'].map((heading) => on.call('partStudio.table', { type: 'volumes', parameters: { heading } }))))) as {
+      value: { tables: { title: string }[] };
+    }[];
+    expect(titles.map((answer) => answer.value?.tables[0]?.title)).toEqual(['One', 'Two']);
+    const codes = await settled(Promise.all([on.call('partStudio.source'), on.call('partStudio.source')]));
+    expect(codes).toEqual([{ value: expect.stringContaining('extrude') }, { value: expect.stringContaining('extrude') }]);
+    expect(on.named('GBTUiBelScriptConsoleOpened').map((message) => message.opened)).toEqual([true, false, true, false]);
   });
 
   it('asks which Feature Studio a table is from when two have one of its type', async () => {
