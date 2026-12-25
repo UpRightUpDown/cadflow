@@ -33,9 +33,7 @@ interface Opened {
 export function Palette({ state }: { state: ShellState }) {
   // cadflow's own commands that must be given something, such as which package to turn off, have no
   // form; a package's describe their arguments, so the palette asks for them.
-  const available = state.commands.filter(
-    (command) => command.available && (!command.takes || command.package) && command.id !== 'palette.open' && command.id !== 'screen.close',
-  );
+  const available = state.commands.filter((command) => command.available && !command.unlisted && (!command.takes || command.package));
   const [query, setQuery] = useState(state.search);
   // The command the tour rings starts selected, so the list scrolls to it and Enter runs it.
   const ringed = Object.keys(tourCommands).find((id) => tourCommands[id] === state.tour);

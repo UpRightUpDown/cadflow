@@ -7,6 +7,8 @@ There is one version of the API, the current one: cadflow keeps no old behavior 
 
 ## Unreleased
 
+- Removed: the commands `app.addToPath` and `app.removeFromPath`. Installing cadflow puts its command line on your PATH. A package that runs either must stop.
+- New: `commands.list` gives `unlisted` for a command the palette leaves out because its own buttons are on screen while it can run, such as `tour.next`. A package needs no change.
 - New: `cadflow.selection.pointer` answers `ray`, the line of sight through the pointer, over empty space too. Meet it with a plane to find a point where nothing is drawn. A package needs no change.
 - New: a mate, a mate connector or an insert's `onto` can attach inside a sub-assembly: to a point on a face, edge or vertex by its path, `{ path, id, at }`, and to a mate connector made in the Assembly an instance is of, `{ instance, connector }`. `cadflow.assembly.mate` and `cadflow.assembly.connector` read both back, where they answered `null` for the first and `{ connector }` for the second. A package that reads a side by its `connector` must check for `instance` beside it.
 - Fixed: `insert` and `replace` take a part from a Part Studio of another document that has no configuration. It was refused. A package needs no change.

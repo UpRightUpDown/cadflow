@@ -57,6 +57,8 @@ interface CommandSpec {
   result?: ValueType;
   /** Fields of args a key or the palette leaves out for its code to fill from the selection. Others must give them, with an observation. */
   picks?: readonly string[];
+  /** The palette leaves it out even while it can run: its own control is then on screen and has the keyboard, as a tour card does. */
+  unlisted?: boolean;
   /** Where it sits in macOS's menu bar, for one of cadflow's own. */
   menu?: MenuPlace;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, what `capture` took, and the package whose code ran it. */
@@ -195,6 +197,7 @@ export class Commands {
       ...(spec.package ? { package: spec.package } : {}),
       ...(spec.takes ? { takes: spec.takes } : {}),
       ...(spec.accepts ? { accepts: spec.accepts } : {}),
+      ...(spec.unlisted ? { unlisted: true } : {}),
       ...(spec.menu ? { menu: spec.menu } : {}),
     }));
   }

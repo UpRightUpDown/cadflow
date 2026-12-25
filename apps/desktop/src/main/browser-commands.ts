@@ -3,6 +3,7 @@ import type { OperationDefinition } from '@cadflow/contracts/operation';
 import { packagesMove, packagesReload, packagesTurnOff, packagesTurnOn, reservedIds } from '@cadflow/contracts/package';
 import { packagesAgree } from '@cadflow/contracts/package-install';
 import { packageTabScheme } from '@cadflow/contracts/package-tab';
+import type { Changes } from '@cadflow/contracts/programs';
 import type { Approvals } from '@cadflow/control/approvals';
 import type { Programs } from '@cadflow/control/programs';
 import type { z } from 'zod';
@@ -29,8 +30,6 @@ export interface Browser {
   installs: PackageInstalls;
   packages: Packages;
   tour: Tour;
-  /** Puts the `cadflow` command line on the person's PATH or takes it off, answering what it did. */
-  commandLine: { add: () => Promise<string>; remove: () => Promise<string> };
   programs: Programs;
   /** The changes outside programs asked for that wait for the person. */
   approvals: Approvals;
@@ -208,6 +207,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     title: 'Show all commands',
     menu: { in: 'view.screens', opensWindow: true },
     keys: ['Mod+Shift+P'],
+    unlisted: true,
     run: () => shell().setScreen('palette'),
   });
   add({
@@ -224,6 +224,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'screen.close',
     title: 'Close the palette or screen',
     menu: { in: 'view.screens', onlyWhenAvailable: true },
+    unlisted: true,
     available: () => shell().screen !== null,
     run: () => shell().setScreen(null),
   });
@@ -313,7 +314,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tour.start',
     title: 'Take the tour',
     menu: { in: 'help.tour' },
-    available: () => !shell().hidden,
+    available: () => !shell().hidden && !touring(),
     run: () => {
       // The tabs step needs the New tab button in the sidebar.
       if (commands.available('layout.out')) tabs().arrange({ type: 'zoom' });
@@ -325,6 +326,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tour.next',
     title: 'Next step of the tour',
     menu: { in: 'help.tour', onlyWhenAvailable: true },
+    unlisted: true,
     available: touring,
     run: () => browser.tour.next(),
   });
@@ -332,30 +334,17 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tour.back',
     title: 'Previous step of the tour',
     menu: { in: 'help.tour', onlyWhenAvailable: true },
+    unlisted: true,
     available: () => touring() && browser.tour.step !== 'welcome',
     run: () => browser.tour.back(),
   });
-  add({ id: 'tour.end', title: 'End the tour', menu: { in: 'help.tour', onlyWhenAvailable: true }, available: touring, run: () => browser.tour.end() });
-
-  // They change the person's own system, so a program needs full access to run them.
-  const path = (change: () => Promise<string>) => async () => {
-    const said = await change();
-    browser.say(said);
-    return said;
-  };
   add({
-    id: 'app.addToPath',
-    title: 'Put the cadflow command line on your PATH',
-    menu: { in: 'app.path' },
-    access: 'full',
-    run: path(() => browser.commandLine.add()),
-  });
-  add({
-    id: 'app.removeFromPath',
-    title: 'Take the cadflow command line off your PATH',
-    menu: { in: 'app.path' },
-    access: 'full',
-    run: path(() => browser.commandLine.remove()),
+    id: 'tour.end',
+    title: 'End the tour',
+    menu: { in: 'help.tour', onlyWhenAvailable: true },
+    unlisted: true,
+    available: touring,
+    run: () => browser.tour.end(),
   });
 
   add({
@@ -419,9 +408,13 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     const document = contents ? documentOf(contents.id) : null;
     return contents && document ? { page: contents.id, document } : null;
   };
-  const choosable = () => here() !== null && programs.list().some((p) => p.access === 'act');
+  // Offered only while it would change something, so the choice already in force is not among them.
+  const choosable = (changes: Changes) => () => {
+    const at = here();
+    return at !== null && programs.list().some((p) => p.access === 'act' && programs.changesFor(p.id, at.document) !== changes);
+  };
   // The document is the one on screen when the person chose, whatever tab they switch to meanwhile.
-  const choose = (changes: 'read' | 'ask' | 'allow') => async (_args: unknown, captured: unknown) => {
+  const choose = (changes: Changes) => async (_args: unknown, captured: unknown) => {
     const at = captured as ReturnType<typeof here>;
     if (!at) throw new OperationError('not-available', 'The tab on screen is not an Onshape document.');
     await saving(approvals.setHere(at.document, at.page, changes));
@@ -431,7 +424,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     title: 'Let outside programs only read this document',
     menu: { in: 'app.screens' },
     person: true,
-    available: choosable,
+    available: choosable('read'),
     capture: here,
     run: choose('read'),
   });
@@ -440,7 +433,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     title: 'Ask before outside programs change this document',
     menu: { in: 'app.screens' },
     person: true,
-    available: choosable,
+    available: choosable('ask'),
     capture: here,
     run: choose('ask'),
   });
@@ -449,7 +442,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     title: 'Let outside programs change this document',
     menu: { in: 'app.screens' },
     person: true,
-    available: choosable,
+    available: choosable('allow'),
     capture: here,
     run: choose('allow'),
   });

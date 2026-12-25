@@ -53,7 +53,7 @@ import { pageAddress } from './address.ts';
 import { menuTemplate, withoutWindow } from './app-menu.ts';
 import { registerBrowserCommands, sayFailures } from './browser-commands.ts';
 import { browserSettings } from './browser-settings.ts';
-import { commandLine } from './command-line.ts';
+import { linkLauncher } from './command-line.ts';
 import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
 import { pickInDialog } from './host-pick.ts';
@@ -513,14 +513,6 @@ const browser = {
   say: (text: string) => packages.pages.say(text, 'info'),
   documentOf: (page: number) => packages.pages.documentOf(page),
   tour,
-  commandLine: commandLine({
-    launcher: app.isPackaged ? join(process.resourcesPath, 'bin', process.platform === 'win32' ? 'cadflow.cmd' : 'cadflow') : null,
-    platform: process.platform,
-    appImage: process.env.APPIMAGE !== undefined,
-    folders: ['/usr/local/bin', join(homedir(), '.local', 'bin')],
-    path: process.env.PATH ?? '',
-    key: 'Environment',
-  }),
   panels: {
     moved: () => panelPlaces.list().length > 0,
     reset: () => {
@@ -654,6 +646,14 @@ void app.whenReady().then(async () => {
   } catch (error) {
     // Onshape keeps working without outside control.
     log.write('error', 'control', `Outside control could not start: ${String(error)}`);
+  }
+  // A Mac has no installer to put the `cadflow` command line on PATH, so cadflow does as it starts,
+  // once it is in an Applications folder: a link to a copy on a disk image would soon lead nowhere.
+  if (mac && app.isPackaged && app.isInApplicationsFolder()) {
+    linkLauncher(join(process.resourcesPath, 'bin', 'cadflow'), ['/usr/local/bin', join(homedir(), '.local', 'bin')]).then(
+      (link) => log.write('info', 'cadflow', `The cadflow command line is ${link}.`),
+      (error: unknown) => log.write('warn', 'cadflow', `The cadflow command line is not on PATH: ${String(error)}`),
+    );
   }
 });
 

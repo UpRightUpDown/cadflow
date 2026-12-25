@@ -15,7 +15,6 @@ const menuPlace = z.object({
     .enum([
       'app.updates',
       'app.screens',
-      'app.path',
       'app.quit',
       'file.tabs',
       'file.close',
@@ -53,6 +52,10 @@ const commandInfo = z.object({
       "What it must be given as its arguments, such as a package id as id. The palette and keys do not offer one of cadflow's own commands that takes something; for a package's, the palette asks for it and a key needs a preset that gives it",
     ),
   accepts: z.string().optional().describe("What it may also be given as its arguments, such as a tab's id as id. Without them it acts on what is on screen"),
+  unlisted: z
+    .boolean()
+    .optional()
+    .describe('Whether the palette leaves it out even while it can run, because its own control is then on screen and has the keyboard, as a tour card does'),
   menu: menuPlace.optional().describe("Where one of cadflow's own commands sits in macOS's menu bar. A package's commands sit under Packages instead"),
 });
 export type CommandInfo = z.infer<typeof commandInfo>;

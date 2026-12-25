@@ -12,7 +12,6 @@ const menus: { label: string; role?: MenuItemConstructorOptions['role']; section
     sections: [
       [{ role: 'about' }, 'app.updates'],
       ['app.screens'],
-      ['app.path'],
       [{ role: 'services' }],
       [{ role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }],
       ['app.quit'],

@@ -16,6 +16,10 @@ on:
       - .github/workflows/release.yml
       - scripts/check-fuses.ts
       - scripts/start-packaged.ts
+      - scripts/check-installed.ts
+      # What puts the command line on PATH as cadflow is installed.
+      - apps/desktop/src/main/command-line.ts
+      - apps/desktop/src/main/installer-path.ts
 
 permissions:
   contents: read
@@ -59,3 +63,7 @@ jobs:
       - name: Start the packaged app
         if: runner.os != 'Linux'
         run: node scripts/start-packaged.ts apps/desktop/dist
+      # An AppImage installs nothing.
+      - name: Install the app and run its command line
+        if: runner.os != 'Linux'
+        run: node scripts/check-installed.ts apps/desktop/dist

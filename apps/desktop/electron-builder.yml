@@ -41,14 +41,15 @@ publish:
 win:
   target: nsis
   # The `cadflow` command line's launcher, in resources/bin, each system with only its own, so a shell
-  # on Windows such as Git Bash never finds the macOS and Linux one. The command "Put the cadflow
-  # command line on your PATH" (apps/desktop/src/main/command-line.ts) puts it on the person's PATH.
+  # on Windows such as Git Bash never finds the macOS and Linux one.
   extraResources:
     - { from: bin, to: bin, filter: [cadflow.cmd] }
   artifactName: ${productName}-${version}-setup.${ext}
 nsis:
   oneClick: true
   perMachine: false
+  # Puts the launcher's folder on the person's PATH, and takes it off when they uninstall.
+  include: ../../build/installer.nsh
 mac:
   target: [dmg, zip]
   category: public.app-category.developer-tools
