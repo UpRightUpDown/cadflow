@@ -1,6 +1,6 @@
 import type { JsonObject } from '@cadflow/contracts/page';
 import type { Binding } from '@cadflow/contracts/shell';
-import { formatKeys, parseKeys, sameChord, typesText, type Chord } from './keys.ts';
+import { formatKeys, parseKeys, sameChord, staysIn, type Chord, type InText } from './keys.ts';
 
 /** A binding a command suggests. The person's own bindings always win over it. */
 export interface SuggestedBinding {
@@ -145,17 +145,17 @@ interface Dispatchable {
 
 /**
  * What a sequence of presses does: runs the last binding of exactly those keys, waits for a longer
- * one, or matches none. In a text box, a binding whose keys so far include one that types text is
- * left out unless it applies there, so the text is typed, even partway through a sequence.
+ * one, or matches none. In a text box or a package's box, a binding whose keys so far include one that
+ * stays there is left out unless it applies there, so the text is typed, even partway through a sequence.
  */
 function decide(
   bindings: readonly Dispatchable[],
   sequence: Chord[],
-  inText: boolean,
+  inText: InText,
 ): { kind: 'run'; index: number } | { kind: 'wait'; longer: Dispatchable[] } | { kind: 'none' } {
   let candidates = bindings
     .map((binding, index) => ({ binding, index }))
-    .filter(({ binding }) => startsWith(binding.chords, sequence) && !(inText && !binding.inText && sequence.some(typesText)));
+    .filter(({ binding }) => startsWith(binding.chords, sequence) && (binding.inText || !sequence.some((chord) => staysIn(inText, chord))));
   if (candidates.length === 0) return { kind: 'none' };
   // The person's own bindings always win over suggestions, even where a suggested
   // sequence starts with the person's key.
@@ -195,7 +195,7 @@ export class KeyDispatcher {
   }
 
   /**
-   * `inText`: the focus is in a text box, where a key that types text types it.
+   * `inText`: the focus is in a text box, where a key that types text types it, or in a package's box, where Enter and Esc are its own too.
    *
    * `usable` leaves out bindings whose command cannot run now, such as a package's outside its
    * place, so their keys fall back to the next binding or reach the page.
@@ -204,7 +204,7 @@ export class KeyDispatcher {
    * the page, the winner being picked as ever, so the person's own key still beats a suggestion,
    * but a package's suggested key does not count: it must not stand on a key `held` admits.
    */
-  press(chord: Chord, inText: boolean, now = Date.now(), usable: (command: string) => boolean = () => true, held?: (command: string) => boolean): Dispatch {
+  press(chord: Chord, inText: InText, now = Date.now(), usable: (command: string) => boolean = () => true, held?: (command: string) => boolean): Dispatch {
     // The start of a sequence left this long is forgotten, so a key much later starts afresh.
     if (now - this.#pendingSince > sequencePause) this.#pending = [];
     const sequence = [...this.#pending, chord];

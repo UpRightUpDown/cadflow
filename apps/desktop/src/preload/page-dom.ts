@@ -2,6 +2,7 @@
 // runtime decides what goes where from what the toolkit reads of Onshape's page; this only moves
 // cadflow's own elements and listens. Each host element gets a shadow root from its package's world.
 import type { PanelPlace } from '@cadflow/contracts/page';
+import type { InText } from '@cadflow/runtime/keys';
 import type { Bounds, DomInput, PageDom, Slot, Theme } from '@cadflow/runtime/page-screen';
 import { sideWidth, standBeside, type Side } from '@cadflow/runtime/page-screen';
 
@@ -18,7 +19,7 @@ function box(element: HTMLElement, style: Partial<CSSStyleDeclaration>): HTMLEle
 const stacked: Partial<CSSStyleDeclaration> = { display: 'flex', flexDirection: 'column', minHeight: 'calc-size(max-content, min(size, 200px))' };
 const isCorner = (slot: Slot) => slot.startsWith('top-') || slot.startsWith('bottom-');
 
-export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boolean) => void }): PageDom {
+export function pageDom(tell: { typing: (where: InText) => void; holding: (on: boolean) => void }): PageDom {
   const make = (style: Partial<CSSStyleDeclaration>) => box(document.createElement('div'), { position: 'absolute', pointerEvents: 'none', ...style });
   const stack = (style: Partial<CSSStyleDeclaration>) =>
     make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', maxWidth: '50%', maxHeight: '100%', boxSizing: 'border-box', ...style });
@@ -265,7 +266,7 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
         tell.holding(false);
       };
     },
-    typing: (on) => tell.typing(on),
+    typing: (where) => tell.typing(where),
     pointer(fn) {
       const moved = (event: PointerEvent) => fn(event.clientX, event.clientY);
       window.addEventListener('pointermove', moved, { capture: true, passive: true });

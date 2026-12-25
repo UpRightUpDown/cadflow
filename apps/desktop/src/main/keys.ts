@@ -2,7 +2,7 @@ import type { WebContents } from 'electron';
 import type { JsonObject } from '@cadflow/contracts/page';
 import { keyboardLayout } from '@cadflow/contracts/shell';
 import type { KeyDispatcher } from '@cadflow/runtime/bindings';
-import { chordFromInput, type KeyboardLayout } from '@cadflow/runtime/keys';
+import { chordFromInput, type InText, type KeyboardLayout } from '@cadflow/runtime/keys';
 
 // The person's way back, as in a browser: whatever keys these are bound to reach cadflow even
 // while a package holds the keyboard.
@@ -23,7 +23,7 @@ export class KeyInput {
   #layout: KeyboardLayout | undefined;
   #reading = false;
   // Whether each page's focus is in a text box, as its preload last said.
-  readonly #inText = new Map<number, boolean>();
+  readonly #inText = new Map<number, InText>();
   // The pages where a package holds the keyboard and pointer: their keys, Esc among them, reach the
   // page, all but the way back's.
   readonly #holding = new Map<number, boolean>();
@@ -76,9 +76,9 @@ export class KeyInput {
 
   // What the pages' preloads say, once the main process has checked who sent it.
 
-  /** Whether a page's focus is in a text box now. */
-  inText(page: number, on: boolean): void {
-    this.#inText.set(page, on);
+  /** Whether a page's focus is in a text box or a package's box now. */
+  inText(page: number, now: InText): void {
+    this.#inText.set(page, now);
   }
 
   /** Whether a package holds a page's keyboard and pointer now. */

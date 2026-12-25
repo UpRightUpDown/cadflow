@@ -177,6 +177,15 @@ export function typesText(chord: Chord): boolean {
   return chord.key === 'Space' || chord.key.length === 1;
 }
 
+/** Whether the focus is where a key is the element's own: a text box, or a box a package opened, which keeps more of them. */
+export type InText = boolean | 'box';
+
+/** Whether a key pressed with the focus there stays there: in a text box one that types, in a box any but a function key, unless Ctrl, Alt or Cmd is held. */
+export function staysIn(inText: InText, chord: Chord): boolean {
+  if (inText !== 'box') return inText && typesText(chord);
+  return !(chord.ctrl || chord.alt || chord.meta || /^F\d+$/.test(chord.key));
+}
+
 export function sameChord(a: Chord, b: Chord): boolean {
   return a.key === b.key && a.ctrl === b.ctrl && a.alt === b.alt && a.shift === b.shift && a.meta === b.meta;
 }

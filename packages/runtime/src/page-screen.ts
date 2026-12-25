@@ -3,6 +3,7 @@ import type { Frame, PagePackage, PageMessage, PanelPlace, PlacedPanel } from '@
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
 import type { DialogEvent } from '@cadflow/toolkit/onshape-dialogs';
 import type { OnshapeScreen, Rect } from '@cadflow/toolkit/onshape-screen';
+import type { InText } from './keys.ts';
 import type { Corner, DialogShown, Extent, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
 
 /**
@@ -49,8 +50,8 @@ export interface PageDom {
   /** Hears where the pointer moves, keeping nothing from the page. */
   pointer(fn: (x: number, y: number) => void): () => void;
   resized(fn: () => void): () => void;
-  /** Whether the focus is in a text box inside a package's interface, so keys typed there type. */
-  typing(on: boolean): void;
+  /** Whether the focus is in a text box or a box of a package's interface, so keys pressed there are its own. */
+  typing(where: InText): void;
 }
 
 /** What a box stands beside: a point, or the bounds of several. */
@@ -293,8 +294,8 @@ export class PageScreen {
       },
       geometry: async (id) => gone() ?? this.#kit()?.geometry(String(id)) ?? fail('not-available', 'The 3D view is not ready.'),
       pointAt: async (x, y) => gone() ?? this.#kit()?.pointAt(Number(x), Number(y)) ?? fail('not-available', 'The 3D view is not ready.'),
-      typing: (on) => {
-        if (alive()) this.#dom?.typing(on === true);
+      typing: (where) => {
+        if (alive()) this.#dom?.typing(where === 'box' || where === true ? where : false);
       },
       icon: (name) => (typeof name === 'string' && iconName.test(name) ? this.#icons(name) : null),
       topRow: (item) => {

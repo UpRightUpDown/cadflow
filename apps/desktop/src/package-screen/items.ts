@@ -44,9 +44,9 @@ export function placesOf(at: unknown): Extent[] | null {
 function placeOf(one: unknown): Extent | 'unknown' | null {
   if (isPoint(one)) return [one];
   if (typeof one !== 'object' || one === null || typeof (one as { kind?: unknown }).kind !== 'string') return null;
-  const { point, from, to } = one as { point?: unknown; from?: unknown; to?: unknown };
+  const { point, curve, from, to } = one as { point?: unknown; curve?: unknown; from?: unknown; to?: unknown };
   if (isPoint(point)) return [point];
-  return isPoint(from) && isPoint(to) ? [from, to] : 'unknown';
+  return curve === 'line' && isPoint(from) && isPoint(to) ? [from, to] : 'unknown';
 }
 
 /** Whether two items are the same: one id can be on several instances of a part in an Assembly. */

@@ -77,7 +77,7 @@ function makeScreen(raw: ScreenRaw) {
     // cadflow's bindings and Onshape's shortcuts leave them alone. Only this world sees inside the closed
     // root, so it says so.
     const staysHere = (target: EventTarget | null) => spec.place === 'beside' || typesText(target);
-    shadow.addEventListener('focusin', (event) => raw.typing(staysHere(event.target)));
+    shadow.addEventListener('focusin', (event) => raw.typing(spec.place === 'beside' ? 'box' : typesText(event.target)));
     shadow.addEventListener('focusout', () => raw.typing(false));
     for (const type of ['keydown', 'keyup', 'keypress']) {
       shadow.addEventListener(type, (event) => {

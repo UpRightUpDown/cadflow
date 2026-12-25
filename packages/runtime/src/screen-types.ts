@@ -2,6 +2,7 @@
 // The world's side is cadflow's screen library, built in apps/desktop/src/package-screen.
 
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
+import type { InText } from './keys.ts';
 
 /** A point in the model, in millimeters. */
 export type Point = [number, number, number];
@@ -78,8 +79,8 @@ export interface ScreenRaw {
    * `overView`, only the keyboard matters, as for a question, and no 3D view need be on screen.
    */
   take(handler: (event: ScreenInput) => void, overView?: boolean): ToolkitAnswer;
-  /** The focus went in or out of a text box in the package's interface. */
-  typing(on: boolean): void;
+  /** The focus went in or out of a text box in the package's interface, or of a box it opened. */
+  typing(where: InText): void;
   release(): void;
   /** What the item with Onshape's id is, as typed geometry, or null. */
   geometry(id: string): Promise<ToolkitAnswer>;

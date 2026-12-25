@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { keysAdd, keysRemove } from '@cadflow/contracts/shell';
 import { findPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { find, key, move, press, typeText } from '../src/input.ts';
@@ -156,6 +157,23 @@ try {
     'its package kept one Esc and the next closed the box; drawn again with its button gone, then the same button grayed out, it still heard Esc; onClose ran for Esc and not for close()',
   );
 
+  // Bound to a command, Enter and Esc still belong to the box while the focus is in it: here the command
+  // would open the box again. DevTools' keys never meet a binding, so these take the keyboard's way.
+  for (const bound of ['Enter', 'Escape']) await client.call(keysAdd, { keys: bound, command: 'acme.notes.here' });
+  for (const own of ['Enter', 'Escape']) {
+    await press(page, 'canvas#canvas');
+    await evaluate(`await cadflow.selection.set([${JSON.stringify(edge.id)}]); return null;`);
+    await keys.press({ key: own }, document);
+    await opened();
+    await drawn();
+    // Enter pinned the words kept so far; these are for the boxes after this.
+    if (own === 'Escape') await typeText(page, 'Half a thought');
+    await keys.press({ key: own }, document);
+    await closed(`on a bound ${own}`);
+  }
+  for (const bound of ['Enter', 'Escape']) await client.call(keysRemove, { keys: bound, command: 'acme.notes.here' });
+  saw('bound to a command that opens the box, Enter and Esc ran it from the view, and in the box they pinned the note and closed it');
+
   // While an input method composes, Enter takes its word and Esc drops it: neither is the box's.
   await open();
   await page.send('Input.imeSetComposition', { text: 'かべ', selectionStart: 2, selectionEnd: 2 });
@@ -207,6 +225,13 @@ try {
   const scrolled = await page.read<number>("Math.max(...[...document.querySelectorAll('[data-cadflow-screens] *')].map((e) => e.scrollTop))");
   assert.equal(scrolled, 0, "Focusing the box scrolled cadflow's layer over the view.");
   saw(`by the pointer in the lower right corner, grown by 14 lines, the box stays inside the view, and nothing else in the view moved`);
+
+  // Enter has nowhere to pin a note over empty space, so the words wait for the next box.
+  await key(page, 'Enter');
+  await closed('on Enter over empty space');
+  await open();
+  assert.ok(JSON.stringify(await page.send('DOM.getDocument', { depth: -1, pierce: true })).includes('Half a thought kept'), 'Enter over empty space lost the words.');
+  saw('Enter over empty space pinned nothing, and the next box had the words');
 
   // The other theme, for its picture: this changes only this page, never the account's choice.
   const theme = await page.read<string>('document.body.dataset.osTheme');

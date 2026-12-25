@@ -45,6 +45,7 @@ describe('placesOf', () => {
       { kind: 'face', id: 'a', surface: 'plane', origin: [0, 0, 0], normal: [0, 0, 1] },
       // An arc and a whole circle read the same.
       { kind: 'edge', id: 'a', curve: 'circle', center: [0, 0, 0], axis: [0, 0, 1], radius: 100 },
+      { kind: 'edge', id: 'a', curve: 'circle', from: [0, 0, 0], to: [0, 0, 9] },
       { kind: 'face', id: 'a', surface: 'sphere', origin: [0, 0, 0], axis: [0, 0, 1], radius: 100 },
       // A box beside the point alone could stand over the part.
       [[1, 2, 3], { kind: 'part', id: 'a', name: 'Part 1' }],
