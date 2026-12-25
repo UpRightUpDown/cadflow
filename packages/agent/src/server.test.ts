@@ -200,7 +200,15 @@ function studio() {
 /** cadflow with several tabs, each a document of its own. It opens addresses as Onshape does: Main in place of a workspace that is not there. */
 function browser() {
   const tabs: { id: number; url: string; active: boolean; studio: ReturnType<typeof studio> | null }[] = [];
-  const state = { signedOut: false, opened: [] as unknown[], hangs: false };
+  const state = {
+    signedOut: false,
+    opened: [] as unknown[],
+    /** A method or function that answers only once `answers` is called. */
+    hangs: '',
+    answers: () => {},
+    /** The tab in the other pane of a split view. */
+    beside: undefined as number | undefined,
+  };
   const add = (url: string, active = false) => {
     const [, documentId, kind, where, element = 'e1'] = /documents\/(\w+)(?:\/(\w)\/(\w+))?(?:\/e\/(\w+))?/.exec(url) ?? [];
     const made = { id: tabs.length + 1, url, active, studio: documentId && documentId !== 'gone' && !state.signedOut ? studio() : null };
@@ -217,10 +225,22 @@ function browser() {
   };
   const listed = ({ id, url, active }: (typeof tabs)[number]) => ({ id, url, active, title: 'Tab', loading: false, canGoBack: false, canGoForward: false });
   const answer = (method: string, params: unknown) => {
+    if (state.hangs !== '' && [method, (params as { id?: unknown }).id].includes(state.hangs)) {
+      state.hangs = '';
+      return new Promise<ReturnType<typeof now>>((resolve) => (state.answers = () => resolve(now(method, params))));
+    }
+    return now(method, params);
+  };
+  const now = (method: string, params: unknown) => {
     if (method === 'tabs.list') return { result: { tabs: tabs.map(listed) } };
+    if (method === 'layout.get') {
+      const pane = (id: number, tab: number) => ({ kind: 'pane', id, tabs: [tab], active: tab });
+      const first = pane(1, tabs.find(({ active }) => active)!.id);
+      const root = state.beside === undefined ? first : { kind: 'split', id: 3, axis: 'x', ratio: 0.5, first, second: pane(2, state.beside) };
+      return { result: { layout: { spaces: [{ id: 1, name: 'Space 1', root, focus: 1, zoom: null }], current: 1, sidebar: true } } };
+    }
     if (method === 'tabs.open') {
       state.opened.push(params);
-      if (state.hangs) return 'never' as const;
       const made = add((params as { url: string }).url);
       return { result: { tab: listed(made), place: made.studio ? 'partStudio' : 'none' } };
     }
@@ -675,26 +695,47 @@ test('a selection comes from the tab on screen, and says when that is another on
   expect(await call('read_code')).toContain('Gears, 3 lines');
 });
 
-test('open works in the tab a document is open in, or else in one of its own that it can close', async () => {
+test("open leaves the person's tabs alone, also one that shows the document, and works in a tab of its own", async () => {
+  const { tabs, state, add, answer } = browser();
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent();
+  // The person looks at Part Studio 1 and gives a link to another tab of the document.
+  const theirs = add('https://cad.onshape.com/documents/d/w/w/e/e1', true).studio!.state;
+  await call('outline');
+  const url = 'https://cad.onshape.com/documents/d/w/w/e/e2';
+  expect(await call('open', { url })).toContain('Working in Gears, a Feature Studio.');
+  expect([theirs.elementName, theirs.calls.filter(({ id }) => id === 'cadflow.document.showTab')]).toEqual(['Part Studio 1', []]);
+  expect(state.opened).toEqual([{ url, background: true }]);
+  // It goes on in its own tab, best the one at the element the link names.
+  await call('open', { url: 'https://cad.onshape.com/documents/other/w/w/e/e1' });
+  await call('open', { url: 'https://cad.onshape.com/documents/d/w/w/e/e1' });
+  expect(tabs.map(({ studio: each }) => each!.state.elementName)).toEqual(['Part Studio 1', 'Part Studio 1', 'Part Studio 1']);
+  expect(state.opened).toHaveLength(2);
+});
+
+test('open goes on in a tab of its own, which it can close once the person does not look at it', async () => {
   const { tabs, state, add, answer, show } = browser();
   runOn((await fakeCadflow({ answer })).port);
   const call = await agent();
-  add('https://example.com/', true);
-  add('https://cad.onshape.com/documents/d/w/w/e/e1');
-  expect(await call('open', { url: 'https://cad.onshape.com/documents/d/w/w/e/e2?renderMode=0' })).toContain('Working in Gears, a Feature Studio.');
-  expect(state.opened).toEqual([]);
-  expect(await call('close')).toContain('ERROR not-yours: You did not open the tab at Gears');
+  add('https://cad.onshape.com/documents/d/w/w/e/e1', true);
+  await call('outline');
+  expect(await call('close')).toContain('ERROR not-yours: You did not open the tab at Part Studio 1');
+  add('https://example.com/');
+  show(2);
 
   const url = 'https://cad.onshape.com/documents/other/w/w/e/e1';
   expect(await call('open', { url })).toContain('Working in Part Studio 1');
-  expect(state.opened).toEqual([{ url, background: true }]);
-  expect(tabs.map(({ active }) => active)).toEqual([true, false, false]);
-  // The document alone is the workspace Onshape opens, which has a tab already.
+  expect(tabs.map(({ active }) => active)).toEqual([false, true, false]);
+  // The document alone is the workspace Onshape opens, which has a tab of its own already.
   expect(await call('open', { url: 'https://cad.onshape.com/documents/other' })).toContain('Working in Part Studio 1');
   expect(tabs).toHaveLength(3);
   show(3);
   expect(await call('close')).toContain('ERROR not-yours: The person is looking at Part Studio 1');
-  show(1);
+  // The other pane of a split view is on screen too, though the keyboard is not in it.
+  show(2);
+  state.beside = 3;
+  expect(await call('close')).toContain('ERROR not-yours: The person is looking at Part Studio 1');
+  state.beside = undefined;
   // The person opened another document in it, so it is theirs now.
   tabs[2]!.studio!.state.documentId = 'theirs';
   expect(await call('close')).toContain('ERROR moved');
@@ -738,29 +779,59 @@ test('a link that opens nothing says why, and leaves no tab and the agent where 
   expect(tabs).toHaveLength(2);
 });
 
-test('an agent hears when Onshape never opens a document', async () => {
-  const { state, answer } = browser();
-  runOn((await fakeCadflow({ answer })).port);
-  const call = await agent(50_000);
-  await call('outline');
-  state.hangs = true;
+/** Calls open while `hangs` does not answer, and answers what the agent hears once its time is up. */
+async function opensTooLate(call: Awaited<ReturnType<typeof agent>>, { state }: ReturnType<typeof browser>, url: string, hangs: string) {
+  state.hangs = hangs;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
-    const opening = call('open', { url: 'https://cad.onshape.com/documents/d/w/w' });
-    while (state.opened.length === 0) await new Promise(setImmediate);
-    await vi.advanceTimersByTimeAsync(50_000);
-    expect(await opening).toContain('open is still going.');
-    const waiting = call('wait');
-    await vi.advanceTimersByTimeAsync(49_000);
-    expect(await Promise.race([waiting, 'waits'])).toBe('waits');
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(await waiting).toContain('open is still going.');
-    const last = call('wait');
+    let going = call('open', { url });
+    while (state.hangs !== '') await new Promise(setImmediate);
+    // Its patience is 50 s a call.
+    for (const _ of [1, 2]) {
+      await vi.advanceTimersByTimeAsync(50_000);
+      expect(await going).toContain('open is still going.');
+      going = call('wait');
+    }
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(await last).toContain('ERROR timed-out: Onshape did not open the document in two minutes.');
+    return await going;
   } finally {
     vi.useRealTimers();
   }
+}
+
+test('a document that opens too late is not worked in, and its tab closes', async () => {
+  const cadflow = browser();
+  const { tabs, state, add, answer } = cadflow;
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent(50_000);
+  const mine = add('https://cad.onshape.com/documents/d/w/w/e/e1', true).studio!.state;
+  await call('outline');
+  expect(await opensTooLate(call, cadflow, 'https://cad.onshape.com/documents/other/w/w/e/e1', 'tabs.open')).toContain(
+    'ERROR timed-out: Onshape did not open the document in two minutes, so you do not work in it.',
+  );
+  state.answers();
+  await vi.waitFor(() => expect(state.opened).toHaveLength(1));
+  await vi.waitFor(() => expect(tabs).toHaveLength(1));
+  expect(await call('change', { changes: [{ suppress: 'Hole 1' }] })).toContain('Done.');
+  expect(mine.changes).toHaveLength(1);
+});
+
+test('a tab of a document that shows too late leaves the agent where it was', async () => {
+  const cadflow = browser();
+  const { tabs, state, add, answer } = cadflow;
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent(50_000);
+  const mine = add('https://cad.onshape.com/documents/d/w/w/e/e1', true).studio!.state;
+  await call('open', { url: 'https://cad.onshape.com/documents/other/w/w/e/e1' });
+  await call('outline', { onScreen: true });
+  const change = { changes: [{ suppress: 'Hole 1' }] };
+  expect(await opensTooLate(call, cadflow, 'https://cad.onshape.com/documents/other/w/w/e/e2', 'cadflow.document.showTab')).toContain('ERROR timed-out');
+  expect(await call('change', change)).toContain('Done.');
+  state.answers();
+  await vi.waitFor(() => expect(tabs[1]!.studio!.state.elementName).toBe('Gears'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(await call('change', change)).toContain('Done.');
+  expect([mine.changes.length, tabs[1]!.studio!.state.changes.length]).toEqual([2, 0]);
 });
 
 test('code is written only over the code the agent read', async () => {

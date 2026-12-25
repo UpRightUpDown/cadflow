@@ -4,7 +4,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 
 // A stand-in for cadflow's control server in tests, speaking its protocol: /pair answers once, /rpc
 // takes the paired token and answers each request with what `answer` says.
-export type Answer = (method: string, params: unknown) => { result: unknown } | { error: string; fields?: { path: string; message: string }[] } | 'never';
+type Answered = { result: unknown } | { error: string; fields?: { path: string; message: string }[] } | 'never';
+export type Answer = (method: string, params: unknown) => Answered | Promise<Answered>;
 
 export const token = 't'.repeat(43);
 const servers: Array<() => Promise<void>> = [];
@@ -38,9 +39,9 @@ export async function fakeCadflow(options: { answer?: Answer; pairs?: (ask: unkn
     }),
   );
   rpc.on('connection', (socket: WebSocket) =>
-    socket.on('message', (data) => {
+    socket.on('message', async (data) => {
       const { id, method, params } = JSON.parse(String(data)) as { id: number; method: string; params: unknown };
-      const answer = options.answer?.(method, params) ?? { result: {} };
+      const answer = (await options.answer?.(method, params)) ?? { result: {} };
       if (answer === 'never') return;
       socket.send(
         JSON.stringify(

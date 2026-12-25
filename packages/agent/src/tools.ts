@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { Change, DocumentInfo, FeatureTypeParameter, Item, PartGeometry, Point } from '@cadflow/api/cadflow.d.ts';
 import { CadflowError } from '@cadflow/client/client';
-import { docsRead, tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
+import { docsRead, layoutGet, tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
+import { currentSpace, panes, viewedRoot } from '@cadflow/contracts/layout';
 import { codeFile, readCodeFile, writeCodeFile } from './code-file.ts';
 import { mostHighlights, type Picture, pictures, viewNames } from './looking.ts';
 import {
@@ -130,17 +131,30 @@ const reported = ({ session }: Hands, what: () => Promise<string>) =>
         `It was made, so do not make it again. cadflow could not read what is different: ${error instanceof Error ? error.message : String(error)} outline says what is there now.`,
     );
 
-/** What `work` answers, or an error once Onshape has taken longer than any document does: cadflow itself waits without an end. */
-async function inTime<T>(work: Promise<T>): Promise<T> {
+/**
+ * What `work` answers, or an error once Onshape has taken longer than any document does: cadflow itself
+ * waits without an end. `work` hears when its time is up, and does nothing more then but clean up.
+ */
+async function inTime<T>(work: (late: AbortSignal) => Promise<T>): Promise<T> {
+  const late = new AbortController();
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_resolve, reject) => {
-    const error = new ToolError(
-      'timed-out',
-      'Onshape did not open the document in two minutes. Ask the person to look at its tab in cadflow, or call open again.',
-    );
-    timer = setTimeout(reject, 120_000, error);
+  const up = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      const error = new ToolError(
+        'timed-out',
+        'Onshape did not open the document in two minutes, so you do not work in it. Ask the person whether Onshape opens it for them, or call open again.',
+      );
+      late.abort(error);
+      reject(error);
+    }, 120_000);
   });
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+  return Promise.race([work(late.signal), up]).finally(() => clearTimeout(timer));
+}
+
+/** Whether the person has a tab in front of them: in any pane on screen, not only the one with the keyboard. */
+async function lookedAt({ session }: Hands, tab: number): Promise<boolean> {
+  const { layout } = await session.run(layoutGet, {});
+  return panes(viewedRoot(currentSpace(layout))).some(({ active }) => active === tab);
 }
 
 const numbered = (lines: string[], from: number) => lines.map((line, i) => `${from + i}\t${line}`).join('\n');
@@ -216,9 +230,10 @@ export const tools: Record<string, Tool> = {
   ),
 
   open: tool(
-    "Opens an Onshape document by a link the person gives you, and works in it from now on, in the tab the link names. A link to a saved version works too, to read only. It leaves the person's screen as it is: a document cadflow has open stays in its tab, and another opens in a tab of its own that waits in the tab strip.",
+    "Opens an Onshape document by a link the person gives you, and works in it from now on, in the tab the link names. A link to a saved version works too, to read only. It leaves the person's tabs and screen as they are, also when they have the document open: it opens in a tab of your own that waits in the tab strip, or goes on in the one you opened for it before.",
     { url: z.url().describe('Such as https://cad.onshape.com/documents/…/w/…/e/…, with /v/… for a saved version, or with the document alone') },
-    async ({ session }, { url }) => {
+    async (hands, { url }) => {
+      const { session } = hands;
       const to = new URL(url);
       const [, documentId, kind, where, element] = /^\/documents\/(\w+)(?:\/([wv])\/(\w+))?(?:\/e\/(\w+))?\/?$/.exec(to.pathname) ?? [];
       if (to.protocol !== 'https:' || !/(^|\.)onshape\.com$/.test(to.hostname) || !documentId)
@@ -227,71 +242,68 @@ export const tools: Record<string, Tool> = {
           'That is not the address of an Onshape document, or of a workspace or saved version of one, such as https://cad.onshape.com/documents/…/w/…/e/….',
         );
       const { tabs } = await session.run(tabsList, {});
-      /** The tab that already shows a workspace or version, and best the element: the agent's own, or else one not on screen. */
+      /** A tab the agent opened that shows a workspace or version, best the one at the element. */
       const showing = (place: string) => {
         const start = `${to.origin}/documents/${documentId}/${place}`;
-        const rank = (each: (typeof tabs)[number]) =>
-          (element && each.url.startsWith(`${start}/e/${element}`) ? 4 : 0) + (each.id === session.tab ? 2 : 0) + (each.active ? 0 : 1);
-        return tabs.filter((each) => each.url.startsWith(start)).toSorted((a, b) => rank(b) - rank(a))[0];
+        const own = tabs.filter((each) => session.opened.has(each.id) && each.url.startsWith(start));
+        return own.find((each) => element && each.url.startsWith(`${start}/e/${element}`)) ?? own[0];
       };
       // Onshape opens the main workspace in place of one that is not there, and says so only on the screen.
       const itself = (info: DocumentInfo) => {
         if (info.documentId !== documentId || (kind === 'v' && !info.savedVersion) || (kind === 'w' && info.workspaceId !== where))
           throw new ToolError('not-found', `The document has no such ${kind === 'v' ? 'saved version' : 'workspace'}. Ask the person for another link.`);
       };
-      const work = async (id: number) => {
-        const info = await inTime(session.work(id, itself, element));
-        return {
-          info,
-          says: `Working in ${info.elementName}, ${aKindOf(info)}${info.savedVersion ? ' of a saved version, to read only' : ''}. outline says what is there.`,
-        };
-      };
-      const there = kind && showing(`${kind}/${where}`);
-      if (there) return (await work(there.id)).says;
+      const info = await inTime(async (late) => {
+        const work = (id: number) => session.work(id, itself, element, late);
+        const there = kind && showing(`${kind}/${where}`);
+        if (there) return work(there.id);
 
-      const opening = session.run(tabsOpen, { url, background: true });
-      // Also when it opens too late: the tab is the agent's to close all the same.
-      const { tab: made, place } = await inTime(
-        opening.then((answer) => {
-          session.opened.set(answer.tab.id, documentId);
-          return answer;
-        }),
-      );
-      const close = () => session.run(tabsClose, { id: made.id }).catch(() => {});
-      try {
-        if (place === undefined) throw new ToolError('failed', 'The page did not load. Ask the person whether they are online, then call open again.');
-        const { info, says } = await work(made.id);
-        // A link to the document alone says its workspace only once it is open.
-        const same = kind ? undefined : showing(`w/${info.workspaceId}`);
-        if (!same) return says;
-        const { says: instead } = await work(same.id);
-        await close();
-        return instead;
-      } catch (error) {
-        const code = error instanceof ToolError ? error.code : '';
-        // The person signs in there, so one such tab stays.
-        if (code !== 'signed-out' || tabs.some((each) => isSignIn(each.url))) await close();
-        if (code !== 'no-document') throw error;
-        throw new ToolError(
-          'not-found',
-          "Onshape could not open that document: it does not exist, or the person's account may not see it. Ask them for another link.",
-        );
-      }
+        const { tab: made, place } = await session.run(tabsOpen, { url, background: true });
+        session.opened.set(made.id, documentId);
+        const close = async () => {
+          // Forgotten first, so that an open after this one does not go on in it.
+          session.opened.delete(made.id);
+          if (await lookedAt(hands, made.id)) session.opened.set(made.id, documentId);
+          else await session.run(tabsClose, { id: made.id });
+        };
+        const tooLate = () => void close().catch(() => {});
+        late.addEventListener('abort', tooLate);
+        try {
+          late.throwIfAborted();
+          if (place === undefined) throw new ToolError('failed', 'The page did not load. Ask the person whether they are online, then call open again.');
+          const opened = await work(made.id);
+          // A link to the document alone says its workspace only once it is open.
+          const same = kind ? undefined : showing(`w/${opened.workspaceId}`);
+          if (!same) return opened;
+          const instead = await work(same.id);
+          await close().catch(() => {});
+          return instead;
+        } catch (error) {
+          const code = error instanceof ToolError ? error.code : '';
+          // The person signs in there, so one such tab stays.
+          if (code !== 'signed-out' || tabs.some((each) => isSignIn(each.url))) await close().catch(() => {});
+          if (code !== 'no-document') throw error;
+          throw new ToolError(
+            'not-found',
+            "Onshape could not open that document: it does not exist, or the person's account may not see it. Ask them for another link.",
+          );
+        }
+      });
+      return `Working in ${info.elementName}, ${aKindOf(info)}${info.savedVersion ? ' of a saved version, to read only' : ''}. outline says what is there.`;
     },
   ),
 
   close: tool(
     'Closes the tab of cadflow you work in, once you are done with its document. Only a tab that open made for you, and that the person is not looking at: the others are theirs.',
     {},
-    async ({ session }) => {
+    async (hands) => {
+      const { session } = hands;
       const { elementName, documentId } = await session.inDocument();
       const id = session.tab!;
       // The person may have opened a document of their own in it since.
       if (session.opened.get(id) !== documentId)
         throw new ToolError('not-yours', `You did not open the tab at ${elementName}, or cadflow started again since. Leave it to the person.`);
-      const { tabs } = await session.run(tabsList, {});
-      if (tabs.some((each) => each.id === id && each.active))
-        throw new ToolError('not-yours', `The person is looking at ${elementName}. Leave the tab to them.`);
+      if (await lookedAt(hands, id)) throw new ToolError('not-yours', `The person is looking at ${elementName}. Leave the tab to them.`);
       await session.run(tabsClose, { id });
       session.opened.delete(id);
       return `Closed the tab at ${elementName}. Call open, or outline with onScreen: true, before you go on.`;

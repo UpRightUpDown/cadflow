@@ -72,11 +72,11 @@ The agent pairs at **Act**, so each change it makes waits for you until you choo
 
 ### Which document it works in
 
-The agent starts in the document on your screen, unless you give it a link. A link to a workspace, to a saved version or to the document alone all work. If cadflow has the document open, the agent works in that tab. Otherwise it opens the document in a tab of its own in the tab strip, and your screen stays as it is.
+The agent starts in the document on your screen, unless you give it a link. A link to a workspace, to a saved version or to the document alone all work. The agent opens a link in a tab of its own in the tab strip, even when you have the document open, so your tabs and your screen stay as they are.
 
-From then on the agent stays in its own tab, so you can work in another meanwhile. To bring it to the document you are looking at, tell it to work in the one on your screen. While it works in the document, it goes from one of the document's tabs to another when it needs to, which you see if you are looking at the same cadflow tab. If you open another tab of the document there yourself, its next call is refused until it says which one it means. If you open another document there, it stops until it opens its own again.
+From then on the agent stays in its own tab, so you can work in another meanwhile. To bring it to the document you are looking at, tell it to work in the one on your screen. It then works in your cadflow tab, and you see it go from one of the document's tabs to another when it needs to. If you open another tab of the document there yourself, its next call is refused until it says which one it means. If you open another document there, it stops until it opens its own again.
 
-The agent can close a tab it opened, unless you are looking at it, and none of yours. In a saved version it can read, measure and take pictures, and nothing can be changed.
+The agent can close a tab it opened, unless you have it on screen, and none of yours. In a saved version it can read, measure and take pictures, and nothing can be changed.
 
 If you keep your FeatureScript in `.fs` files, such as in a repository, ask the agent to save a Feature Studio to a file or to write a file to a Feature Studio. It refuses to write over code in Onshape that changed since it last read it. Saving replaces what the file holds, so commit your own edits first. The file must be on this computer and end in `.fs`, and cannot be a link.
 

@@ -1,6 +1,7 @@
 // An AI agent's CAD tools on the scratch document's own branch, through `cadflow mcp` over standard
 // input and output as an agent's program runs it. The first call waits while the person pairs it. A
-// change waits for the person, who refuses one, goes to another page, and then always allows. With
+// change waits for the person, who refuses one. A link to the Assembly of the document on screen opens
+// in a tab of the agent's own. The person goes to another page, and then always allows. With
 // that page on screen, the agent writes a custom feature with a mistake, is told the line, mends it,
 // adds the feature on a face it found, measures what it made, looks at it, and takes it back with one
 // undo. The person closes its tab, so it opens the document in the background, changes and undoes
@@ -110,19 +111,34 @@ try {
   assert.equal(await works('outline'), outline, 'A refused change leaves the Part Studio as it was.');
 
   await press(overlay, '//button[@aria-label="Close programs"]');
+
+  // A link to another tab of the document on screen leaves the person's own tab at the Part Studio.
+  const listed = async () => (await app.client.call(tabsList, {})).tabs.map(({ id, url, active }) => ({ id, url, active }));
+  const mine = await listed();
+  assert.match(await works('open', { url: app.assembly }), /^Working in .+, an Assembly\./);
+  assert.match(await works('outline'), /an Assembly of the document/);
+  assert.deepEqual((await listed()).slice(0, mine.length), mine, "The person's tabs are as they were, with the Part Studio on screen.");
+  await works('close');
+  assert.deepEqual(await listed(), mine);
+  assert.match(await works('outline', { onScreen: true }), /a Part Studio of the document/);
+  saw("With the document on screen, the agent opened its Assembly from a link in a tab of its own, and the person's tab stayed at the Part Studio.");
+
   const person = 'https://example.com/?person';
   // The person goes to another page, and the agent's work leaves it on screen from here on.
   await app.client.call(tabsOpen, { url: person });
   const theirs = await findPage(profile, "the person's page", (url) => url === person);
   opened.push(theirs);
-  await theirs.read(`document.querySelector('a').focus()`);
+  // Every time the page loses the keyboard is kept, also when it comes back before the next look.
+  await theirs.read(`(document.querySelector('a').focus(), (window.lost = 0), addEventListener('blur', () => window.lost++), 1)`);
   const screen = async () => {
     const { tabs } = await app.client.call(tabsList, {});
-    const page = await theirs.read<string>(`[location.href, document.visibilityState, document.hasFocus(), document.activeElement.tagName].join(' ')`);
+    const page = await theirs.read<string>(
+      `[location.href, document.visibilityState, 'keyboard ' + document.hasFocus(), 'lost ' + window.lost, document.activeElement.tagName].join(' ')`,
+    );
     return { page, active: tabs.filter(({ active }) => active).map(({ id, url }) => ({ id, url })) };
   };
   const before = await screen();
-  assert.match(before.page, /^https:\/\/example\.com\/\?person visible \w+ A$/);
+  assert.equal(before.page, `${person} visible keyboard true lost 0 A`, "The person's page has the keyboard, or the rest would prove nothing about it.");
   const undisturbed = async (what: string) => assert.deepEqual(await screen(), before, `${what} left the person's screen as it was.`);
 
   const allowed = works('change', { changes: [sketch, extrude] });
@@ -212,6 +228,7 @@ try {
   assert.deepEqual(await documentTabs(), []);
   await undisturbed('A saved version and closing');
   saw('With another page on screen, the agent opened the document, changed it, pictured it, undid it, read a saved version and closed its tabs.');
+  saw(`The person's page all along: ${(await screen()).page}`);
 
   // The person closes cadflow: the agent's next call starts it where nobody sees it, and it is still paired.
   opened.splice(0).forEach((page) => page.close());
