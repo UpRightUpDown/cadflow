@@ -1,5 +1,5 @@
-// Long enough for a program that runs one command after another, such as a script.
-const idle = 5 * 60_000;
+// Long enough for an agent that thinks, or waits for its person, between two calls.
+const idle = 15 * 60_000;
 
 /**
  * Closes a cadflow that a program started off screen once no program has used it for a while, so it

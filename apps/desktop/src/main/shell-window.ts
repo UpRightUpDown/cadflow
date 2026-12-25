@@ -54,6 +54,8 @@ export class ShellWindow {
   #cameFrom: BrowserWindow | null = null;
   // Off screen while an agent's run holds the window; a person can take it over.
   #unseen: Rectangle | undefined;
+  // Windows leaves a window with an owner out of Alt+Tab, so nobody ends up in one off screen.
+  #owner: BrowserWindow | undefined;
   #packageWindows = new Set<BrowserWindow>();
 
   constructor(options: ShellWindowOptions) {
@@ -92,6 +94,11 @@ export class ShellWindow {
     // page stops drawing: Onshape's canvas would picture black and the page would count as away.
     if (options.unseen) {
       this.window.setBounds(options.unseen);
+      if (process.platform === 'win32') {
+        this.#owner = new BrowserWindow({ show: false });
+        this.window.setParentWindow(this.#owner);
+        this.window.once('closed', () => this.#disown());
+      }
       this.window.showInactive();
     } else {
       if (options.maximized) this.window.maximize();
@@ -170,6 +177,7 @@ export class ShellWindow {
     });
     if (unseen) {
       window.setBounds({ ...window.getBounds(), x: unseen.x, y: unseen.y });
+      if (this.#owner) window.setParentWindow(this.#owner);
       window.showInactive();
     } else {
       if (bounds) window.setContentBounds(bounds);
@@ -180,14 +188,24 @@ export class ShellWindow {
     return window;
   }
 
-  /** A person took over this unseen run: its package windows come on screen with the main one. */
-  takeOver(places: ReadonlyMap<string, Rectangle | undefined>): void {
+  /** A person took over this unseen run: its windows come on screen, each where the person last had it. */
+  takeOver(place: { bounds: Rectangle; maximized: boolean } | undefined, places: ReadonlyMap<string, Rectangle | undefined>): void {
     this.#unseen = undefined;
-    this.tabs.takeOver(places);
-    for (const window of this.#packageWindows) {
+    for (const window of [this.window, ...this.#packageWindows]) {
+      if (this.#owner) window.setParentWindow(null);
       window.setSkipTaskbar(false);
-      window.show();
     }
+    this.#disown();
+    if (place) this.window.setContentBounds(place.bounds);
+    else this.window.center();
+    if (place?.maximized) this.window.maximize();
+    this.tabs.takeOver(places);
+    for (const window of this.#packageWindows) window.show();
+  }
+
+  #disown(): void {
+    this.#owner?.destroy();
+    this.#owner = undefined;
   }
 
   /** The window's size and place when it is neither maximized nor minimized, to restore next run. */

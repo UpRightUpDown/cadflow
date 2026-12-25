@@ -5,17 +5,17 @@ const minutes = (count: number) => vi.advanceTimersByTime(count * 60_000);
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
-it('closes once no program has used it for five minutes, and not while one does', () => {
+it('closes once no program has used it for a quarter of an hour, and not while one does', () => {
   const close = vi.fn<() => void>();
   const background = new Background(close);
-  minutes(4);
+  minutes(14);
   background.use(true);
   minutes(60);
   background.use(false);
-  minutes(4);
+  minutes(14);
   background.use(true);
   background.use(false);
-  minutes(4);
+  minutes(14);
   expect(close).not.toHaveBeenCalled();
   minutes(1);
   expect(close).toHaveBeenCalledOnce();

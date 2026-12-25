@@ -62,7 +62,7 @@ An AI agent that uses MCP, such as Claude Code or Codex, can work in the Onshape
 4. To let the agent work while cadflow is closed, set **Changes to your models** to **Allow** on its row. Otherwise each change waits until you open cadflow and answer it.
 {% /steps %}
 
-cadflow does not have to be open. When it is closed, the agent's first call starts it off screen, with your sign-in and the tabs you had open last. Open cadflow at any time to see the document the agent is working in. If you leave it closed, it stops a few minutes after the last agent disconnects. When Onshape has signed you out, the agent tells you to open cadflow and sign in.
+cadflow does not have to be open. When it is closed, the agent's first call starts it off screen, with your sign-in and the tabs you had open last. Open cadflow at any time to see the document the agent is working in. If you leave it closed, it stops once no agent has used it for 15 minutes, and starts again when one does. When Onshape has signed you out, the agent tells you to open cadflow and sign in.
 
 Pair it at **Act**, the level it asks for: at **Read** it can do nothing in a document. To let it look and change nothing, set **Changes to your models** to **Read only** on its row once it is paired. If you paired it at **Read**, unpair it, and it asks again on its next call.
 

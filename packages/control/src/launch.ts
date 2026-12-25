@@ -20,6 +20,8 @@ interface Launched {
 
 // Long enough for a slow first start; it only bounds a launch that will never succeed.
 const longestStart = 60_000;
+// How long a start that ended because another cadflow is starting waits for that one to answer.
+const longestHandOver = 15_000;
 
 // The app to start: CADFLOW_APP names an installed cadflow; otherwise this repository's built app,
 // run by its Electron.
@@ -116,17 +118,20 @@ export async function launch(options: {
       // After a failed start, or when the app is to outlive the caller, the caller must not wait
       // for the app to close.
       let settled = false;
+      let handOver: NodeJS.Timeout | undefined;
       const finish = (outcome: () => void, started = false) => {
         settled = true;
         clearTimeout(timer);
+        clearTimeout(handOver);
         child.off('exit', exited);
         if (detached || !started) child.unref();
         outcome();
       };
       const exited = (code: number | null) => {
-        // Two agents may start it at once. The later start ends at once and the first one answers.
-        if (options.background && code === 0) return;
-        finish(() => reject(new Error(`cadflow exited (code ${code}) before it was ready. See ${join(userFolder, 'logs')}.`)));
+        const failed = () => finish(() => reject(new Error(`cadflow exited (code ${code}) before it was ready. See ${join(userFolder, 'logs')}.`)));
+        // Two agents may start it at once. The later start ends at once, and the first soon answers.
+        if (options.background && code === 0) handOver = setTimeout(failed, longestHandOver);
+        else failed();
       };
       child.once('exit', exited);
       child.once('error', (error) => finish(() => reject(error)));

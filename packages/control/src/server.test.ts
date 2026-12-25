@@ -101,17 +101,26 @@ describe('the control server', () => {
     expect(statSync(join(userFolder, 'control.json')).mode & 0o777).toBe(0o600);
   });
 
-  it('tells when a first program connects and when the last one has gone', async () => {
+  it('tells when a program starts to use it and when none does, whatever connections stay open', async () => {
     const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-control-'));
     const heard: boolean[] = [];
-    const own = await startControlServer({ operations: new Operations(), userFolder, log: () => {}, onUse: (inUse) => heard.push(inUse) });
+    const operations = new Operations();
+    let finish = () => {};
+    operations.handle(slow, () => new Promise((resolve) => (finish = () => resolve({ text: 'done' }))));
+    const own = await startControlServer({ operations, userFolder, log: () => {}, onUse: (inUse) => heard.push(inUse) });
     running.push(own);
-    const first = await ControlClient.connect(userFolder);
-    const second = await ControlClient.connect(userFolder);
-    await first.close();
-    expect(heard).toEqual([true]);
-    await second.close();
-    await vi.waitFor(() => expect(heard).toEqual([true, false]));
+    const client = await ControlClient.connect(userFolder);
+    expect(heard).toEqual([]);
+    const call = client.call(slow, { text: 'go' });
+    await vi.waitFor(() => expect(heard).toEqual([true]));
+    finish();
+    await call;
+    expect(heard).toEqual([true, false]);
+    // A program that asks to pair waits for its person, who may take a while.
+
+    void askToPair(own.port, { name: 'Test agent', access: 'act' }).catch(() => {});
+    await vi.waitFor(() => expect(heard).toEqual([true, false, true]));
+    await client.close();
   });
 
   it('runs operations for a client that holds the token', async () => {

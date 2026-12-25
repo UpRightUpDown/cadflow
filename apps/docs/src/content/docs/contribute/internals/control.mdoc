@@ -121,7 +121,7 @@ A run from source, which is how agents and maintainers test, asks for a window o
 
 ### In the background
 
-`cadflow launch --background` starts cadflow, installed or from source, for a program that works while nobody has it open. It stands off screen on the person's own user folder and profile, so it has their sign-in and their tabs. A person who opens cadflow then gets this one, as only one cadflow runs on a profile. Until they do, it closes itself once no program has been connected for a few minutes.
+`cadflow launch --background` starts cadflow, installed or from source, for a program that works while nobody has it open. It stands off screen on the person's own user folder and profile, so it has their sign-in and their tabs. A person who opens cadflow then gets this one, as only one cadflow runs on a profile. Until they do, it closes itself once no program has asked it for anything for a while. A connection that only stays open does not count, because an agent's program keeps its own for days, and connects again by itself.
 
 `cadflow mcp` starts it this way when an agent calls and cadflow is closed. It does so through a `cadflow launch` of its own, which ends once cadflow answers. cadflow is then no child of the agent's program, so ending the agent and everything it started leaves cadflow to close by its windows.
 

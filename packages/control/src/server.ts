@@ -47,7 +47,7 @@ export async function startControlServer(options: {
   /** The paired programs. Left out, they are read from the user folder. */
   programs?: Programs;
   log: Log;
-  /** Hears when a first program connects and when the last one has gone. */
+  /** Hears when a program's call or request to pair begins with none under way, and when none is left. */
   onUse?: (inUse: boolean) => void;
 }): Promise<ControlServer> {
   const { operations, userFolder, log } = options;
@@ -73,7 +73,7 @@ export async function startControlServer(options: {
     servePair(socket, programs, log);
   });
   let inUse = 0;
-  // Tells when the first program comes and the last one goes.
+  // An open connection that asks for nothing is no use: an agent's program keeps its own for days.
   const use = () => {
     if (++inUse === 1) options.onUse?.(true);
     return () => void (--inUse === 0 && options.onUse?.(false));
@@ -84,7 +84,6 @@ export async function startControlServer(options: {
   const oneConnection = (caller: Caller) => caller.program !== undefined && programs.list().find((p) => p.id === caller.program)?.lasts === 'connection';
   const connected = (caller: Caller) => [...held.values()].some((h) => h.caller.program === caller.program);
   sockets.on('connection', (socket: WebSocket, caller: Caller, token: string) => {
-    socket.once('close', use());
     if (caller.program) {
       held.set(socket, { caller, token });
       socket.once('close', () => {
@@ -92,7 +91,7 @@ export async function startControlServer(options: {
         if (oneConnection(caller)) unpair(programs, caller.program!, log);
       });
     }
-    serveRpc(socket, operations, caller, token, programs, log);
+    serveRpc(socket, operations, caller, token, programs, log, use);
   });
 
   const http = createServer((request, response) => {
@@ -251,7 +250,15 @@ function servePair(socket: WebSocket, programs: Programs, log: Log): void {
   });
 }
 
-function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, token: string | undefined, programs: Programs, log: Log): void {
+function serveRpc(
+  socket: WebSocket,
+  operations: Operations,
+  caller: Caller,
+  token: string | undefined,
+  programs: Programs,
+  log: Log,
+  use: () => () => void,
+): void {
   log('info', caller.program ? 'A paired program connected over JSON-RPC.' : 'A program connected over JSON-RPC.');
   const send = (message: RpcResponse) => socket.send(JSON.stringify(message));
   socket.on('message', (data) => {
@@ -275,7 +282,8 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, tok
     // The answer has gone out once it is queued: the socket sends it before it closes, so closing
     // never waits for a program to read it. A socket left unread ends at its own close timeout.
     let sent = () => {};
-    const answer = (message: RpcResponse) => (send(message), sent());
+    const used = use();
+    const answer = (message: RpcResponse) => (used(), send(message), sent());
     void answering(new Promise<void>((resolve) => (sent = resolve)), () => operations.call(method, params, caller)).then(
       (result) => answer({ jsonrpc: '2.0', id, result }),
       (error: unknown) => {

@@ -112,6 +112,8 @@ if (!app.requestSingleInstanceLock({ hidden: unseen })) {
 
 // Set once the first window is up.
 let started = false;
+// A person opened cadflow while an unseen run was still starting, so its window is theirs.
+let wanted = false;
 
 // Electron takes these once, before the app is ready.
 protocol.registerSchemesAsPrivileged([packageTabSchemeEntry, shellSchemeEntry]);
@@ -123,13 +125,9 @@ const firstRun = isNew(folder);
 // each other. A second start ends here before it reads the folder; a person's hands over to the
 // first, which comes to the front as it does for one on the same profile, and an unseen run's only
 // looks, so a test never takes over a person's window. If the hold itself fails, cadflow runs.
-const held = await holdUserFolder(
-  folder,
-  () => {
-    if (started && !quitting) bringForward();
-  },
-  !unseen,
-).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+const held = await holdUserFolder(folder, () => openedByPerson(), !unseen).catch((error: unknown) =>
+  error instanceof Error ? error : new Error(String(error)),
+);
 if (held === null) {
   console.error(`cadflow is already open on the user folder ${folder}${unseen ? '.' : ', so it came to the front.'}`);
   app.exit(0);
@@ -641,9 +639,12 @@ void app.whenReady().then(async () => {
   startPackageTabs(packages);
   keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
   openWindow();
-  if (firstRun) tour.start();
   started = true;
-  if (inBackground && unseen) background = new Background(() => app.quit());
+  if (inBackground) {
+    background = new Background(() => app.quit());
+    if (mac) app.dock?.hide();
+  } else if (firstRun) tour.start();
+  if (wanted) bringForward();
   schedule.turn(settings.get('updates.automatic') === true);
   try {
     control = await startControlServer({
@@ -667,11 +668,14 @@ void app.whenReady().then(async () => {
   }
 });
 
-// A start that comes before the first window brings nothing forward: the window comes up as its
-// own start asked, on screen or off.
 app.on('second-instance', (_event, _argv, _directory, start) => {
-  if (started && !quitting && !(start as { hidden?: boolean } | null)?.hidden) bringForward();
+  if (!(start as { hidden?: boolean } | null)?.hidden) openedByPerson();
 });
+
+function openedByPerson(): void {
+  if (!started) wanted = true;
+  else if (!quitting) bringForward();
+}
 
 function bringForward(): void {
   // A person starting cadflow on a profile an unseen run holds gets that window as their own.
@@ -682,15 +686,19 @@ function bringForward(): void {
   if (!window) return void openWindow();
   if (window.isMinimized()) window.restore();
   if (wasUnseen) {
-    shell!.takeOver(placesAtStart);
-    window.setSkipTaskbar(false);
-    window.center();
+    shell!.takeOver(placeAtStart, placesAtStart);
+    if (inBackground) {
+      if (mac) void app.dock?.show();
+      if (firstRun) tour.start();
+    }
   }
   window.focus();
 }
 
+// On macOS, opening an app that runs starts no second one: it tells the first.
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) openWindow();
+  if (started && !quitting && unseen && inBackground) bringForward();
+  else if (BrowserWindow.getAllWindows().length === 0) openWindow();
 });
 
 app.on('window-all-closed', () => {
