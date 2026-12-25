@@ -9,6 +9,7 @@ import type {
   PartGeometry,
   Point,
   ScriptProblem,
+  SectionPlane,
   Selected,
 } from '@cadflow/api/cadflow.d.ts';
 import { CadflowError } from '@cadflow/client/client';
@@ -23,6 +24,8 @@ export interface Hands {
   versions: Map<string, string>;
   /** The name of each feature the agent saw in a Part Studio, by its id: an Assembly does not say them. */
   features: Map<string, string>;
+  /** A cut a picture was taken with that is still in the person's view: the planes there, and those to put back. */
+  cut?: { documentId: string; planes: SectionPlane[]; before: SectionPlane[] } | undefined;
 }
 
 export const pointText = ([x, y, z]: Point) => `[${round(x)}, ${round(y)}, ${round(z)}]`;
@@ -73,7 +76,10 @@ export interface Body {
 /** The id of an instance the way the agent reads and gives it: the ids from the top down to it. */
 export const idOf = ({ path }: { path: string[] }) => path.join('.');
 /** The id of the body an item is on. */
-export const bodyOf = (item: Item) => (item.path ? idOf({ path: item.path }) : item.part);
+const bodyOf = (item: Item) => (item.path ? idOf({ path: item.path }) : item.part);
+/** Whether an item is on a body. A face of a part in a closed composite part names that part, which is no body of its own. */
+export const isOn = (item: Item, body: Body, { faces, edges, vertices }: PartGeometry) =>
+  item.path ? bodyOf(item) === body.id : [...faces, ...edges, ...vertices].some(({ id }) => id === item.id);
 
 /** Where an instance is, and what is set on it. */
 export const placeOf = ({ position, axes, ...is }: Instance) =>
@@ -146,14 +152,15 @@ export function chosen(all: Body[], names: string[] | undefined): Body[] {
   return all.filter((body) => [...body.above, body].some(({ id }) => found.includes(id)));
 }
 
+/** Items as the model has them now, null for one it has no more. */
+const readAgain = ({ session }: Hands, info: DocumentInfo, items: Item[]) =>
+  info.place === 'assembly'
+    ? session.call('cadflow.assembly.geometry', { items })
+    : session.call('cadflow.partStudio.geometry', { ids: items.map(({ id }) => id) });
+
 /** The items the agent's names stand for, once each is read again and still what it was. */
-export function itemsOf({ session, refs }: Hands, info: DocumentInfo, names: string[]): Promise<Map<string, Item>> {
-  return refs.items(info.elementId, names, (items) =>
-    info.place === 'assembly'
-      ? session.call('cadflow.assembly.geometry', { items })
-      : session.call('cadflow.partStudio.geometry', { ids: items.map(({ id }) => id) }),
-  );
-}
+export const itemsOf = (hands: Hands, info: DocumentInfo, names: string[]): Promise<Map<string, Item>> =>
+  hands.refs.items(info.elementId, names, (items) => readAgain(hands, info, items));
 
 /** The features of the Part Studio on screen. Their names are kept, to say later what made a face. */
 export async function featuresOf({ session, features }: Hands): Promise<Feature[]> {
@@ -200,14 +207,30 @@ export function problemLines(problems: ScriptProblem[], source?: { elementId: st
 /** What the person has selected, with a name for each face, edge and vertex. */
 export async function selected(hands: Hands, info: DocumentInfo, items: Selected[]): Promise<string[]> {
   const [features, all] = [await featureNames(hands, info), await bodies(hands, info)];
-  return items.map((item) => {
-    if (item.kind === 'face' || item.kind === 'edge' || item.kind === 'vertex') {
-      const on = bodyOf(item);
-      return `${item.kind} ${itemLine(hands.refs.name(info.elementId, item), item, features, on ? { on: all.find(({ id }) => id === on)?.name ?? on } : {})}`;
+  const nameOn = async (item: Item) => {
+    const on = bodyOf(item);
+    const listed = all.find(({ id }) => id === on);
+    if (listed || on === undefined) return listed?.name;
+    for (const body of all) {
+      const geometry = await orNull(body.read());
+      if (geometry && isOn(item, body, geometry)) return body.name;
     }
-    const { kind, ...rest } = item;
-    return `${kind} ${JSON.stringify(kind === 'feature' ? { ...rest, name: features.get(item.id) } : rest)}`;
-  });
+    return on;
+  };
+  const lines: string[] = [];
+  for (const each of items) {
+    if (each.kind === 'face' || each.kind === 'edge' || each.kind === 'vertex') {
+      // The screen can answer one without its box, and its name would then never fit it again.
+      const whole = each.kind === 'vertex' || each.box ? null : await orNull(readAgain(hands, info, [each]));
+      const item = whole?.[0] ?? each;
+      const on = await nameOn(item);
+      lines.push(`${item.kind} ${itemLine(hands.refs.name(info.elementId, item), item, features, on ? { on } : {})}`);
+    } else {
+      const { kind, ...rest } = each;
+      lines.push(`${kind} ${JSON.stringify(kind === 'feature' ? { ...rest, name: features.get(each.id) } : rest)}`);
+    }
+  }
+  return lines;
 }
 
 type Change = FunctionMap['cadflow.partStudio.change']['result'];

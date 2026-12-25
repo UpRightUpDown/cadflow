@@ -19,14 +19,21 @@ export function shapeOf(item: Item): Record<string, unknown> {
   return deep(rest) as Record<string, unknown>;
 }
 
+/** Equal but for what Onshape's working a place out again changes: numbers a thousandth apart are the same. */
+function alike(a: unknown, b: unknown): boolean {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= 0.001;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return a === b;
+  const [one, other] = [a, b] as Record<string, unknown>[];
+  return Object.keys({ ...one, ...other }).every((key) => alike(one![key], other![key]));
+}
+
 /**
- * An item as text, the same however the item was read. A freeform face has no numbers of its own, and
+ * Whether two items are the same, however each was read. A freeform face has no numbers of its own, and
  * two flat ones can share theirs, so the box it fills, its part and its feature tell it apart too.
  */
-const printOf = (item: Item) => {
-  const { part, feature } = item;
-  const box = 'box' in item ? deep(item.box) : undefined;
-  return JSON.stringify(Object.entries({ ...shapeOf(item), part, feature, box }).toSorted(([a], [b]) => (a < b ? -1 : 1)));
+const same = (one: Item, other: Item) => {
+  const whatIs = (item: Item) => ({ ...shapeOf(item), part: item.part, feature: item.feature, box: 'box' in item ? item.box : undefined });
+  return alike(whatIs(one), whatIs(other));
 };
 
 const letter = { face: 'F', edge: 'E', vertex: 'V' } as const;
@@ -41,19 +48,20 @@ const idKeys = new Set(['id', 'second']);
  * longer the shape it was is refused: an agent finds it again and never acts on the wrong face.
  */
 export class Refs {
-  #byName = new Map<string, { tab: string; item: Item; shape: string }>();
-  #names = new Map<string, string>();
+  #byName = new Map<string, { tab: string; item: Item }>();
+  /** The names given to each id in a tab, one for each item it stood for. */
+  #names = new Map<string, string[]>();
   #next = { face: 1, edge: 1, vertex: 1 };
 
   /** The name of an item, the one it already has while it is the shape it was. */
   name(tab: string, item: Item): string {
-    const shape = printOf(item);
-    const key = JSON.stringify([tab, item.id, item.path, shape]);
-    const known = this.#names.get(key);
+    const key = JSON.stringify([tab, item.id, item.path]);
+    const given = this.#names.get(key) ?? [];
+    const known = given.find((name) => same(this.#byName.get(name)!.item, item));
     if (known !== undefined) return known;
     const name = `${letter[item.kind]}${this.#next[item.kind]++}`;
-    this.#names.set(key, name);
-    this.#byName.set(name, { tab, item, shape });
+    this.#names.set(key, [...given, name]);
+    this.#byName.set(name, { tab, item });
     return name;
   }
 
@@ -77,7 +85,7 @@ export class Refs {
     if (names.length === 0) return new Map();
     const held = names.map((name) => this.#byName.get(name)!);
     const now = await read(held.map(({ item }) => item));
-    const gone = names.filter((_, i) => !now[i] || printOf(now[i]) !== held[i]!.shape);
+    const gone = names.filter((_, i) => !now[i] || !same(now[i], held[i]!.item));
     if (gone.length > 0) throw new ToolError('stale-name', `The model changed, and ${gone.join(', ')} are not what they were. Call find for their names now.`);
     return new Map(names.map((name, i) => [name, held[i]!.item]));
   }

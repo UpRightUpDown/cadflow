@@ -7,8 +7,8 @@ import {
   aKindOf,
   bodies,
   type Body,
-  bodyOf,
   chosen,
+  isOn,
   featureNames,
   featuresOf,
   type Hands,
@@ -95,9 +95,8 @@ const directions: Record<string, Point> = { '+x': [1, 0, 0], '-x': [-1, 0, 0], '
 const direction = z.enum(Object.keys(directions) as [string, ...string[]]);
 const along = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const away = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-/** The box an item fills, as its part's geometry has it. */
-const boxOf = (item: Item, { faces, edges }: PartGeometry): [Point, Point] | undefined =>
-  item.kind === 'vertex' ? item.point && [item.point, item.point] : [...faces, ...edges].find(({ id }) => id === item.id)?.box;
+/** The box an item fills. */
+const boxOf = (item: Item): [Point, Point] | undefined => (item.kind === 'vertex' ? item.point && [item.point, item.point] : item.box);
 /** How far a point is from a box, and 0 inside it. */
 const awayFrom = (from: Point, [low, high]: [Point, Point]) => Math.hypot(...from.map((at, i) => Math.max(low[i]! - at, 0, at - high[i]!)));
 const middle = ([low, high]: [Point, Point]) => low.map((at, i) => (at + high[i]!) / 2) as Point;
@@ -381,7 +380,7 @@ export const tools: Record<string, Tool> = {
         const geometry = await body.read();
         const { faces, edges, vertices } = geometry;
         const list: Item[] = kind === 'face' ? faces : kind === 'edge' ? edges : vertices;
-        const its = beside && bodyOf(beside) === body.id ? reachOf(beside, geometry) : undefined;
+        const its = beside && isOn(beside, body, geometry) ? reachOf(beside, geometry) : undefined;
         for (const item of list) {
           if (shape !== undefined && (item.kind === 'face' ? item.surface : item.kind === 'edge' ? item.curve : undefined) !== shape) continue;
           if (hole !== undefined && (item.kind !== 'face' || item.hole !== hole)) continue;
@@ -397,7 +396,7 @@ export const tools: Record<string, Tool> = {
             if (flat ? along(flat, way) < 0.9999 : !axis || Math.abs(along(axis, way)) < 0.9999) continue;
           }
           if (beside && (!its || item.id === beside.id || ![...reachOf(item, geometry)].some((id) => its.has(id)))) continue;
-          const box = boxOf(item, geometry);
+          const box = boxOf(item);
           found.push({ item, on: body.name, box, far: near && box ? [awayFrom(near, box), away(middle(box), near)] : [Infinity, Infinity] });
         }
       }
@@ -487,13 +486,10 @@ export const tools: Record<string, Tool> = {
       const info = await hands.session.at(named);
       mustBe(info, 'partStudio', 'assembly');
       if (parts && sketches) throw new ToolError('invalid-args', 'Give parts or sketches, not both.');
-      const all = parts || closeUp?.on ? await bodies(hands, info) : [];
       const items = await itemsOf(hands, info, [...new Set([...(highlight ?? []), ...(closeUp?.on ? [closeUp.on] : [])])]);
       let at = closeUp?.at;
       if (closeUp?.on) {
-        const item = items.get(closeUp.on)!;
-        const body = all.find(({ id }) => id === bodyOf(item));
-        const box = body && boxOf(item, await body.read());
+        const box = boxOf(items.get(closeUp.on)!);
         if (!box) throw new ToolError('not-found', `cadflow does not know where ${closeUp.on} is. Give a point with at.`);
         at = middle(box);
       }
@@ -503,7 +499,7 @@ export const tools: Record<string, Tool> = {
         info.place === 'partStudio' && !sketches && !parts
           ? (await hands.session.call('cadflow.partStudio.parts', {})).filter(({ hidden }) => !hidden).map(({ id }) => id)
           : [];
-      const only = parts ? chosen(all, parts).map(({ as }) => as) : visible.length > 0 ? visible : undefined;
+      const only = parts ? chosen(await bodies(hands, info), parts).map(({ as }) => as) : visible.length > 0 ? visible : undefined;
       const taken = await pictures(hands, info, {
         views,
         parts: only,

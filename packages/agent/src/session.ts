@@ -47,6 +47,7 @@ export class Session {
   #connection: Connection | null = null;
   #asking = false;
   readonly #ended = new AbortController();
+  #puttingBack = false;
   /** The last error `at` itself gave, which already says where the person is. */
   #refused: unknown = null;
   #at: { tab: number; info: DocumentInfo } | null = null;
@@ -106,10 +107,10 @@ export class Session {
   }
 
   async #connected(): Promise<Connection> {
-    if (this.#connection) return this.#connection;
-    // What was still going when the agent left goes no further.
+    // What was still going when the agent left goes no further, but for what it owes the person's view.
     const left = () => new ToolError('lost', 'The agent left.');
-    if (this.#ended.signal.aborted) throw left();
+    if (this.#ended.signal.aborted && !(this.#puttingBack && this.#connection)) throw left();
+    if (this.#connection) return this.#connection;
     const { userFolder, token: given } = this.#options;
     const off = () => new ToolError('not-running', 'cadflow is not running. Ask the person to open it, then call this again.');
     const port = readPort(userFolder);
@@ -261,8 +262,23 @@ export class Session {
     }
   }
 
-  close(): void {
+  /** Does what puts the person's view back, also once the agent has left. */
+  async putBack(work: () => Promise<void>): Promise<void> {
+    this.#puttingBack = true;
+    try {
+      await work();
+    } finally {
+      this.#puttingBack = false;
+    }
+  }
+
+  /** The agent left: nothing more is asked of cadflow but what `putBack` does. */
+  leave(): void {
     this.#ended.abort();
+  }
+
+  close(): void {
+    this.leave();
     void this.#connection?.close();
   }
 }

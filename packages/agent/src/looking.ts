@@ -41,12 +41,21 @@ export interface Picture {
   png: string;
 }
 
+/** Puts back the planes a cut for a picture replaced, unless the person has cut the view another way since. */
+async function uncut(hands: Hands, { documentId }: DocumentInfo): Promise<void> {
+  const { session, cut } = hands;
+  if (cut?.documentId !== documentId) return;
+  const now = await session.call('cadflow.view.section', {});
+  if (JSON.stringify(now) === JSON.stringify(cut.planes)) await session.call('cadflow.view.setSection', { planes: cut.before });
+  hands.cut = undefined;
+}
+
 /**
  * Takes pictures from cameras of their own, so the view stays where the person has it. What the
  * pictures point out or cut shows in the person's view while they are taken, and is put back after.
  */
 export async function pictures(
-  { session }: Hands,
+  hands: Hands,
   info: DocumentInfo,
   options: {
     views: View[];
@@ -57,20 +66,26 @@ export async function pictures(
     section: SectionPlane | undefined;
   },
 ): Promise<Picture[]> {
+  const { session } = hands;
   const { parts, highlight, closeUp, section } = options;
   const shown = [...highlight].map(([name, item], i) => ({ name, item, color: colors[i % colors.length]! }));
-  const before = section ? await session.call('cadflow.view.section', {}) : null;
+  // One that could not come off earlier, as in a tab with no view.
+  await uncut(hands, info);
+  const before = section ? await session.call('cadflow.view.section', {}) : [];
   const putBack = async () => {
     try {
       if (shown.length > 0) await session.call('cadflow.view.highlight', { items: [] });
     } finally {
       // All the tabs of a document share one cut, so it comes off in whichever the person went to.
-      if (before && (await session.onScreen())) await session.call('cadflow.view.setSection', { planes: before });
+      if (hands.cut && (await session.onScreen())) await uncut(hands, info);
     }
   };
   const taken: Picture[] = [];
   try {
-    if (section) await session.call('cadflow.view.setSection', { planes: [section] });
+    if (section) {
+      hands.cut = { documentId: info.documentId, planes: [section], before };
+      hands.cut.planes = await session.call('cadflow.view.setSection', { planes: [section] });
+    }
     if (shown.length > 0)
       await session.call('cadflow.view.highlight', {
         items: shown.map(({ item, color }) => ({ items: [info.place === 'assembly' ? item : item.id], color: color[1] })),
@@ -88,9 +103,9 @@ export async function pictures(
     if (pointed.length > 0 && taken[0]) taken[0].caption += ` ${pointed.join(', ')}.`;
   } catch (error) {
     // What went wrong first is what the agent has to know.
-    await putBack().catch(() => {});
+    await session.putBack(putBack).catch(() => {});
     throw error;
   }
-  await putBack();
+  await session.putBack(putBack);
   return taken;
 }

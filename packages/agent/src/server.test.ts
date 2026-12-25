@@ -97,8 +97,11 @@ function studio() {
     breaks: '',
     /** Functions that always fail. */
     unreadable: [] as string[],
-    /** The function during whose call the person opens another tab. */
+    /** The function during whose call the person opens another tab, and what that is. */
     leavesAt: '',
+    leavesFor: 'partStudio',
+    /** The parts it lists: a closed composite part stands for the parts in it, whose ids their faces keep. */
+    parts: [{ id: 'P1', name: 'Block' }],
     calls: [] as { id: string; args: unknown }[],
   };
   const functions: Record<string, (args: never) => unknown> = {
@@ -127,7 +130,9 @@ function studio() {
       { id: 'x1', name: 'Extrude 1', type: 'extrude', state: 'ok' },
       { id: 'x2', name: 'Hole 1', type: 'hole', state: 'ok' },
     ],
-    'cadflow.partStudio.parts': () => [{ id: 'P1', name: 'Block', material: null, color: null, opacity: 1, hidden: false }],
+    'cadflow.partStudio.parts': () => state.parts.map((part) => ({ ...part, material: null, color: null, opacity: 1, hidden: false })),
+    // As the screen reads a face when the reader of the model does not answer for it: without its box.
+    'cadflow.selection.items': () => block(state.holeRadius).faces.flatMap(({ box: _box, loops: _loops, ...face }) => (face.id === 'bore' ? [face] : [])),
     'cadflow.partStudio.problems': () => ({ problems: [], console: '' }),
     'cadflow.partStudio.massProperties': () => ({ mass: null, volume: 8000, area: 1, centroid: [0, 0, 0], inertia: null, withoutMaterial: ['P1'] }),
     'cadflow.partStudio.partGeometry': () => block(state.holeRadius, state.sweptAt),
@@ -151,10 +156,11 @@ function studio() {
     },
     'cadflow.assembly.geometry': ({ items }: { items: Item[] }) => items,
     'cadflow.assembly.massProperties': () => ({ mass: 1, volume: 1, area: 1, centroid: [0, 0, 0], inertia: null, withoutMaterial: [] }),
+    'cadflow.view.highlight': () => null,
     'cadflow.view.section': () => state.cut,
     'cadflow.view.setSection': ({ planes }: { planes: unknown[] }) => {
       state.cut = planes;
-      return null;
+      return planes;
     },
     'cadflow.view.picture': () => ({ format: 'png', data: '', width: 1, height: 1 }),
     'cadflow.partStudio.change': (args: unknown) => {
@@ -179,8 +185,9 @@ function studio() {
     // Which tab is on screen is asked around every call.
     if (id !== 'cadflow.document.info') state.calls.push({ id, args });
     if ((state.changes.length > 0 && state.breaks === id) || state.unreadable.includes(id)) return { error: 'failed' };
+    if (state.place === 'featureStudio' && id.startsWith('cadflow.view.')) return { error: 'wrong-place' };
     const result = functions[id]!(args);
-    if (state.leavesAt === id) Object.assign(state, { elementId: 'e3', elementName: 'Someone else', leavesAt: '' });
+    if (state.leavesAt === id) Object.assign(state, { elementId: 'e3', elementName: 'Someone else', place: state.leavesFor, leavesAt: '' });
     return { result: { result } };
   };
   return { state, answer };
@@ -264,6 +271,11 @@ test('names stand for faces in a change, until the model makes the face somethin
   const swept = /(F\d+) /.exec(await call('find', { shape: 'other' }))![1]!;
   state.sweptAt = 30;
   expect(await call('change', { changes: [{ add: { type: 'thicken', parameters: { entities: [{ id: swept }] } } }] })).toContain('ERROR stale-name');
+  // Onshape works a place out again after a change, and it can round the other way.
+  state.holeRadius = 3.00004999;
+  const drifted = /(F\d+) /.exec(await call('find', { hole: true }))![1]!;
+  state.holeRadius = 3.00005001;
+  expect(await call('look', { highlight: [drifted] })).toContain(`${drifted} is orange`);
   state.holeRadius = 4;
   expect(await call('change', { changes: [{ add: { type: 'thicken', parameters: { entities: [{ id: 'F1' }] } } }] })).toContain('ERROR stale-name');
   expect(state.changes).toHaveLength(1);
@@ -298,6 +310,38 @@ test('a change whose agent left, or that lost cadflow, before it was sent is not
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect([state.changes, fake.headers.length]).toEqual([[], opened]);
   }
+});
+
+test('a cut made for a picture comes off when the agent leaves before it is taken', async () => {
+  const { state, answer } = studio();
+  const own = [{ point: [0, 0, 5], normal: [0, 0, 1] }];
+  state.cut = own;
+  const leaving = new AbortController();
+  const fake = await fakeCadflow({
+    answer: (method, params) => {
+      if ((params as { id?: string }).id === 'cadflow.view.picture') leaving.abort();
+      return answer(method, params);
+    },
+  });
+  runOn(fake.port);
+  const call = await agent(5000, leaving.signal);
+  await call('look', { section: { at: [10, 10, 0], remove: '-y' } }).catch(() => 'left');
+  await vi.waitFor(() => expect(state.calls.filter(({ id }) => id === 'cadflow.view.setSection')).toHaveLength(2));
+  expect(state.cut).toEqual(own);
+  await vi.waitFor(() => expect(fake.rpc.clients.size).toBe(0));
+});
+
+test('a face of a part inside a closed composite part is worked with as any other', async () => {
+  const { state, answer } = studio();
+  state.parts = [{ id: 'C1', name: 'Kit' }];
+  runOn((await fakeCadflow({ answer })).port);
+  const call = await agent();
+  expect(await call('selection')).toMatch(/^face F1 .*"on":"Kit"/);
+  expect(await call('find', { hole: true })).toMatch(/\nF1 .*"on":"Kit"/);
+  expect(await call('find', { kind: 'edge', touching: 'F1' })).toContain('E1 {"curve":"circle"');
+  await call('look', { views: ['front'], closeUp: { on: 'F1', size: 20 } });
+  // Straight in front of the middle of the hole's box.
+  expect(state.calls.at(-1)?.args).toMatchObject({ camera: { eye: [10, -390, 5], height: 20 } });
 });
 
 /** A document whose changes each wait until the person allows them. */
@@ -432,6 +476,13 @@ test('what is read while the person goes to another tab is refused, and a change
   state.leavesAt = 'cadflow.view.picture';
   expect(await call('look', { views: ['front'], section: { at: [10, 10, 0], remove: '-y' } })).toContain('ERROR moved: The person opened Someone else');
   expect(state.calls.filter(({ id }) => id === 'cadflow.view.setSection')).toHaveLength(2);
+  expect(state.cut).toEqual([]);
+  // A Feature Studio has no view to take it off in, so the next look does, and does not take it for the person's own.
+  await call('outline', { tab: 'Part Studio 1' });
+  Object.assign(state, { leavesAt: 'cadflow.view.picture', leavesFor: 'featureStudio' });
+  await call('look', { views: ['front'], section: { at: [10, 10, 0], remove: '-y' } });
+  expect(state.cut).toHaveLength(1);
+  await call('look', { views: ['front'], tab: 'Part Studio 1' });
   expect(state.cut).toEqual([]);
   // The undo names its tab, so cadflow refuses it where the person went meanwhile.
   await call('undo', { tab: 'Part Studio 1' });

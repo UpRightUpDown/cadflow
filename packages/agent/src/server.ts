@@ -91,6 +91,8 @@ export async function serveAgent(transport: Transport, options: AgentOptions): P
   let hands: Hands | undefined;
   let going: { tool: string; work: Promise<CallToolResult> } | null = null;
   let turn: Promise<unknown> = Promise.resolve();
+  /** The last call that only reads. */
+  let reading: Promise<unknown> = Promise.resolve();
 
   const start = () => {
     const client = server.getClientVersion();
@@ -125,7 +127,9 @@ export async function serveAgent(transport: Transport, options: AgentOptions): P
     if (mine.until - Date.now() < patience / 5)
       return failed(new ToolError('busy', `The calls before this one took all its time, so ${called} was not started. Call it again.`));
     hands ??= start();
-    return answerOf({ tool: called, work: found.run(hands, parsed.data as never).then(contentOf, failed) }, mine);
+    const work = found.run(hands, parsed.data as never).then(contentOf, failed);
+    if (found.reads) reading = work;
+    return answerOf({ tool: called, work }, mine);
   };
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
@@ -146,5 +150,8 @@ export async function serveAgent(transport: Transport, options: AgentOptions): P
   const ended = new Promise<void>((resolve) => (server.onclose = resolve));
   await server.connect(transport);
   await ended;
+  // A picture under way puts the person's view back first. A change that waits for the person is taken back at once.
+  hands?.session.leave();
+  await within(reading, 2000, new AbortController().signal);
   hands?.session.close();
 }

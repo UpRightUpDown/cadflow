@@ -3483,7 +3483,8 @@ export interface ViewTools {
    */
   setRenderMode(mode: RenderMode): Promise<RenderMode>;
   /**
-   * Answers the planes that cut the view, none when it is not cut.
+   * Answers the planes that cut the view, none when it is not cut. All the tabs of a document share
+   * them, so a cut made in one shows in the next.
    * @places partStudio, assembly
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find its section view.
@@ -3496,7 +3497,7 @@ export interface ViewTools {
   /**
    * Cuts the view with planes, as Onshape's section view does, in place of any before, and answers
    * the planes that cut it then, as `section` does. With none, the view is whole again. Onshape cuts
-   * with at most three.
+   * with at most three. The cut stays when the person goes to another of the document's tabs.
    * @places partStudio, assembly
    * @throws invalid-args There are more planes than Onshape takes, or a normal is `[0, 0, 0]`.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
