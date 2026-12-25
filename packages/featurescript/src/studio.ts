@@ -75,38 +75,43 @@ export class Studio {
       this.visible = { names: new Map(), std: new Set(), namespaces: new Set(), complete: true };
       // One set for all, so a studio imported many times is read once.
       const seen = new Set<Studio>([this]);
-      for (const node of this.imports) this.take(node, this.visible, seen);
+      this.take(this.imports, this.visible, seen);
     }
     return this.visible;
   }
 
-  private take(node: ImportDeclaration, into: Offer, seen: Set<Studio>): void {
-    if (node.namespace !== undefined) {
-      into.namespaces.add(node.namespace.text);
-      return;
+  /** Adds what imports bring. The ones still to read are a list, as studios that pass each other on may be thousands deep. */
+  private take(imports: readonly ImportDeclaration[], into: Offer, seen: Set<Studio>): void {
+    const left = imports.map((node) => ({ node, from: this as Studio })).toReversed();
+    for (let next = left.pop(); next !== undefined; next = left.pop()) {
+      const { node, from } = next;
+      if (node.namespace !== undefined) {
+        into.namespaces.add(node.namespace.text);
+        continue;
+      }
+      const module = stdModule(node);
+      if (module !== undefined) {
+        // A std file newer than the index may hold anything.
+        if (!isStdModule(module)) into.complete = false;
+        for (const name of visibleFrom(module)) into.std.add(name);
+        continue;
+      }
+      const other = from.others(node.path);
+      if (other === undefined) {
+        into.complete = false;
+        continue;
+      }
+      if (seen.has(other)) continue;
+      seen.add(other);
+      if (other.source.lost !== undefined) into.complete = false;
+      for (const [name, declarations] of other.own) {
+        const offered = declarations.filter(({ exported }) => exported).map((declaration) => ({ studio: other, declaration }));
+        const known = into.names.get(name);
+        if (known !== undefined) for (const each of offered) known.push(each);
+        else if (offered.length > 0) into.names.set(name, offered);
+      }
+      for (const passed of other.imports.toReversed()) if (passed.exported) left.push({ node: passed, from: other });
     }
-    const module = stdModule(node);
-    if (module !== undefined) {
-      // A std file newer than the index may hold anything.
-      if (!isStdModule(module)) into.complete = false;
-      for (const name of visibleFrom(module)) into.std.add(name);
-      return;
-    }
-    const other = this.others(node.path);
-    if (other === undefined) {
-      into.complete = false;
-      return;
-    }
-    if (seen.has(other)) return;
-    seen.add(other);
-    if (other.source.lost !== undefined) into.complete = false;
-    for (const [name, declarations] of other.own) {
-      const offered = declarations.filter(({ exported }) => exported).map((declaration) => ({ studio: other, declaration }));
-      const known = into.names.get(name);
-      if (known !== undefined) for (const each of offered) known.push(each);
-      else if (offered.length > 0) into.names.set(name, offered);
-    }
-    for (const passed of other.imports) if (passed.exported) other.take(passed, into, seen);
   }
 
   /** Whether every name this file can see is known. */
@@ -138,7 +143,11 @@ export class Studio {
     if ((this.own.get(name) ?? []).some(({ exported }) => exported)) return true;
     const offer: Offer = { names: new Map(), std: new Set(), namespaces: new Set(), complete: true };
     const seen = new Set<Studio>([this]);
-    for (const node of this.imports) if (node.exported) this.take(node, offer, seen);
+    this.take(
+      this.imports.filter(({ exported }) => exported),
+      offer,
+      seen,
+    );
     return !offer.complete || offer.names.has(name) || lookup(name).some(({ module }) => offer.std.has(module));
   }
 

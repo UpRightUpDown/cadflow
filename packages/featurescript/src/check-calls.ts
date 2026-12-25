@@ -27,11 +27,7 @@ const needed: Record<string, string[]> = {
   opTransform: ['bodies', 'transform'],
   newSketch: ['sketchPlane'],
   newSketchOnPlane: ['sketchPlane'],
-  skArc: ['start', 'mid', 'end'],
-  skCircle: ['radius'],
-  skLineSegment: ['start', 'end'],
   skPolyline: ['points'],
-  skRectangle: ['firstCorner', 'secondCorner'],
   skText: ['text', 'fontName'],
 };
 

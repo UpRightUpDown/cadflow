@@ -41,8 +41,10 @@ export class Report {
   add(rule: string, at: Span, message: string, level: Finding['level'] = 'error'): void {
     const { line, column } = this.studio.source.position(at.start);
     const end = this.studio.source.position(at.end);
-    // Two rules may meet at one place; one rule says a thing once.
-    this.found.set(`${rule} ${at.start} ${at.end}`, { rule, level, line, column, endLine: end.line, endColumn: end.column, message });
+    // Two rules may meet at one place; one rule says a thing once, and as surely as it can.
+    const key = `${rule} ${at.start} ${at.end}`;
+    if (level === 'warning' && this.found.get(key)?.level === 'error') return;
+    this.found.set(key, { rule, level, line, column, endLine: end.line, endColumn: end.column, message });
   }
 
   /** For what std seems not to have. */

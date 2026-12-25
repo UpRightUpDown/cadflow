@@ -231,7 +231,18 @@ export const plate = defineFeature(function(context is Context, id is Id, defini
     feature({ before: 'const FIRST = [1];\nconst ALL = FIRST;', body: 'for (var i in ALL) { opPoint(context, id + "a", {}); println(i); }' }),
   ],
   ['a loop that may skip its operation', body('for (var i in [1, 2]) { if (i == 1) continue; opPoint(context, id + "a", {}); }')],
-  ['a loop that counts to one', body('for (var i = 0; i < 1; i += 1) { opPoint(context, id + "a", {}); }')],
+  ['a loop that counts to one', feature({ before: 'const ONE = 1;', body: 'for (var i = 0; i < ONE; i += 1) { opPoint(context, id + "a", {}); }' })],
+  ['a loop that counts down once', body('for (var i = 1; i > 0; i -= 1) { opPoint(context, id + "a", {}); }')],
+  [
+    'a loop over one entity',
+    body('for (var each in evaluateQuery(context, qNthElement(qEverything(), 0))) { println(each); opPoint(context, id + "a", {}); }'),
+  ],
+  [
+    'sketch geometry left for the solver to place',
+    body(
+      'const sketch = newSketch(context, id + "s", { "sketchPlane" : qNothing() }); skLineSegment(sketch, "a", {}); skCircle(sketch, "b", {}); skSolve(sketch);',
+    ),
+  ],
   ['a loop over a constant that holds one thing', body('const items = [1]; for (var i in items) { opPoint(context, id + "a", {}); println(i); }')],
   [
     'an id that may be below the one around it',
@@ -324,6 +335,24 @@ test('a name that an older std may not have had is only a warning', () => {
   const text = feature({ before: 'const inch = 1;' });
   expect(check(text)[0]).toMatchObject({ rule: 'duplicate-symbol', level: 'error' });
   expect(check(text.replaceAll('2960', '1200'))[0]).toMatchObject({ rule: 'duplicate-symbol', level: 'warning' });
+});
+
+test('an id repeated in a loop that may go round once is only a warning', () => {
+  const loop = (head: string) => check(body(`${head} { opPoint(context, id + "a", {}); }`)).map(({ rule, level }) => [rule, level]);
+  expect(loop('for (var i = 2; i > 0; i -= 1)')).toEqual([['repeated-id', 'error']]);
+  expect(loop('for (var i = 0; i < size(evaluateQuery(context, qEverything())); i += 1)')).toEqual([['repeated-id', 'warning']]);
+  expect(loop('while (definition.depth > 1 * inch)')).toEqual([['repeated-id', 'warning']]);
+  // The first round alone holds this mistake.
+  expect(check(body('while (definition.depth > 1 * inch) { opPoint(context, id + "a", {}); opPoint(context, id + "a", {}); }'))).toContainEqual(
+    expect.objectContaining({ rule: 'repeated-id', level: 'error' }),
+  );
+});
+
+test('studios that pass each other on may be thousands deep', () => {
+  const studios = new Map(Array.from({ length: 5000 }, (_, i) => [`s${i}`, `FeatureScript 2960;\nexport import(path : "s${i + 1}", version : "1");`]));
+  studios.set('s5000', 'FeatureScript 2960;\nexport const DEEP = 1;');
+  const text = body('println(DEEP); println(DEEPER);').replace(head, `${head}import(path : "s0", version : "1");\n`);
+  expect(found(text, studios)).toEqual(['undefined: DEEPER']);
 });
 
 // Read plainly, each of these takes from half a minute to longer than anyone would wait.

@@ -81,6 +81,8 @@ class Path {
   /** What holds at every return so far. */
   private returned: State | undefined;
   private secondRound = false;
+  /** The second round is of a loop that may go round once. */
+  private unsure = false;
   private copied = 0;
 
   constructor(report: Report, certain: Map<Callable, boolean>, tell: boolean) {
@@ -152,12 +154,13 @@ class Path {
         // Twice, as the second time round meets the ids of the first. Loops inside then go round once: twice
         // at every level would double the work at every level.
         this.statement(node.body);
-        const once =
-          leaves(node.body) || mayLeave(node.body) || (node.kind === 'forIn' && this.holdsOne(node.of)) || (node.kind === 'for' && this.countsOnce(node));
-        if (!this.secondRound && !once) {
+        const repeats = leaves(node.body) || mayLeave(node.body) ? false : this.repeats(node);
+        if (!this.secondRound && repeats !== false) {
           this.secondRound = true;
+          this.unsure = repeats === undefined;
           this.statement(node.body);
           this.secondRound = false;
+          this.unsure = false;
         }
         this.state = before;
         return;
@@ -186,22 +189,47 @@ class Path {
     }
   }
 
-  /** Whether a loop such as `for (var i = 0; i < 1; i += 1)` goes round once at most. */
-  private countsOnce({ init, condition, update }: Statement & { kind: 'for' }): boolean {
-    const number = (node: Expression | undefined) => {
-      const value = node && settled(node, this.report.scopes);
-      return value?.kind === 'literal' && typeof value.value === 'number' ? value.value : Number.NaN;
-    };
-    if (init?.kind !== 'variable' || condition?.kind !== 'binary' || update?.kind !== 'assign' || update.op !== '+=') return false;
-    const isCounter = (node: Expression) => node.kind === 'reference' && node.name === init.name.text;
-    if (!isCounter(condition.left) || !isCounter(update.target)) return false;
-    const second = number(init.value) + number(update.value);
-    const end = number(condition.right);
-    return (condition.op === '<' && second >= end) || (condition.op === '<=' && second > end);
+  /** Whether a loop goes round more than once, or nothing when its text alone does not tell. */
+  private repeats(node: Statement & { kind: 'for' | 'forIn' | 'while' }): boolean | undefined {
+    if (node.kind === 'while') return undefined;
+    if (node.kind === 'forIn') {
+      const list = this.constant(node.of);
+      if (this.stdCall(list, 'evaluateQuery') && this.stdCall(list.args[1], 'qNthElement')) return false;
+      return list.kind === 'array' ? list.items.length > 1 : list.kind === 'map' ? list.entries.length > 1 : undefined;
+    }
+    const { init, condition, update, body } = node;
+    if (init?.kind !== 'variable' || init.value === undefined || condition?.kind !== 'binary' || update?.kind !== 'assign') return undefined;
+    const isCounter = (each: Expression) => each.kind === 'reference' && each.name === init.name.text;
+    let counts = isCounter(condition.left) && isCounter(update.target);
+    walk(body, (each) => {
+      if (each.kind === 'assign' && isCounter(each.target)) counts = false;
+      return counts;
+    });
+    const [first, step, end] = [init.value, update.value, condition.right].map((each) => this.constant(each));
+    if (!counts || first?.kind !== 'literal' || step?.kind !== 'literal' || end?.kind !== 'literal') return undefined;
+    if (typeof first.value !== 'number' || typeof step.value !== 'number' || typeof end.value !== 'number') return undefined;
+    if (update.op !== '+=' && update.op !== '-=') return undefined;
+    const second = update.op === '+=' ? first.value + step.value : first.value - step.value;
+    switch (condition.op) {
+      case '<':
+        return second < end.value;
+      case '<=':
+        return second <= end.value;
+      case '>':
+        return second > end.value;
+      case '>=':
+        return second >= end.value;
+      default:
+        return undefined;
+    }
   }
 
-  /** Whether a loop over this goes round once at most. */
-  private holdsOne(node: Expression): boolean {
+  private stdCall(node: Expression | undefined, name: string): node is Call {
+    return node?.kind === 'call' && this.report.global(node.callee).some((each) => 'std' in each && each.std.name === name);
+  }
+
+  /** What a value is set to, followed through locals and constants. */
+  private constant(node: Expression): Expression {
     let value = settled(node, this.report.scopes);
     let { studio } = this.report;
     // A constant may be set to another, and only text made to be slow does so many times.
@@ -211,7 +239,7 @@ class Path {
       ({ value } = found.declaration);
       ({ studio } = found);
     }
-    return value.kind === 'array' && value.items.length < 2;
+    return value;
   }
 
   private expression(node: Expression): void {
@@ -304,7 +332,9 @@ class Path {
   }
 
   private say(rule: string, at: Expression, message: string): void {
-    if (this.tell && !this.gaveUp) this.report.add(rule, at, message);
+    if (!this.tell || this.gaveUp) return;
+    if (this.unsure) this.report.add(rule, at, `This loop may go round more than once. ${message}`, 'warning');
+    else this.report.add(rule, at, message);
   }
 
   /** The id an expression makes, when it starts from one this function was given. */
