@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Change, DocumentInfo, FeatureTypeParameter, Item, PartGeometry, Point } from '@cadflow/api/cadflow.d.ts';
 import { CadflowError } from '@cadflow/client/client';
-import { docsRead, layoutGet, tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
+import { docsRead, layoutGet, type Tab, tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { currentSpace, panes, viewedRoot } from '@cadflow/contracts/layout';
 import { codeFile, readCodeFile, writeCodeFile } from './code-file.ts';
 import { mostHighlights, type Picture, pictures, viewNames } from './looking.ts';
@@ -31,7 +31,7 @@ import {
   whatChanged,
 } from './reading.ts';
 import { Refs, round, withIds } from './refs.ts';
-import { isSignIn, ToolError } from './session.ts';
+import { isDocumentList, isSignIn, ToolError } from './session.ts';
 
 export type Answer = string | { text: string; pictures: Picture[] };
 
@@ -151,10 +151,27 @@ async function inTime<T>(work: (late: AbortSignal) => Promise<T>): Promise<T> {
   return Promise.race([work(late.signal), up]).finally(() => clearTimeout(timer));
 }
 
-/** Whether the person has a tab in front of them: in any pane on screen, not only the one with the keyboard. */
-async function lookedAt({ session }: Hands, tab: number): Promise<boolean> {
+/** What an address in Onshape names: a document, a workspace (w) or saved version (v) of it, a tab of that, and the tab's configuration. */
+function addressOf(url: string) {
+  const { protocol, hostname, pathname, searchParams } = new URL(url);
+  const [, documentId, kind, where, element] = /^\/documents\/(\w+)(?:\/([wv])\/(\w+))?(?:\/e\/(\w+))?\/?$/.exec(pathname) ?? [];
+  if (protocol !== 'https:' || !/(^|\.)onshape\.com$/.test(hostname) || !documentId) return null;
+  return { hostname, documentId, kind, where, element, configuration: searchParams.get('configuration') };
+}
+
+/**
+ * The tabs that are still the agent's to move and close, of those it opened, each by the document it
+ * opened there: the tab still shows that document, or the page Onshape shows in place of one it does
+ * not open, and no pane on screen shows the tab.
+ */
+async function ownTabs({ session }: Hands, opened: ReadonlyMap<number, string> = session.opened): Promise<Tab[]> {
+  const { tabs } = await session.run(tabsList, {});
   const { layout } = await session.run(layoutGet, {});
-  return panes(viewedRoot(currentSpace(layout))).some(({ active }) => active === tab);
+  const onScreen = panes(viewedRoot(currentSpace(layout))).map(({ active }) => active);
+  return tabs.filter(({ id, url }) => {
+    const documentId = opened.get(id);
+    return documentId !== undefined && !onScreen.includes(id) && (addressOf(url)?.documentId === documentId || isSignIn(url) || isDocumentList(url));
+  });
 }
 
 const numbered = (lines: string[], from: number) => lines.map((line, i) => `${from + i}\t${line}`).join('\n');
@@ -175,7 +192,7 @@ export const tools: Record<string, Tool> = {
       const info = await (onScreen ? session.toScreen() : named === undefined ? session.settle() : session.at(named));
       const units = await session.call('cadflow.document.units', {});
       const lines = [
-        `${info.elementName}, ${aKindOf(info)} of the document ${await session.call('cadflow.document.name', {})}${info.savedVersion ? ' (a saved version, read only)' : info.canEdit ? '' : ' (read only)'}`,
+        `${info.elementName}, ${aKindOf(info)} of the document ${await session.call('cadflow.document.name', {})}${info.versionId !== null ? ' (a saved version, read only)' : info.canEdit ? '' : ' (read only)'}`,
         `The person's units: ${units.length}, ${units.angle}, ${units.mass}. Numbers here are in millimeters and degrees.`,
         `Tabs: ${(await session.call('cadflow.document.tabs', {})).map(({ name, type }) => `${name} (${type})`).join(', ')}`,
       ];
@@ -230,54 +247,50 @@ export const tools: Record<string, Tool> = {
   ),
 
   open: tool(
-    "Opens an Onshape document by a link the person gives you, and works in it from now on, in the tab the link names. A link to a saved version works too, to read only. It leaves the person's tabs and screen as they are, also when they have the document open: it opens in a tab of your own that waits in the tab strip, or goes on in the one you opened for it before.",
+    "Opens an Onshape document by a link the person gives you, and works in it from now on, in the tab the link names. A link to a saved version works too, to read only. It leaves the person's tabs and screen as they are, also when they have the document open: it opens in a tab of your own that waits in the tab strip, or goes on in the one you opened for it before, unless the person looks at that one.",
     { url: z.url().describe('Such as https://cad.onshape.com/documents/…/w/…/e/…, with /v/… for a saved version, or with the document alone') },
     async (hands, { url }) => {
       const { session } = hands;
-      const to = new URL(url);
-      const [, documentId, kind, where, element] = /^\/documents\/(\w+)(?:\/([wv])\/(\w+))?(?:\/e\/(\w+))?\/?$/.exec(to.pathname) ?? [];
-      if (to.protocol !== 'https:' || !/(^|\.)onshape\.com$/.test(to.hostname) || !documentId)
+      const to = addressOf(url);
+      if (!to)
         throw new ToolError(
           'invalid-args',
           'That is not the address of an Onshape document, or of a workspace or saved version of one, such as https://cad.onshape.com/documents/…/w/…/e/….',
         );
-      const { tabs } = await session.run(tabsList, {});
-      /** A tab the agent opened that shows a workspace or version, best the one at the element. */
-      const showing = (place: string) => {
-        const start = `${to.origin}/documents/${documentId}/${place}`;
-        const own = tabs.filter((each) => session.opened.has(each.id) && each.url.startsWith(start));
-        return own.find((each) => element && each.url.startsWith(`${start}/e/${element}`)) ?? own[0];
-      };
+      const { documentId, kind, where, element, configuration } = to;
       // Onshape opens the main workspace in place of one that is not there, and says so only on the screen.
       const itself = (info: DocumentInfo) => {
-        if (info.documentId !== documentId || (kind === 'v' && !info.savedVersion) || (kind === 'w' && info.workspaceId !== where))
+        const opened = kind === 'v' ? info.versionId : info.versionId === null ? info.workspaceId : null;
+        if (info.documentId !== documentId || (kind && opened !== where))
           throw new ToolError('not-found', `The document has no such ${kind === 'v' ? 'saved version' : 'workspace'}. Ask the person for another link.`);
       };
+      const { tabs } = await session.run(tabsList, {});
+      const mine = (await ownTabs(hands)).flatMap(({ id, url: shown }) => {
+        const at = addressOf(shown);
+        const same = at?.hostname === to.hostname && at.documentId === documentId && at.kind === kind && at.where === where;
+        return at && kind && same ? [{ id, ...at }] : [];
+      });
+      // Only the whole link shows a configuration at an element the tab is not at.
+      const reused =
+        mine.find((at) => at.element === element && at.configuration === configuration) ?? mine.find((at) => at.element !== element && configuration === null);
       const info = await inTime(async (late) => {
-        const work = (id: number) => session.work(id, itself, element, late);
-        const there = kind && showing(`${kind}/${where}`);
-        if (there) return work(there.id);
+        if (reused) return session.work(reused.id, itself, element, late);
 
         const { tab: made, place } = await session.run(tabsOpen, { url, background: true });
         session.opened.set(made.id, documentId);
         const close = async () => {
-          // Forgotten first, so that an open after this one does not go on in it.
-          session.opened.delete(made.id);
-          if (await lookedAt(hands, made.id)) session.opened.set(made.id, documentId);
-          else await session.run(tabsClose, { id: made.id });
+          // Forgotten first, so that it closes once, and an open after this one does not go on in it.
+          if (!session.opened.delete(made.id)) return;
+          const [own] = await ownTabs(hands, new Map([[made.id, documentId]]));
+          // The agent works in it if it took it from the person's screen meanwhile.
+          if (own && session.tab !== made.id) await session.run(tabsClose, { id: made.id });
         };
         const tooLate = () => void close().catch(() => {});
         late.addEventListener('abort', tooLate);
         try {
           late.throwIfAborted();
           if (place === undefined) throw new ToolError('failed', 'The page did not load. Ask the person whether they are online, then call open again.');
-          const opened = await work(made.id);
-          // A link to the document alone says its workspace only once it is open.
-          const same = kind ? undefined : showing(`w/${opened.workspaceId}`);
-          if (!same) return opened;
-          const instead = await work(same.id);
-          await close().catch(() => {});
-          return instead;
+          return await session.work(made.id, itself, element, late);
         } catch (error) {
           const code = error instanceof ToolError ? error.code : '';
           // The person signs in there, so one such tab stays.
@@ -289,7 +302,7 @@ export const tools: Record<string, Tool> = {
           );
         }
       });
-      return `Working in ${info.elementName}, ${aKindOf(info)}${info.savedVersion ? ' of a saved version, to read only' : ''}. outline says what is there.`;
+      return `Working in ${info.elementName}, ${aKindOf(info)}${info.versionId !== null ? ' of a saved version, to read only' : ''}. outline says what is there.`;
     },
   ),
 
@@ -298,12 +311,13 @@ export const tools: Record<string, Tool> = {
     {},
     async (hands) => {
       const { session } = hands;
-      const { elementName, documentId } = await session.inDocument();
+      const { elementName } = await session.inDocument();
       const id = session.tab!;
-      // The person may have opened a document of their own in it since.
-      if (session.opened.get(id) !== documentId)
-        throw new ToolError('not-yours', `You did not open the tab at ${elementName}, or cadflow started again since. Leave it to the person.`);
-      if (await lookedAt(hands, id)) throw new ToolError('not-yours', `The person is looking at ${elementName}. Leave the tab to them.`);
+      if (!(await ownTabs(hands)).some((each) => each.id === id))
+        throw new ToolError(
+          'not-yours',
+          `The tab at ${elementName} is not yours to close: you did not open it, or cadflow started again since, or the person is looking at it. Leave it to them.`,
+        );
       await session.run(tabsClose, { id });
       session.opened.delete(id);
       return `Closed the tab at ${elementName}. Call open, or outline with onScreen: true, before you go on.`;

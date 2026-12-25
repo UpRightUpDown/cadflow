@@ -174,6 +174,8 @@ export interface DocumentInfo {
   documentId: string;
   /** The workspace's id, as in the address after `/w/`. A saved version has one of its own, which its address does not name. */
   workspaceId: string;
+  /** The saved version's id, as in the address after `/v/`, or null in a workspace. Nothing can change a saved version. */
+  versionId: string | null;
   /** The id of the tab of the document on screen, as in the address after `/e/`. */
   elementId: string;
   /** The name of that tab, such as `Part Studio 1`. */
@@ -182,8 +184,6 @@ export interface DocumentInfo {
   place: Exclude<Place, 'tab'>;
   /** Whether the person can change this document here. Never in a saved version. */
   canEdit: boolean;
-  /** Whether the tab shows a saved version of the document, which nothing can change, not one of its workspaces. */
-  savedVersion: boolean;
 }
 
 /** A tab of the open workspace. */

@@ -5,7 +5,7 @@
 // that page on screen, the agent writes a custom feature with a mistake, is told the line, mends it,
 // adds the feature on a face it found, measures what it made, looks at it, and takes it back with one
 // undo. The person closes its tab, so it opens the document in the background, changes and undoes
-// there, and closes the tab. It reads a saved version too. The page on screen, its address and the
+// there, and closes the tab. It reads a saved version too, and the document by its address alone. The page on screen, its address and the
 // focus stay the same all along. Once the person closes cadflow, the agent's next call starts it off
 // screen, and the agent opens the document and goes on without being paired again.
 import assert from 'node:assert/strict';
@@ -221,7 +221,19 @@ try {
   orangeIn('agent-sees-a-saved-version', saved);
   assert.match((await ask('change', { changes: [peg, raise] })).text, /^cannot-edit: .*saved version/);
   await works('close');
+  // Back in the tab it opened before, not in another.
   await works('open', { url: app.document });
+  assert.equal((await documentTabs()).length, 1);
+  await works('close');
+  assert.deepEqual(await documentTabs(), []);
+  // The address of the document alone opens the workspace Onshape picks, and the agent stays in that tab.
+  const alone = await works('open', { url: app.document.replace(/\/w\/.*/, '') });
+  assert.match(alone, /^Working in /);
+  const read = await works('outline');
+  assert.match(read, /of the document /);
+  assert.equal((await documentTabs()).length, 1);
+  await undisturbed('Opening the document by its address alone');
+  saw(`By the address of the document alone: ${alone}\n${read.split('\n')[0]}`);
   await works('close');
   assert.deepEqual(await documentTabs(), []);
   assert.match((await ask('open', { url: `https://cad.onshape.com/documents/${'0'.repeat(24)}` })).text, /^not-found: Onshape could not open/);

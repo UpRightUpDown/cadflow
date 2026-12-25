@@ -30,6 +30,8 @@ export class ToolError extends Error {
 const sameDocument = (one: DocumentInfo, other: DocumentInfo) => one.documentId === other.documentId && one.workspaceId === other.workspaceId;
 
 export const isSignIn = (url: string) => /^https:\/\/([\w-]+\.)*onshape\.com\/signin\b/.test(url);
+/** The page Onshape shows in place of a document that is not there. */
+export const isDocumentList = (url: string) => /^https:\/\/([\w-]+\.)*onshape\.com\/documents\/?(\?|$)/.test(url);
 
 /** A tab of cadflow, and what it showed when the agent last settled in it. */
 interface Place {
@@ -185,8 +187,9 @@ export class Session {
     return this.#callIn(this.#at!.tab, id, args);
   }
 
-  async #callIn<F extends keyof FunctionMap & string>(tab: number, id: F, args: FunctionMap[F]['args']): Promise<FunctionMap[F]['result']> {
-    const answer = await this.run(functionsCall, { id, args: args as unknown as Record<string, never>, tab });
+  // An answer that comes once `late` aborted is dropped, so nothing is asked after it.
+  async #callIn<F extends keyof FunctionMap & string>(tab: number, id: F, args: FunctionMap[F]['args'], late?: AbortSignal): Promise<FunctionMap[F]['result']> {
+    const answer = await this.run(functionsCall, { id, args: args as unknown as Record<string, never>, tab }).finally(() => late?.throwIfAborted());
     if (answer.error) throw new ToolError(answer.error.code, line(answer.error.message));
     return withLines(answer.result, id === 'cadflow.document.name') as FunctionMap[F]['result'];
   }
@@ -195,7 +198,7 @@ export class Session {
     const { tabs } = await this.run(tabsList, {});
     const active = tabs.find((each) => each.active);
     if (!active) throw new ToolError('no-document', 'No tab is open in cadflow. Open an Onshape document with open, by its address.');
-    return { tab: active.id, info: await this.#info(active.id, "The tab on the person's screen") };
+    return { tab: active.id, info: await this.#info(active.id, undefined, "The tab on the person's screen") };
   }
 
   /** Works in the document on the person's screen from now on. */
@@ -203,12 +206,14 @@ export class Session {
     return this.#settling(async () => (this.#at = await this.#screen()).info);
   }
 
-  /** Works in `tab` from now on, in the document tab `element` if given. It stays where it was if it cannot, `check` throws or `late` aborted first. */
+  /**
+   * Works in `tab` from now on, in the document tab `element` if given. It stays where it was if it
+   * cannot or `check` throws, and once `late` aborted, after which it asks nothing more either.
+   */
   async work(tab: number, check: (info: DocumentInfo) => void, element: string | undefined, late: AbortSignal): Promise<DocumentInfo> {
-    let place: Place = { tab, info: await this.#info(tab) };
+    let place: Place = { tab, info: await this.#info(tab, late) };
     check(place.info);
-    if (element !== undefined) place = await this.#goTo(place, element);
-    late.throwIfAborted();
+    if (element !== undefined) place = await this.#goTo(place, element, late);
     this.#at = place;
     return place.info;
   }
@@ -222,8 +227,8 @@ export class Session {
     return this.#still(this.#at);
   }
 
-  async #still({ tab, info: held }: Place): Promise<DocumentInfo> {
-    const info = await this.#info(tab);
+  async #still({ tab, info: held }: Place, late?: AbortSignal): Promise<DocumentInfo> {
+    const info = await this.#info(tab, late);
     if (!sameDocument(info, held))
       throw new ToolError(
         'moved',
@@ -255,8 +260,8 @@ export class Session {
     }
   }
 
-  async #goTo(held: Place, tab: string | undefined): Promise<Place> {
-    let info = await this.#still(held);
+  async #goTo(held: Place, tab: string | undefined, late?: AbortSignal): Promise<Place> {
+    let info = await this.#still(held, late);
     if (tab === undefined) {
       if (info.elementId === held.info.elementId) return { tab: held.tab, info };
       const { elementName } = held.info;
@@ -266,9 +271,9 @@ export class Session {
       );
     }
     if (![info.elementId, info.elementName].includes(tab)) {
-      const shown = await this.#callIn(held.tab, 'cadflow.document.showTab', { tab });
+      const shown = await this.#callIn(held.tab, 'cadflow.document.showTab', { tab }, late);
       const before = info;
-      info = await this.#info(held.tab);
+      info = await this.#info(held.tab, late);
       if (info.elementId !== shown.elementId || !sameDocument(info, before))
         throw new ToolError('moved', `The person opened ${info.elementName} just as you went to ${tab}. Name the tab you mean with tab to go there again.`);
     }
@@ -319,9 +324,9 @@ export class Session {
     );
   }
 
-  async #info(tab: number, called = 'The tab'): Promise<DocumentInfo> {
+  async #info(tab: number, late?: AbortSignal, called = 'The tab'): Promise<DocumentInfo> {
     try {
-      return await this.#callIn(tab, 'cadflow.document.info', {});
+      return await this.#callIn(tab, 'cadflow.document.info', {}, late);
     } catch (error) {
       const code = error instanceof ToolError || error instanceof CadflowError ? error.code : '';
       if (code === 'tab-not-found')
