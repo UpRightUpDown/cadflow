@@ -4,6 +4,7 @@ import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { run } from '../bridge.ts';
+import { updateText } from '../update-text.ts';
 
 const icon = { className: 'size-4', strokeWidth: 1.75 };
 
@@ -34,41 +35,20 @@ const Dot = () => <span aria-hidden className="absolute top-1 right-1 size-1.5 r
 /** One button for a cadflow update, from the moment one is found until it is installed. Hidden when there is none. */
 export function UpdateButton({ state, keysOf }: { state: ShellState; keysOf: (state: ShellState, id: string) => string | undefined }) {
   const { update } = state;
-  const version = update.version ? `cadflow ${update.version}` : 'The update';
-  const shown = ((): {
-    label: string;
-    command: string;
-    content: ReactNode;
-    tone?: string;
-    busy?: boolean;
-  } | null => {
+  const text = updateText(update);
+  const shown = ((): { content: ReactNode; tone?: string; busy?: boolean } | null => {
     switch (update.state) {
       case 'available':
-        return update.install === 'download'
-          ? {
-              label: `${version} is out. Get it from GitHub`,
-              command: 'updates.download',
-              content: (
-                <>
-                  <ExternalLink {...icon} />
-                  <Dot />
-                </>
-              ),
-            }
-          : {
-              label: `${version} is out. Download it`,
-              command: 'updates.download',
-              content: (
-                <>
-                  <Download {...icon} />
-                  <Dot />
-                </>
-              ),
-            };
+        return {
+          content: (
+            <>
+              {update.install === 'download' ? <ExternalLink {...icon} /> : <Download {...icon} />}
+              <Dot />
+            </>
+          ),
+        };
       case 'downloading':
         return {
-          label: `Downloading ${version}: ${update.percent ?? 0}%`,
-          command: '',
           busy: true,
           content: (
             <>
@@ -79,8 +59,6 @@ export function UpdateButton({ state, keysOf }: { state: ShellState; keysOf: (st
         };
       case 'ready':
         return {
-          label: `Restart to update to ${version}`,
-          command: 'updates.restart',
           content: (
             <>
               <RotateCcw {...icon} />
@@ -89,31 +67,23 @@ export function UpdateButton({ state, keysOf }: { state: ShellState; keysOf: (st
           ),
         };
       case 'failed':
-        return {
-          label:
-            update.failed === 'check'
-              ? 'The update check failed. Try again'
-              : update.failed === 'install'
-                ? `${version} did not install. Try again`
-                : `The download of ${version} failed. Try again`,
-          command: update.failed === 'check' ? 'updates.check' : 'updates.download',
-          tone: 'text-warning',
-          content: <CircleAlert {...icon} />,
-        };
+        return { tone: 'text-warning', content: <CircleAlert {...icon} /> };
       default:
         return null;
     }
   })();
-  if (!shown) return null;
+  if (!shown || !text) return null;
+  const { action } = text;
+  const label = action ? `${text.says} ${action.label}` : text.says;
   return (
-    <Tooltip side="left" label={shown.label} keys={shown.command ? keysOf(state, shown.command) : undefined}>
+    <Tooltip side="left" label={label} keys={action && keysOf(state, action.command)}>
       <Button
         variant="ghost"
         size="icon"
-        aria-label={shown.label}
+        aria-label={label}
         aria-busy={shown.busy}
         // A button that is busy keeps its focus and its tooltip, so it is never disabled.
-        onClick={() => shown.command && run(shown.command)}
+        onClick={() => action && run(action.command)}
         className={`relative animate-grow-in ${shown.tone ?? 'text-primary'}`}
       >
         {shown.content}

@@ -1,6 +1,6 @@
 import { currentSpace, findNode, layoutAction, panes, type Layout, type LayoutAction, type Pane } from '@cadflow/contracts/layout';
 import type { JsonObject } from '@cadflow/contracts/page';
-import type { MenuPlace } from '@cadflow/contracts/shell';
+import type { MenuPlace, PalettePlace } from '@cadflow/contracts/shell';
 import type { Commands } from '@cadflow/runtime/commands';
 import { OperationError } from '@cadflow/runtime/operations';
 import type { Browser } from './browser-commands.ts';
@@ -26,6 +26,7 @@ interface Spec {
   takes?: string;
   accepts?: string;
   menu?: MenuPlace;
+  palette?: PalettePlace;
   available?: (asked: { args: JsonObject }) => boolean;
   // A command that acts on the space on screen or its focused pane refuses to run once that changed
   // while a package's chain held it: its action names no space or pane to act on instead.
@@ -51,28 +52,37 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
 
   const id = 'from layout.get';
   const specs: Record<Type, Spec> = {
-    create: { title: 'New space', menu: { in: 'layout.spaces' }, accepts: 'a name as name' },
+    create: { title: 'New space', menu: { in: 'layout.spaces' }, palette: 'typed', accepts: 'a name as name' },
     // Without a name, the palette and keys open the sidebar's box for it; the sidebar goes with a zoom.
     rename: {
       title: 'Rename the space',
       menu: { in: 'layout.spaces' },
+      palette: 'typed',
       accepts: `the new name as name, and another space's id ${id} as space`,
       available: ({ args }) => Object.keys(args).length > 0 || (!browser.shell().hidden && space().zoom === null),
     },
-    remove: { title: 'Remove the space and keep its tabs', menu: { in: 'layout.spaces' }, accepts: `another space's id ${id} as space`, available: spaces },
+    remove: {
+      title: 'Remove the space and keep its tabs',
+      menu: { in: 'layout.spaces' },
+      palette: 'typed',
+      accepts: `another space's id ${id} as space`,
+      available: spaces,
+    },
     select: { title: 'Go to a space', takes: `the space's id ${id} as space` },
-    nextSpace: { title: 'Next space', menu: { in: 'layout.spaces' }, available: spaces, on: 'space' },
-    previousSpace: { title: 'Previous space', menu: { in: 'layout.spaces' }, available: spaces, on: 'space' },
+    nextSpace: { title: 'Next space', menu: { in: 'layout.spaces' }, palette: 'typed', available: spaces, on: 'space' },
+    previousSpace: { title: 'Previous space', menu: { in: 'layout.spaces' }, palette: 'typed', available: spaces, on: 'space' },
     // Without a space, to the next one, so the palette and keys can run it too.
     send: {
       title: 'Move the tab to the next space',
       menu: { in: 'layout.spaces' },
+      palette: 'typed',
       accepts: `another space's id ${id} as space, and another tab's id as tab`,
       available: ({ args }) => spaces() && (args.tab !== undefined || pane() !== undefined),
     },
     sidebar: {
       title: 'Show or hide the sidebar',
       menu: { in: 'view.sidebar' },
+      palette: 'typed',
       keys: ['Mod+Shift+B'],
       available: () => !browser.shell().hidden && space().zoom === null,
     },
@@ -83,19 +93,33 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
     resize: { title: 'Resize a split', takes: `the split's id ${id} as split, and the share its first side gets, from 0.1 to 0.9, as ratio` },
     splitRight: { title: 'Split right', menu: { in: 'layout.panes' }, available: () => pane() !== undefined, on: 'pane' },
     splitDown: { title: 'Split down', menu: { in: 'layout.panes' }, available: () => pane() !== undefined, on: 'pane' },
-    merge: { title: 'Merge the pane into the one beside it', menu: { in: 'layout.panes' }, available: () => pane() !== undefined && count() > 1, on: 'pane' },
-    nextPane: { title: 'Next pane', menu: { in: 'layout.panes' }, available: () => count() > 1, on: 'pane' },
-    previousPane: { title: 'Previous pane', menu: { in: 'layout.panes' }, available: () => count() > 1, on: 'pane' },
+    merge: {
+      title: 'Merge the pane into the one beside it',
+      menu: { in: 'layout.panes' },
+      palette: 'typed',
+      available: () => pane() !== undefined && count() > 1,
+      on: 'pane',
+    },
+    nextPane: { title: 'Next pane', menu: { in: 'layout.panes' }, palette: 'typed', available: () => count() > 1, on: 'pane' },
+    previousPane: { title: 'Previous pane', menu: { in: 'layout.panes' }, palette: 'typed', available: () => count() > 1, on: 'pane' },
     zoom: {
       title: 'Zoom the pane, or show every pane',
       menu: { in: 'layout.zoom' },
+      palette: 'typed',
       keys: ['Mod+Shift+Enter'],
       available: () => count() > 1 || space().zoom !== null,
       on: 'pane',
     },
-    out: { title: 'Zoom out one level', menu: { in: 'layout.zoom' }, keys: ['Mod+Shift+Backspace'], available: () => space().zoom !== null, on: 'pane' },
-    reset: { title: 'Stack every tab in one pane', menu: { in: 'layout.arrange' }, available: () => count() > 1, on: 'space' },
-    balance: { title: 'Even out the panes', menu: { in: 'layout.arrange' }, available: () => space().root?.kind === 'split', on: 'space' },
+    out: {
+      title: 'Zoom out one level',
+      menu: { in: 'layout.zoom' },
+      palette: 'typed',
+      keys: ['Mod+Shift+Backspace'],
+      available: () => space().zoom !== null,
+      on: 'pane',
+    },
+    reset: { title: 'Stack every tab in one pane', menu: { in: 'layout.arrange' }, palette: 'typed', available: () => count() > 1, on: 'space' },
+    balance: { title: 'Even out the panes', menu: { in: 'layout.arrange' }, palette: 'typed', available: () => space().root?.kind === 'split', on: 'space' },
   };
 
   const arrange = (action: LayoutAction): Layout => {
@@ -122,6 +146,7 @@ export function registerLayoutCommands(commands: Commands, browser: Pick<Browser
       ...(spec.takes ? { takes: spec.takes } : {}),
       ...(spec.accepts ? { accepts: spec.accepts } : {}),
       ...(spec.menu ? { menu: spec.menu } : {}),
+      ...(spec.palette ? { palette: spec.palette } : {}),
       ...(spec.available ? { available: spec.available } : {}),
       capture: here,
       run: (args: JsonObject, captured: unknown) => {

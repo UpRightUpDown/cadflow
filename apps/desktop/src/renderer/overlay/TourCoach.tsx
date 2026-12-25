@@ -16,8 +16,8 @@ const says: Record<Pointed, { title: string; body: (key: (id: string, end: strin
     body: (key) => <>Keep a drawing or a reference page beside your model. Open one with New tab in the sidebar{key('tabs.new', '.')}</>,
   },
   palette: {
-    title: 'Everything is in the palette',
-    body: (key) => <>Every command, from cadflow and from every package, is one search away. Open it with this button{key('palette.open', '.')}</>,
+    title: 'Find it in the palette',
+    body: (key) => <>Search for what you want to do, in cadflow or in a package. Open the palette with this button{key('palette.open', '.')}</>,
   },
   keys: {
     title: 'Every key can change',
@@ -181,7 +181,7 @@ function Done({ docked }: { docked: boolean }) {
       <h2 id="tour-title" className="text-md font-semibold tracking-[-0.01em] text-foreground">
         You're set
       </h2>
-      <p className="mt-1.5 text-sm leading-[1.5] text-muted-foreground">To take this tour again, choose Take the tour in the palette.</p>
+      <p className="mt-1.5 text-sm leading-[1.5] text-muted-foreground">To take this tour again, open Settings and choose Take the tour.</p>
       <div className="mt-4 flex items-center justify-end gap-2">
         <Button variant="ghost" onClick={() => run('tour.back')}>
           Back

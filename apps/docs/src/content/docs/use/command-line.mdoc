@@ -1,6 +1,6 @@
 ---
 title: "The command line"
-description: "Put the cadflow command on your PATH, so scripts and AI agents can open tabs, run commands and install packages."
+description: "Use the cadflow command, so scripts and AI agents can open tabs, run commands and install packages."
 sidebar:
   order: 8
 ---
@@ -9,31 +9,27 @@ cadflow comes with a command line, `cadflow`, that does what you can do in the a
 
 The command line has your own access: it can do anything you can, and changes your models without asking. To give a program less, pair it, as [Outside programs](/use/outside-programs/) says.
 
-## Put it on your PATH
+## Find it in a terminal
 
-To put `cadflow` on your PATH, run **Put the cadflow command line on your PATH** from the palette. cadflow says where it put it. Open a new terminal, and `cadflow --help` works. To take it off again, run **Take the cadflow command line off your PATH**. Updates keep it working.
-
-On macOS both commands are also in the **cadflow** menu. You can give either a key in **Keys**, and an outside program with full access can run them too.
+On Windows and macOS, installing cadflow also sets up `cadflow` for your terminal. Open a new one and run `cadflow --help`. On some Macs you first add a folder to your PATH, as the macOS tab says.
 
 {% tabs %}
 {% tabitem label="Windows" %}
-The command adds the folder that holds `cadflow`, `resources\bin` in cadflow's install folder, to your account's `Path`. The rest of your PATH stays as it was.
+The installer adds the folder that holds `cadflow`, `resources\bin` in cadflow's install folder, to your account's `Path`. The rest of your PATH stays as it was. Uninstalling cadflow takes the folder off again.
 
-A terminal you open from then on finds `cadflow`. In Git Bash, type `cadflow.cmd`. A program that was already running, such as File Explorer, passes on the PATH it started with, so a terminal it opens may not. If a new terminal does not find `cadflow`, sign out of Windows and back in.
-
-Uninstalling cadflow leaves the entry on your PATH. It names a folder that no longer exists, which does no harm. To remove it, run **Take the cadflow command line off your PATH** before you uninstall, or delete it later in **Edit environment variables for your account** from the Start menu.
+In Git Bash, type `cadflow.cmd`. If a terminal does not find `cadflow`, close it and open a new one, because a terminal keeps the PATH it started with. If a new one does not find it either, run cadflow's installer again.
 {% /tabitem %}
 {% tabitem label="macOS" %}
-The command puts a link to `cadflow` in `/usr/local/bin` when it can write there, and otherwise in `~/.local/bin`, which it makes if needed. A terminal looks in `/usr/local/bin` already. If cadflow used `~/.local/bin`, it says so: add that folder to your PATH in `~/.zshrc`:
+When cadflow starts from your Applications folder, it puts a link to `cadflow` in `/usr/local/bin` if it can write there, and otherwise in `~/.local/bin`, which it makes if needed. A terminal looks in `/usr/local/bin` already. If the link is in `~/.local/bin` and your terminal does not find `cadflow`, add that folder to your PATH in `~/.zshrc`:
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-The link names cadflow where it is, so run the command once cadflow is in your Applications folder. Started from the disk image or your Downloads folder, macOS runs a temporary copy of cadflow, and the command asks you to move cadflow first.
+cadflow leaves a `cadflow` that is not its own link alone, and the [log](/use/troubleshooting/#read-the-log) says so.
 {% /tabitem %}
 {% tabitem label="Linux" %}
-The AppImage puts no `cadflow` command on your PATH. An AppImage has its files only while it runs, so a terminal could not start its command line once cadflow quits, and the command says so and changes nothing.
+The AppImage puts no `cadflow` command on your PATH. An AppImage has its files only while it runs, so a terminal could not start its command line once cadflow quits.
 
 On Linux, run the command line from a clone of [cadflow's repository](https://github.com/UpRightUpDown/cadflow) instead. It needs the Node.js version the repository's `package.json` names. Run `npm install` once in the clone, then `npx cadflow` there talks to the cadflow you started from the AppImage. Start cadflow from the AppImage first: `cadflow launch` from a clone starts the clone's own build, which needs `npm run build`. Programs can also drive it through outside control's socket or MCP, as [Outside programs](/use/outside-programs/) says.
 {% /tabitem %}

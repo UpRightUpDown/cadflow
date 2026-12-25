@@ -13,6 +13,45 @@ describe('registerBrowserCommands', () => {
     expect(ids.filter((id) => !reservedIds.includes(id.split('.')[0]!))).toEqual([]);
   });
 
+  it('opens the palette on what has no button on screen, and never offers what its own control is enough for', () => {
+    const specs: { id: string; takes?: string; palette?: string }[] = [];
+    registerBrowserCommands({ register: (spec: (typeof specs)[number]) => specs.push(spec) } as unknown as Commands, {} as Browser);
+    const placed = (palette?: string) => specs.filter((spec) => !spec.takes && spec.palette === palette).map(({ id }) => id);
+    expect(placed()).toEqual([
+      'tabs.reopen',
+      'settings.open',
+      'keys.open',
+      'packages.open',
+      'programs.open',
+      'layout.splitRight',
+      'layout.splitDown',
+      'bars.hide',
+      'bars.show',
+      'packages.resetPanels',
+    ]);
+    expect(placed('never')).toEqual(['palette.open', 'screen.close', 'tour.start', 'tour.next', 'tour.back', 'tour.end', 'app.quit']);
+  });
+
+  it('starts the tour over the pages: a screen closes, and the toolbar and sidebar it points at show', async () => {
+    const commands = new Commands();
+    const did: string[] = [];
+    registerBrowserCommands(commands, {
+      shell: () => ({
+        hidden: true,
+        screen: 'settings',
+        setScreen: (screen: unknown) => did.push(`screen ${String(screen)}`),
+        tabs: {
+          layoutState: { sidebar: false, current: 1, spaces: [{ id: 1, root: null, focus: null, zoom: null }] },
+          arrange: ({ type }: { type: string }) => did.push(type),
+        },
+      }),
+      settings: { set: (id: string, value: unknown) => did.push(`${id} ${String(value)}`) },
+      tour: { step: null, start: () => did.push('tour') },
+    } as unknown as Browser);
+    await commands.run('tour.start', { source: 'shell' });
+    expect(did).toEqual(['shell.hidden false', 'screen null', 'sidebar', 'tour']);
+  });
+
   it("moves a package's tab named by id to a window of its own while another tab is in front", async () => {
     const commands = new Commands();
     const moved: number[] = [];
@@ -30,32 +69,10 @@ describe('registerBrowserCommands', () => {
     expect(moved).toEqual([2]);
   });
 
-  it('puts the command line on the PATH and takes it off, says what it did, and needs full access', async () => {
-    const commands = new Commands();
-    const said: string[] = [];
-    const commandLine = { add: async () => 'on', remove: async () => 'off' };
-    registerBrowserCommands(commands, { commandLine, say: (text: string) => said.push(text) } as unknown as Browser);
-    expect(await commands.run('app.addToPath', { source: 'shell' })).toEqual({ value: 'on' });
-    expect(await commands.run('app.removeFromPath', { source: 'outside' })).toEqual({ value: 'off' });
-    expect(said).toEqual(['on', 'off']);
-    expect(commands.access('app.addToPath')).toBe('full');
-    expect(commands.access('app.removeFromPath')).toBe('full');
-  });
-
-  it('says why the command line could not go on the PATH when the palette asked', async () => {
-    const commands = new Commands();
-    const warned: string[] = [];
-    const commandLine = { add: async () => Promise.reject(new OperationError('failed', 'An AppImage has its files only while it runs.')) };
-    registerBrowserCommands(commands, { commandLine } as unknown as Browser);
-    sayFailures(commands, { log: () => {}, warn: (text) => warned.push(text) });
-    await expect(commands.run('app.addToPath', { source: 'shell' })).rejects.toThrow('An AppImage has its files only while it runs.');
-    expect(warned).toEqual(['An AppImage has its files only while it runs.']);
-  });
-
   describe('answering outside programs', () => {
     // Two changes wait, and two Onshape tabs are open; a package's handler hangs on every command it
     // hears, and would point the person's answer elsewhere.
-    function setUp() {
+    function setUp(documents = [{ id: 'aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Robot', changes: 'ask' }]) {
       const commands = new Commands();
       commands.setChain(async (event, final) => {
         await new Promise<void>(() => {});
@@ -76,7 +93,7 @@ describe('registerBrowserCommands', () => {
       const warned: string[] = [];
       const browser = {
         approvals,
-        programs: { list: () => [{ access: 'act' }] },
+        programs: { list: () => [{ access: 'act', changes: 'read', documents }] },
         shell: () => ({ tabs: { activeContents: () => active } }),
         documentOf: (page: number) => (page === active.id ? 'aaaaaaaaaaaaaaaaaaaaaaaa' : null),
       } as unknown as Browser;
@@ -105,6 +122,12 @@ describe('registerBrowserCommands', () => {
       const { commands, set } = setUp();
       await commands.run('outside.readHere', { source: 'shell' });
       expect(set).toEqual([['aaaaaaaaaaaaaaaaaaaaaaaa', 10, 'read']]);
+    });
+
+    it("offers every choice for the document but the one already made for it, even one that matches the program's own", () => {
+      const offered = (commands: Commands) => ['outside.readHere', 'outside.askHere', 'outside.allowHere'].filter((id) => commands.available(id));
+      expect(offered(setUp().commands)).toEqual(['outside.readHere', 'outside.allowHere']);
+      expect(offered(setUp([]).commands)).toEqual(['outside.readHere', 'outside.askHere', 'outside.allowHere']);
     });
 
     it('says when a choice could not be saved, and leaves the change waiting', async () => {

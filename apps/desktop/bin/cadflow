@@ -1,7 +1,6 @@
 #!/bin/sh
-# The `cadflow` command line of an installed cadflow on macOS and Linux. The command "Put the cadflow
-# command line on your PATH" links this file from a folder on your PATH. It runs cadflow's own
-# executable as Node on the command line it carries, and `cadflow launch` starts that same cadflow.
+# The `cadflow` command line of an installed cadflow on macOS and Linux. On macOS, cadflow
+# links this file from a folder on your PATH as it starts. It runs cadflow's own executable as Node on the command line it carries, and `cadflow launch` starts that same cadflow.
 # Follows the link to this file with plain readlink, as older macOS has no readlink -f.
 self=$0
 while [ -L "$self" ]; do

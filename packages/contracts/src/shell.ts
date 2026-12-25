@@ -15,7 +15,6 @@ const menuPlace = z.object({
     .enum([
       'app.updates',
       'app.screens',
-      'app.path',
       'app.quit',
       'file.tabs',
       'file.close',
@@ -40,6 +39,13 @@ const menuPlace = z.object({
 });
 export type MenuPlace = z.infer<typeof menuPlace>;
 
+const palettePlace = z
+  .enum(['typed', 'never'])
+  .describe(
+    "How the palette offers one of cadflow's own commands while it can run: typed only once you search for it, since it has a control of its own or is seldom wanted; never when its own control is the only place for it. Without it, the palette lists the command as it opens",
+  );
+export type PalettePlace = z.infer<typeof palettePlace>;
+
 const commandInfo = z.object({
   id: z.string().describe('Such as tabs.new'),
   title: z.string(),
@@ -53,6 +59,7 @@ const commandInfo = z.object({
       "What it must be given as its arguments, such as a package id as id. The palette and keys do not offer one of cadflow's own commands that takes something; for a package's, the palette asks for it and a key needs a preset that gives it",
     ),
   accepts: z.string().optional().describe("What it may also be given as its arguments, such as a tab's id as id. Without them it acts on what is on screen"),
+  palette: palettePlace.optional(),
   menu: menuPlace.optional().describe("Where one of cadflow's own commands sits in macOS's menu bar. A package's commands sit under Packages instead"),
 });
 export type CommandInfo = z.infer<typeof commandInfo>;
@@ -161,6 +168,10 @@ const updateState = z.object({
   version: z.string().optional(),
   percent: z.number().int().min(0).max(100).optional().describe('How much of the update has downloaded'),
   install: z.enum(['restart', 'download']).optional().describe('How the update is put in: by restarting cadflow, or from its release page'),
+  checked: z
+    .enum(['current', 'unavailable'])
+    .optional()
+    .describe('What the last check found with no update to offer: this version is the newest, or this copy cannot update itself'),
   failed: z.enum(['check', 'download', 'install']).optional().describe('What failed: a check someone asked for, the download, or the install'),
 });
 export type UpdateState = z.infer<typeof updateState>;
@@ -171,6 +182,7 @@ export const keyboardLayout = z.record(z.string(), z.string());
 /** Everything the shell draws, sent whole from the main process on every change. */
 export const shellState = z.object({
   platform: z.string(),
+  version: z.string().describe('The version of cadflow that runs'),
   keyboardLayout: keyboardLayout.describe("What each key types in the person's layout, so the keys recorded are named as they are when they run"),
   tabs: z.array(tab),
   layout,

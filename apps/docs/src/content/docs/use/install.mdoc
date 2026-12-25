@@ -15,12 +15,12 @@ The installers are not signed, so your system warns you about cadflow the first 
 
 {% tabs %}
 {% tabitem label="Windows" %}
-Download `cadflow-<version>-setup.exe` and run it. The installer asks nothing: it installs cadflow for your Windows account. To use the `cadflow` command line too, [put it on your PATH](/use/command-line/#put-it-on-your-path).
+Download `cadflow-<version>-setup.exe` and run it. The installer asks nothing: it installs cadflow for your Windows account, and puts the [`cadflow` command line](/use/command-line/) on your PATH.
 
 Because the installer is not signed, Windows SmartScreen warns you once, when you first install, that it does not recognize the app. Choose to run it anyway.
 {% /tabitem %}
 {% tabitem label="macOS" %}
-Download the `.dmg` file, open it, and drag cadflow to your Applications folder. To use the `cadflow` command line too, [put it on your PATH](/use/command-line/#put-it-on-your-path).
+Download the `.dmg` file, open it, and drag cadflow to your Applications folder. Started from there, cadflow also links its [command line](/use/command-line/#find-it-in-a-terminal) where a terminal can find it. On some Macs you add that folder to your PATH once.
 
 Because cadflow is not signed with an Apple Developer ID, macOS will not open it the first time. Open **System Settings > Privacy & Security**, find the message about cadflow and click **Open Anyway**.
 
@@ -62,10 +62,10 @@ Uninstalling cadflow leaves your [user folder](/use/user-folder/) and cadflow's 
 
 {% tabs %}
 {% tabitem label="Windows" %}
-cadflow installs for your Windows account only. Uninstall it from **Settings > Apps > Installed apps**, as any app. If you put the command line on your PATH, run **Take the cadflow command line off your PATH** first, because uninstalling leaves it there.
+cadflow installs for your Windows account only. Uninstall it from **Settings > Apps > Installed apps**, as any app. That takes the command line off your PATH too.
 {% /tabitem %}
 {% tabitem label="macOS" %}
-If you put the command line on your PATH, run **Take the cadflow command line off your PATH** first. Then drag cadflow from your Applications folder to the Bin.
+Drag cadflow from your Applications folder to the Bin. To remove the command line's link too, delete `/usr/local/bin/cadflow`, or `~/.local/bin/cadflow` if it is there.
 {% /tabitem %}
 {% tabitem label="Linux" %}
 Delete the `.AppImage` file.

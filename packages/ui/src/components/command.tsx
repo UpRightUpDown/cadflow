@@ -1,9 +1,12 @@
-import { Command as CommandPrimitive } from 'cmdk';
+import { Command as CommandPrimitive, defaultFilter } from 'cmdk';
 import { Search } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { cn } from '../cn.ts';
 
-// shadcn/ui's command list, on cmdk, which filters loosely as you type.
+// shadcn/ui's command list, on cmdk.
+
+/** How well a text, or one of the other words for it, matches a search: from 0, not at all, to 1. Loose, by letters in order. */
+export const matchScore = (text: string, search: string, words: string[]) => defaultFilter(text, search, words);
 
 export function Command({ className, ...props }: ComponentProps<typeof CommandPrimitive>) {
   return <CommandPrimitive className={cn('flex h-full w-full flex-col overflow-hidden text-foreground', className)} {...props} />;

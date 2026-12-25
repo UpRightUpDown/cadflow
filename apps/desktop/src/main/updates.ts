@@ -98,7 +98,7 @@ export class Updates {
     // electron-updater downloads what its last check found, which can be hours old. A feed out of
     // reach leaves that to download.
     const newest = await this.#look(updater).catch(() => version);
-    if (!newest) return this.#set({ state: 'idle' });
+    if (!newest) return this.#set({ state: 'idle', checked: newest === null ? 'current' : 'unavailable' });
     await this.#fetch(updater, newest);
   }
 
@@ -114,7 +114,10 @@ export class Updates {
 
   async #check(asked: boolean): Promise<CheckResult> {
     const updater = await this.#load();
-    if (!updater) return 'unavailable';
+    if (!updater) {
+      this.#set({ state: 'idle', checked: 'unavailable' });
+      return 'unavailable';
+    }
     const before = this.state;
     // An update on offer stays on screen while cadflow looks again.
     const offered = before.version !== undefined;
@@ -123,13 +126,13 @@ export class Updates {
       const version = await this.#look(updater);
       if (version === undefined) {
         this.#log.write('info', 'updates', 'This copy of cadflow does not update itself.');
-        this.#set({ state: 'idle' });
+        this.#set({ state: 'idle', checked: 'unavailable' });
         return 'unavailable';
       }
       // A downloaded update stays when the feed has nothing newer.
       if (!version) {
         if (before.state === 'ready') return 'found';
-        this.#set({ state: 'idle' });
+        this.#set({ state: 'idle', checked: 'current' });
         return 'current';
       }
       if (!offered || before.version !== version) {
@@ -142,7 +145,7 @@ export class Updates {
       return 'found';
     } catch (error) {
       this.#log.write('warn', 'updates', `The update check failed: ${firstLine(error)}`);
-      if (this.state.state === 'checking') this.#set(asked ? { state: 'failed', failed: 'check' } : before);
+      if (this.state.state === 'checking') this.#set(asked ? { state: 'failed', failed: 'check' } : { state: before.state, failed: before.failed });
       return 'failed';
     }
   }

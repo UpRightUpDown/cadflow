@@ -12,8 +12,17 @@ export default defineConfig({
   main: {
     // Inputs are relative to this folder, where electron-vite runs, so knip can read them too.
     // The installed app carries the `cadflow` command line too; its launchers in bin run it. host.js
-    // is what each package's host process runs.
-    build: { rollupOptions: { input: { index: 'src/main/index.ts', cli: '../../packages/control/bin/cadflow.ts', host: 'src/main/host.ts' } } },
+    // is what each package's host process runs, and installer-path.js what the Windows installer runs.
+    build: {
+      rollupOptions: {
+        input: {
+          index: 'src/main/index.ts',
+          cli: '../../packages/control/bin/cadflow.ts',
+          host: 'src/main/host.ts',
+          'installer-path': 'src/main/installer-path.ts',
+        },
+      },
+    },
     plugins: [developerDocs()],
   },
   preload: {
