@@ -32,14 +32,29 @@ export const post = defineFeature(function(context is Context, id is Id, definit
                 });
     });
 
+export enum Which
+{
+    annotation { "Name" : "Every part" }
+    ALL,
+    annotation { "Name" : "The biggest only" }
+    BIGGEST
+}
+
 annotation { "Table Type Name" : "Part volumes" }
 export const partVolumes = defineTable(function(context is Context, definition is map) returns Table
     precondition
     {
         annotation { "Name" : "Heading" }
         definition.heading is string;
+        annotation { "Name" : "Rounded" }
+        definition.rounded is boolean;
+        annotation { "Name" : "Which parts" }
+        definition.which is Which;
+        annotation { "Name" : "Gap" }
+        isLength(definition.gap, LENGTH_BOUNDS);
     }
     {
+        println("table " ~ toString(definition.rounded) ~ " " ~ toString(definition.which) ~ " " ~ toString(definition.gap));
         var rows = [];
         for (var part in evaluateQuery(context, qAllModifiableSolidBodies()))
             rows = append(rows, tableRow({ "volume" : evVolume(context, { "entities" : part }) }));
@@ -112,6 +127,13 @@ try {
   assert.equal(placed.title, 'Now');
   saw(`placed Post 1; the table Part volumes answers ${placed.rows.map((row) => row.volume).join(', ')}`);
   assert.match((await cadflow<{ console: string }>('partStudio.problems')).console, /height 0\.03 meter/);
+  // A table takes each kind of parameter: a choice by the name shown, a length as an expression.
+  const { console: printed } = await cadflow<{ console: string }>('partStudio.table', {
+    type: 'partVolumes',
+    parameters: { heading: 'Now', rounded: true, which: 'The biggest only', gap: '10 mm + 2 mm' },
+  });
+  assert.match(printed, /table true (Which\.)?BIGGEST 0\.012 meter/);
+  saw(`the table's code was given: ${printed}`);
 
   // Its own error refuses the step with its message, and leaves the feature as it was.
   const failed = await refused(cadflow('partStudio.change', { changes: [{ edit: refs.post, parameters: { fail: true } }] }));

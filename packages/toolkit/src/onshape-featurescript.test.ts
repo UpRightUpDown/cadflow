@@ -163,9 +163,13 @@ function page(
   const documentModel = {
     get: (key: string) => ({ workspaceId: workspace, canEdit: options.canEdit ?? true })[key],
     getElements: () => tabs.map((each) => ({ get: (key: string) => (each as Fields)[key] })),
-    getActiveElement: () => ({
-      get: (key: string) => ({ ...tabs.find((each) => each.elementId === tab), idEditingFeature: null, microversionId: { theId: built } })[key as 'name'],
-    }),
+    // While Onshape closes a workspace, no tab is on screen.
+    getActiveElement: () =>
+      tab === ''
+        ? null
+        : {
+            get: (key: string) => ({ ...tabs.find((each) => each.elementId === tab), idEditingFeature: null, microversionId: { theId: built } })[key as 'name'],
+          },
   };
   const noticesOf = (version: string) => ({
     getFeatureStudioNoticeSet: (id: string) => ({
@@ -300,6 +304,25 @@ describe('featureScriptKit', () => {
     on.waiting.build = {};
     expect(await settled(on.call('document.showTab', { tab: ps, from: 'w1' }))).toMatchObject({ error: { code: 'busy' } });
     expect(on.tab()).toBe(gears);
+    // The tab on screen is not one to work in either, while a call for it waits.
+    expect(await settled(on.call('document.showTab', { tab: gears, from: 'w1' }))).toMatchObject({ error: { code: 'busy' } });
+  });
+
+  it('leaves the person where they went while it waited', async () => {
+    const on = page();
+    on.waiting.build = {};
+    const shown = on.call('document.showTab', { tab: 'Gears', from: 'w1' });
+    await vi.advanceTimersByTimeAsync(1000);
+    on.show(other);
+    delete on.waiting.build;
+    expect(await settled(shown)).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(on.tab()).toBe(other);
+    // The same tab in another workspace is another tab.
+    const again = on.call('document.showTab', { tab: 'Gears', from: 'w1' });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(on.tab()).toBe(gears);
+    on.open('w2');
+    expect(await settled(again)).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it('waits for a tab that Onshape is slow to open, and says it is busy until then', async () => {
@@ -367,6 +390,12 @@ describe('featureScriptKit', () => {
     on.edited(gears, 'new and theirs');
     expect(await settled(written)).toMatchObject({ error: { code: 'stale', message: expect.stringContaining('not committed') } });
     expect(on.named('GBTUiCommitFeatureStudios')).toEqual([]);
+    // A text the studio already held was not written, and it does not say it was.
+    on.edited(gears, 'new');
+    const same = on.call('featureStudio.write', { ...inStudio, text: 'new' });
+    await vi.advanceTimersByTimeAsync(500);
+    on.edited(gears, 'theirs');
+    expect(await settled(same)).toMatchObject({ error: { code: 'stale', message: expect.stringContaining('nothing was written') } });
   });
 
   it('says that the text is in the studio when Onshape refuses the commit', async () => {
@@ -453,6 +482,18 @@ describe('featureScriptKit', () => {
     expect(await settled(reads)).toMatchObject([moved, moved, moved]);
     expect(await settled(tables)).toMatchObject([moved, moved]);
     expect(on.sent.filter(([, message]) => message.elementId === other)).toEqual([]);
+    // What was asked for before the tab changed can still come after it.
+    for (const [read, wait] of [
+      ['partStudio.source', 65],
+      ['partStudio.table', 15],
+    ] as const)
+      for (const to of [other, '']) {
+        on.show(ps);
+        const reading = on.call(read, { type: 'volumes' });
+        await vi.advanceTimersByTimeAsync(wait);
+        on.show(to);
+        expect(await settled(reading)).toMatchObject(moved);
+      }
   });
 
   it('asks which Feature Studio a table is from when two have one of its type', async () => {

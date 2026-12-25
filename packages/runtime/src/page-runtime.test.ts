@@ -975,6 +975,35 @@ describe('startPage', () => {
     }
   });
 
+  // Onshape shows a tab before it has connected it, and the person can go to another meanwhile.
+  it('makes a change that waited only in the tab it was asked for in', async () => {
+    vi.useFakeTimers();
+    try {
+      let [ready, element] = [false, 'gears'];
+      const called: string[] = [];
+      const page = tab({
+        ready: () => ready,
+        place: () => 'featureStudio',
+        element: () => element,
+        workspace: () => 'w1',
+        call: (name, args) => (called.push(`${name} in ${(args as { elementId?: string }).elementId}`), { value: null }),
+      });
+      await step(page.send(packages([pkg('acme.a', '')])));
+      const write = (call: number) => page.send({ type: 'eval', call, package: 'acme.a', code: codeOf("cadflow.featureStudio.write('mine')") });
+      await step(write(1));
+      element = 'shafts';
+      ready = true;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(page.of('result')).toEqual([
+        { type: 'result', call: 1, value: { result: { code: 'wrong-place', message: expect.stringContaining('nothing was changed') } } },
+      ]);
+      await step(write(2), 5000);
+      expect(called).toEqual(['featureStudio.write in shafts']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('events', () => {
     const command = { command: 'acme.a.turn', args: { view: 'front' }, source: 'key' };
 

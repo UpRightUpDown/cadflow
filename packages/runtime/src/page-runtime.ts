@@ -1261,10 +1261,18 @@ export function startPage(host: PageHost): void {
     // Pinning, ending effects, stopping a step and reading what is drawn now are cadflow's own: the page runtime's, or the person's through the main process.
     if (flags.own) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A call of the document waits for Onshape to open it, however long that takes, and only then
-    // binds to what is open, so it never finds the wrong place for being early.
+    // binds to what is open, so it never finds the wrong place for being early. A change asked for
+    // while Onshape already shows a tab is for that one.
     if (flags.document && !isOpen()) {
+      const target = () => (leaves(name) || !toolkit!.element() ? null : `${workspaceNow()} ${toolkit!.element()}`);
+      const asked = target();
       return opened().then(
-        () => (alive(pkg) ? toolkitCall(pkg, name, args, asking) : off(pkg.name)),
+        () => {
+          if (!alive(pkg)) return off(pkg.name);
+          if (asked !== null && asked !== target())
+            return { error: { code: 'wrong-place', message: `Another tab was opened before ${name} could start, so nothing was changed.` } };
+          return toolkitCall(pkg, name, args, asking);
+        },
         (error: Error) => ({ error: { code: 'failed', message: `${name} did nothing: ${error.message}.` } }),
       );
     }

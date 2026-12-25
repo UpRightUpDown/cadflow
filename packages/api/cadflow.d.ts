@@ -359,7 +359,7 @@ export interface ScriptLocation {
   within: string;
   /** Its line, from 1. */
   line: number;
-  /** Its column, from 0. */
+  /** Its column, from 1. */
   column: number;
   /** The line it ends on. */
   endLine: number;
@@ -2807,7 +2807,7 @@ export interface PartStudioTools {
    * Answers the custom tables the Part Studio on screen offers: those the Feature Studios of this
    * document define with `defineTable`, and those its toolbar was given.
    * @places partStudio
-   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws wrong-place The tab on screen is not a Part Studio, or changed before Onshape had loaded it.
    * @throws busy Onshape is still loading the Part Studio. Try again in a moment.
    * @throws not-available Onshape's page has changed and cadflow cannot find the custom tables.
    * @throws failed Onshape refused the call. The message says why.
