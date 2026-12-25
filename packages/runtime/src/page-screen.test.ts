@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pageMessage, type PageMessage, type PagePackage, type PanelPlace } from '@cadflow/contracts/page';
 import type { DialogEvent } from '@cadflow/toolkit/onshape-dialogs';
 import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
-import { PageScreen, type DomInput, type PageDom } from './page-screen.ts';
+import { PageScreen, standBeside, type DomInput, type PageDom } from './page-screen.ts';
 import type { ScreenInput } from './screen-types.ts';
 
 const pkg = (id: string): PagePackage => ({
@@ -39,6 +39,9 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
   const watched: string[] = [];
   // Where each floating panel was put last, from a corner of the view, or null for its corner's stack.
   const floats = new Map<string, PanelPlace | null>();
+  // What each box stands beside, in the view's pixels.
+  const boxes = new Map<string, unknown>();
+  const pointer: { at: { x: number; y: number } | null } = { at: { x: 300, y: 200 } };
   // What laid out the layer, in order: the page's layout or the toolkit's placing.
   const layers: string[] = [];
   let next = 1;
@@ -51,6 +54,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
     remove: (id) => hosts.delete(id),
     layout: () => void layers.push('layout'),
     at: () => {},
+    beside: (id, what) => void boxes.set(id, what),
     float: (id, box) => floats.set(id, box),
     theme: () => {},
     input: (fn) => {
@@ -63,10 +67,12 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
   };
   const kit: Partial<OnshapeScreen> = {
     hovered: () => 'JHK',
+    pointer: () => pointer.at,
     rects: () => ({ view, document: { left: 0, top: 40, width: 800, height: 560 } }),
     theme: () => 'light',
     watch: (kind) => (watched.push(kind), null),
-    project: (points) => points.map(() => ({ x: 10, y: 10 })),
+    // A point's x and y are its place on the page; one with a negative z is behind the camera.
+    project: (points) => points.map(([x, y, z]) => (z! < 0 ? null : { x: x!, y: y! })),
     makeRoom: () => true,
     toolbar: (owner, entries, run) => {
       toolbars[owner] = entries;
@@ -114,7 +120,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
       onHost: false,
       ...more,
     }) ?? false;
-  return { screen, hosts, toolbars, runs, sent, event, floats, dialogs, watched, working, layers };
+  return { screen, hosts, toolbars, runs, sent, event, floats, boxes, pointer, dialogs, watched, working, layers };
 }
 
 describe('PageScreen', () => {
@@ -463,6 +469,7 @@ describe('PageScreen, council round 1', () => {
       pointer: () => () => {},
       resized: () => () => {},
       typing: () => {},
+      beside: () => {},
     };
     const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.side' });
@@ -500,6 +507,7 @@ describe('PageScreen, council round 1', () => {
       pointer: () => () => {},
       resized: () => () => {},
       typing: () => {},
+      beside: () => {},
     };
     const kit = {
       rects: () => ({ view: null, document: null }),
@@ -528,6 +536,7 @@ describe('PageScreen, council round 1', () => {
       pointer: () => () => {},
       resized: () => () => {},
       typing: () => {},
+      beside: () => {},
     };
     const kit = {
       rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: null }),
@@ -548,5 +557,78 @@ describe('PageScreen, council round 1', () => {
     expect(told).toEqual([{ type: 'over', id: null }, { type: 'end' }]);
     expect(shown.at(0)).toBe(true);
     expect(shown.at(-1)).toBe(false);
+  });
+});
+
+describe('PageScreen, a box beside something', () => {
+  const view = { left: 100, top: 50, width: 800, height: 600 };
+  const id = (answer: unknown) => (answer as { value: string }).value;
+
+  it('opens beside the pointer, or the bounds of the points in the view, measured from its corner', () => {
+    const { screen, boxes, pointer } = page(view);
+    const a = screen.raw(pkg('acme.a'), () => true);
+    expect(boxes.get(id(a.place({ place: 'beside', at: 'pointer' })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
+    const points: [number, number, number][] = [
+      [400, 250, 0],
+      [460, 220, 0],
+      [0, 0, -1],
+    ];
+    expect(boxes.get(id(a.place({ place: 'beside', at: points })))).toEqual({ left: 300, top: 170, right: 360, bottom: 200 });
+    // Nothing to stand beside is seen: it opens in the middle of the view.
+    expect(boxes.get(id(a.place({ place: 'beside', at: [[0, 0, -1]] })))).toBeNull();
+    pointer.at = null;
+    expect(boxes.get(id(a.place({ place: 'beside', at: 'pointer' })))).toBeNull();
+  });
+
+  it('stays where it opened as the view turns, and closes, telling its package, when another tab of the document shows', () => {
+    const { screen, hosts, boxes } = page(view);
+    const a = screen.raw(pkg('acme.a'), () => true);
+    let told = 0;
+    const box = id(a.place({ place: 'beside', at: [[400, 250, 0]] }, () => told++));
+    boxes.clear();
+    screen.toolkitReady();
+    expect([hosts.has(box), boxes.size, told]).toEqual([true, 0, 0]);
+    screen.placeChanged();
+    expect([hosts.has(box), told]).toEqual([false, 1]);
+  });
+
+  it('goes when its own package closes it, even when what runs as it closes throws', () => {
+    const { screen, hosts, sent } = page(view);
+    const a = screen.raw(pkg('acme.a'), () => true);
+    const box = id(
+      a.place({ place: 'beside', at: 'pointer' }, () => {
+        throw new Error('no draft');
+      }),
+    );
+    screen.raw(pkg('acme.b'), () => true).close(box);
+    expect(hosts.has(box)).toBe(true);
+    a.close(box);
+    expect(hosts.has(box)).toBe(false);
+    expect(sent).toContainEqual(expect.objectContaining({ type: 'log', package: 'acme.a', level: 'error', message: expect.stringContaining('no draft') }));
+  });
+});
+
+describe('standBeside', () => {
+  const room = { width: 800, height: 600 };
+  const size = { width: 320, height: 140 };
+  const point = (x: number, y: number) => ({ left: x, top: y, right: x, bottom: y });
+
+  it('stands to the right, level with the top, clear of what it is beside', () => {
+    expect(standBeside(room, point(200, 150), size)).toEqual({ x: 216, y: 150 });
+    expect(standBeside(room, { left: 100, top: 90, right: 200, bottom: 190 }, size)).toEqual({ x: 216, y: 90 });
+  });
+
+  it('goes to the left with no room on the right, and moves up from the bottom as it grows', () => {
+    expect(standBeside(room, point(700, 150), size)).toEqual({ x: 364, y: 150 });
+    expect(standBeside(room, point(200, 590), size)).toEqual({ x: 216, y: 452 });
+    expect(standBeside(room, point(200, 590), { ...size, height: 200 })).toEqual({ x: 216, y: 392 });
+  });
+
+  it('goes below or above with no room at either side, and never leaves the view', () => {
+    const wide = { left: 100, top: 100, right: 700, bottom: 200 };
+    expect(standBeside(room, wide, size)).toEqual({ x: 100, y: 216 });
+    expect(standBeside(room, { ...wide, top: 300, bottom: 560 }, size)).toEqual({ x: 100, y: 144 });
+    expect(standBeside(room, { left: -50, top: -50, right: 900, bottom: 700 }, size)).toEqual({ x: 8, y: 8 });
+    expect(standBeside({ width: 300, height: 100 }, point(150, 50), size)).toEqual({ x: 8, y: 8 });
   });
 });

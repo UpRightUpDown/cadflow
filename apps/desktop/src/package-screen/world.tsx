@@ -59,7 +59,7 @@ function makeScreen(raw: ScreenRaw) {
 
   // Places a host element, gives it a closed shadow root that only this world holds, and draws into it.
   // `through` lets the pointer pass to the view, for a label that stands where the person clicks.
-  // `close` is what a panel's close button does, which its close command does too.
+  // `close` is what the person closing a panel or a box does.
   function mount(spec: PlaceSpec, draw: (host: HTMLElement, id: string) => Node, through = false, close?: () => void) {
     if (off) throw off;
     const id = unwrap<string>(raw.place(spec, close));
@@ -265,9 +265,32 @@ function makeScreen(raw: ScreenRaw) {
     );
   }
 
+  // A box beside something: the package's own content in cadflow's frame. Esc pressed in it closes it,
+  // unless something inside kept the key. It appears at once, as a key opens it more often than not.
+  function Beside({ label, onEsc, children }: { label: string; onEsc: () => void; children: Node }) {
+    return (
+      <div
+        role="dialog"
+        aria-label={label}
+        tabIndex={-1}
+        className="min-h-0 overflow-auto rounded-lg raised p-3 outline-none"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+          event.stopPropagation();
+          onEsc();
+        }}
+      >
+        {children}
+      </div>
+    );
+  }
+
   const isPoint = (at: unknown): at is Point => Array.isArray(at) && at.length === 3 && at.every((n) => typeof n === 'number' && Number.isFinite(n));
 
-  type Where = { place: 'point'; at: Point } | { place: 'pointer' };
+  type Where =
+    | { place: 'point'; at: Point }
+    | { place: 'pointer' }
+    | { place: 'beside'; at: Point | Point[] | 'pointer'; label: string; onClose?: (() => void) | undefined };
   function show(where: Where, node: Node) {
     if (typeof where !== 'object' || where === null) throw invalid('Give show a place, such as { place: "point", at: [0, 0, 0] }.');
     let spec: PlaceSpec;
@@ -279,11 +302,37 @@ function makeScreen(raw: ScreenRaw) {
       spec = { place: 'point', at: where.at };
     } else if (where.place === 'pointer') {
       spec = { place: 'pointer' };
+    } else if (where.place === 'beside') {
+      const at: unknown = isPoint(where.at) ? [where.at] : where.at;
+      if (at !== 'pointer' && !(Array.isArray(at) && at.length > 0 && at.length <= 100 && at.every(isPoint)))
+        throw invalid("A box needs at: a point, [x, y, z] in millimeters, a list of up to 100 points, or 'pointer'.");
+      if (typeof where.label !== 'string' || where.label.trim() === '') throw invalid('A box needs a label, which says what it is for.');
+      if (where.onClose !== undefined && typeof where.onClose !== 'function') throw invalid('onClose must be a function.');
+      spec = { place: 'beside', at: at as Point[] | 'pointer' };
     } else {
-      throw invalid('place must be point or pointer.');
+      throw invalid('place must be point, pointer or beside.');
     }
     let current = node;
-    const shown = mount(spec, () => (where.place === 'point' ? <Pinned>{current}</Pinned> : <Label>{current}</Label>));
+    const { label, onClose } = where.place === 'beside' ? where : {};
+    const shown = mount(
+      spec,
+      (_host, id) =>
+        label !== undefined ? (
+          <Beside label={label} onEsc={() => raw.close(id)}>
+            {current}
+          </Beside>
+        ) : where.place === 'point' ? (
+          <Pinned>{current}</Pinned>
+        ) : (
+          <Label>{current}</Label>
+        ),
+      false,
+      // Closed by the person, or as another tab of the document shows; never by the package's own close.
+      () => {
+        shown.close();
+        onClose?.();
+      },
+    );
     return Object.freeze({
       render(next: Node) {
         current = next;

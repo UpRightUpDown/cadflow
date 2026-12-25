@@ -7,10 +7,10 @@ import type { Corner, DialogShown, IconNode, PlaceSpec, Point, ScreenInput, Scre
 
 /**
  * Where a host element sits: the column beside the document, a corner of the view, its top or bottom
- * bar, on a point in the model, or by the pointer. A `dialog` host waits there until the toolkit moves
- * it into one of Onshape's dialogs.
+ * bar, on a point in the model, by the pointer, or beside something as a box. A `dialog` host waits
+ * there until the toolkit moves it into one of Onshape's dialogs.
  */
-export type Slot = 'side' | Corner | 'prompt' | 'message' | 'point' | 'pointer' | 'dialog';
+export type Slot = 'side' | Corner | 'prompt' | 'message' | 'point' | 'pointer' | 'beside' | 'dialog';
 export type Theme = 'light' | 'dark';
 
 /** One input event as the page's window saw it. `onHost` says it is aimed at a package's own interface. */
@@ -39,6 +39,8 @@ export interface PageDom {
   layout(view: Rect | null, top: number): void;
   /** Moves a point or pointer host to a place in the view, in CSS pixels from the view's corner. */
   at(id: string, x: number, y: number, shown: boolean): void;
+  /** Stands a box beside `what`, in CSS pixels from the view's corner, or in the middle of the view for null. It stays there, inside the view, as it grows and as the view changes size. */
+  beside(id: string, what: Bounds | null): void;
   /** Puts a floating panel's host where the person left it in the view, or back in its corner's stack. */
   float(id: string, place: PanelPlace | null): void;
   theme(theme: Theme): void;
@@ -51,11 +53,34 @@ export interface PageDom {
   typing(on: boolean): void;
 }
 
+/** What a box stands beside: a point, or the bounds of several. */
+export interface Bounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 /** The width of the column beside the document, in CSS pixels. */
 export const sideWidth = 320;
 // A press and release closer than this is a click, not a drag.
 const clickSlop = 4;
 const pointerOffset = 16;
+const besideGap = 16;
+const viewEdge = 8;
+
+/**
+ * Where a box of `size` stands in a view of `room`: to the right of `what`, or to its left, level
+ * with its top, or below or above it when neither side has the room. It never leaves the view.
+ */
+export function standBeside(room: { width: number; height: number }, what: Bounds, size: { width: number; height: number }): { x: number; y: number } {
+  const within = (value: number, length: number, limit: number) => Math.round(Math.max(viewEdge, Math.min(value, limit - viewEdge - length)));
+  const fits = (value: number, length: number, limit: number) => value >= viewEdge && value + length <= limit - viewEdge;
+  const x = [what.right + besideGap, what.left - besideGap - size.width].find((value) => fits(value, size.width, room.width));
+  if (x !== undefined) return { x: Math.round(x), y: within(what.top, size.height, room.height) };
+  const y = [what.bottom + besideGap, what.top - besideGap - size.height].find((value) => fits(value, size.height, room.height));
+  return { x: within(what.left, size.width, room.width), y: within(y ?? what.top, size.height, room.height) };
+}
 
 interface Host {
   pkg: string;
@@ -63,9 +88,12 @@ interface Host {
   at?: Point;
   /** For a point: the tab of the document it is in, so it shows only there. */
   element?: string | null;
-  /** For a panel: its id, and what its close button does. */
+  /** For a panel: its id. */
   panel?: string;
+  /** For a panel or a box: what the person closing it does. */
   close?: () => void;
+  /** For a box: its package, which hears that it closed. */
+  of?: PagePackage;
   /** For a row in a dialog: the dialog it is in. Its `close` takes it away as the dialog goes. */
   dialog?: string;
 }
@@ -218,7 +246,7 @@ export class PageScreen {
       },
       close: (id) => {
         const host = this.#hosts.get(id);
-        if (host?.pkg === pkg.id && host.panel) this.#closePanel(pkg, id);
+        if (host?.pkg === pkg.id && (host.panel || host.slot === 'beside')) this.#closeByPerson(pkg, id);
       },
       take: (handler, overView = true) => gone() ?? this.#take(pkg, handler, overView !== false),
       release: () => {
@@ -308,14 +336,15 @@ export class PageScreen {
     for (const [id, host] of this.#hosts) if (host.panel !== undefined && host.slot !== 'side') this.#dom?.float(id, this.#placed.get(host.panel) ?? null);
   }
 
-  // The close command and the close button both end here: the package hears of it through onClose.
-  #closePanel(pkg: PagePackage, id: string): void {
+  // A panel's close command and close button, and Esc in a box, all end here: the package hears of it
+  // through onClose.
+  #closeByPerson(pkg: PagePackage, id: string): void {
     const host = this.#hosts.get(id)!;
     try {
       host.close?.();
     } catch (error) {
-      // The package's onClose threw, or its world is gone; the panel still goes.
-      const title = pkg.panels.find((p) => p.id === host.panel)?.title ?? host.panel;
+      // The package's onClose threw, or its world is gone; what it showed still goes.
+      const title = pkg.panels.find((p) => p.id === host.panel)?.title ?? host.panel ?? 'A box';
       this.#send({
         type: 'log',
         package: pkg.id,
@@ -335,7 +364,7 @@ export class PageScreen {
     if (!declared) return null;
     const open = [...this.#hosts].find(([, host]) => host.panel === declared.id);
     if (command.endsWith('.close')) {
-      if (open) this.#closePanel(pkg, open[0]);
+      if (open) this.#closeByPerson(pkg, open[0]);
       return ok;
     }
     if (open) return ok;
@@ -363,9 +392,10 @@ export class PageScreen {
     this.#watchDialogs();
   }
 
-  /** Input is over the view on screen, so it ends when the person moves to another place or tab of the document. */
+  /** Input is over the view on screen, and a box is beside something in it, so both end when the person moves to another place or tab of the document. */
   placeChanged(): void {
     if (this.#holder) this.#release(true);
+    for (const [id, host] of this.#hosts) if (host.slot === 'beside') this.#closeByPerson(host.of!, id);
     this.#makeRoom();
     this.#watch();
     this.#refresh();
@@ -453,7 +483,9 @@ export class PageScreen {
       pkg: pkg.id,
       slot,
       ...(spec.place === 'point' ? { at: spec.at, element: this.#element() } : {}),
-      ...(panel ? { panel: panel.id, ...(close ? { close } : {}) } : {}),
+      ...(panel ? { panel: panel.id } : {}),
+      ...(spec.place === 'beside' ? { of: pkg } : {}),
+      ...((panel || spec.place === 'beside') && close ? { close } : {}),
     });
     const placed = panel?.place === 'float' ? this.#placed.get(panel.id) : undefined;
     if (placed) this.#dom!.float(id, placed);
@@ -462,7 +494,20 @@ export class PageScreen {
     if (panel) this.#tellPanels(pkg.id);
     this.#watch();
     this.#refresh();
+    // After the layout, so it stands in the view as it is now.
+    if (spec.place === 'beside') this.#dom!.beside(id, this.#bounds(spec.at));
     return id;
+  }
+
+  // Where what a box opens beside is now, from the view's corner, or null when the view does not show it.
+  #bounds(at: Point[] | 'pointer'): Bounds | null {
+    const kit = this.#kit();
+    const on = at === 'pointer' ? [kit?.pointer() ?? null] : (kit?.project(at) ?? []);
+    const seen = on.filter((point) => point !== null);
+    if (seen.length === 0) return null;
+    const { left, top } = this.#view ?? { left: 0, top: 0 };
+    const [x, y] = [seen.map((point) => point.x - left), seen.map((point) => point.y - top)];
+    return { left: Math.min(...x), top: Math.min(...y), right: Math.max(...x), bottom: Math.max(...y) };
   }
 
   // The main process offers a panel's show or close command by whether it is open here.

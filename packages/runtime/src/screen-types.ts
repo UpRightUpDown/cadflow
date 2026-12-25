@@ -10,12 +10,14 @@ export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 /**
  * Where a host element goes. `panel` is one the manifest declares, in the column beside the document
  * or a stack in a corner of the 3D view; `point` follows a point in the model and `pointer` the
- * pointer; `prompt` and `message` are the ready-made bars at the top and bottom of the view.
+ * pointer; `beside` opens a box beside points or the pointer, where it stays; `prompt` and `message`
+ * are the ready-made bars at the top and bottom of the view.
  */
 export type PlaceSpec =
   | { place: 'panel'; id: string }
   | { place: 'point'; at: Point }
   | { place: 'pointer' }
+  | { place: 'beside'; at: Point[] | 'pointer' }
   | { place: 'prompt' }
   | { place: 'message' }
   /** A package's row in a feature dialog that `dialogRow` was told of. */
@@ -50,7 +52,7 @@ export type IconNode = [string, Record<string, string>][];
 export interface ScreenRaw {
   /**
    * Makes a host element at a place and answers the value of its `data-cadflow-screen`; the world
-   * attaches its shadow root. For a panel, `close` does what its close button does.
+   * attaches its shadow root. For a panel or a box, `close` does what the person closing it does.
    */
   place(spec: PlaceSpec, close?: () => void): ToolkitAnswer;
   /**
@@ -67,7 +69,7 @@ export interface ScreenRaw {
    */
   moveFloat(id: string, box: { left: number; top: number; width: number; height: number }, how: { done: boolean; sized: boolean }): void;
   remove(id: string): void;
-  /** A panel's close button was pressed: closes it as its close command does. */
+  /** The person pressed a panel's close button, or Esc in a box: closes it, and its package hears of it. */
   close(id: string): void;
   /**
    * Takes the keyboard and pointer over the view for this package, or answers `busy`. Without
