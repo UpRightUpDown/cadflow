@@ -408,10 +408,11 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     const document = contents ? documentOf(contents.id) : null;
     return contents && document ? { page: contents.id, document } : null;
   };
-  // Offered only while it would change something, so the choice already in force is not among them.
+  // The choice already made for the document is not offered again. One that only matches a program's
+  // own choice is: made here, it stays when that one changes.
   const choosable = (changes: Changes) => () => {
     const at = here();
-    return at !== null && programs.list().some((p) => p.access === 'act' && programs.changesFor(p.id, at.document) !== changes);
+    return at !== null && programs.list().some((p) => p.access === 'act' && p.documents.find((d) => d.id === at.document)?.changes !== changes);
   };
   // The document is the one on screen when the person chose, whatever tab they switch to meanwhile.
   const choose = (changes: Changes) => async (_args: unknown, captured: unknown) => {

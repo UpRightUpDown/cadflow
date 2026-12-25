@@ -65,6 +65,6 @@ async function onMac(dist: string): Promise<void> {
   }
 }
 
-if (!process.env.CI) throw new Error('This installs cadflow over the one on this computer and changes your PATH, so it runs only in CI.');
+if (!process.env.GITHUB_ACTIONS) throw new Error('This installs cadflow over the one on this computer and changes your PATH, so it runs only in CI.');
 const dist = process.argv[2] ?? 'apps/desktop/dist';
 await (process.platform === 'win32' ? onWindows(dist) : onMac(dist));

@@ -54,7 +54,7 @@ describe('registerBrowserCommands', () => {
       const warned: string[] = [];
       const browser = {
         approvals,
-        programs: { list: () => [{ id: 'p', access: 'act' }], changesFor: () => 'ask' },
+        programs: { list: () => [{ access: 'act', changes: 'read', documents: [{ id: 'aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Robot', changes: 'ask' }] }] },
         shell: () => ({ tabs: { activeContents: () => active } }),
         documentOf: (page: number) => (page === active.id ? 'aaaaaaaaaaaaaaaaaaaaaaaa' : null),
       } as unknown as Browser;
@@ -85,7 +85,7 @@ describe('registerBrowserCommands', () => {
       expect(set).toEqual([['aaaaaaaaaaaaaaaaaaaaaaaa', 10, 'read']]);
     });
 
-    it('offers only the choices that would change what programs may do in the document', () => {
+    it('offers every choice for the document but the one already made for it, even one that matches the program's own', () => {
       const { commands } = setUp();
       expect(['outside.readHere', 'outside.askHere', 'outside.allowHere'].filter((id) => commands.available(id))).toEqual([
         'outside.readHere',

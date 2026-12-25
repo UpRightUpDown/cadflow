@@ -651,8 +651,8 @@ void app.whenReady().then(async () => {
   // once it is in an Applications folder: a link to a copy on a disk image would soon lead nowhere.
   if (mac && app.isPackaged && app.isInApplicationsFolder()) {
     linkLauncher(join(process.resourcesPath, 'bin', 'cadflow'), ['/usr/local/bin', join(homedir(), '.local', 'bin')]).then(
-      (link) => log.write('info', 'cadflow', `The cadflow command line is ${link}.`),
-      (error: unknown) => log.write('warn', 'cadflow', `The cadflow command line is not on PATH: ${String(error)}`),
+      (link) => log.write('info', 'cadflow', `The cadflow command line is ${link}. A terminal finds it if that folder is on PATH.`),
+      (error: unknown) => log.write('warn', 'cadflow', `The cadflow command line could not be linked: ${String(error)}`),
     );
   }
 });

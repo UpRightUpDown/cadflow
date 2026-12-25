@@ -20,6 +20,7 @@ on:
       # What puts the command line on PATH as cadflow is installed.
       - apps/desktop/src/main/command-line.ts
       - apps/desktop/src/main/installer-path.ts
+      - apps/desktop/electron.vite.config.ts
 
 permissions:
   contents: read
