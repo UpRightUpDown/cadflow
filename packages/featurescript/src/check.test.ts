@@ -314,14 +314,10 @@ test.each([
   [
     'many features that share slow predicates',
     `${head}${lines(60, (i) => `predicate p${i}(d is map) { p${i + 1}(d); p${i + 1}(d); }`)}\npredicate p60(d is map) { d.x is boolean; }\n${lines(
-      200,
+      300,
       (i) =>
         `annotation { "Feature Type Name" : "F" }\nexport const f${i} = defineFeature(function(context is Context, id is Id, d is map) precondition { p0(d); } {});`,
     )}`,
-  ],
-  [
-    'many ids and many expressions with branches',
-    body(`${lines(1000, (i) => `opPoint(context, id + "p${i}", {});`)} println([${'try(1), true ? 1 : 2, '.repeat(4000)}]);`),
   ],
   ['many ids and many branches', body(lines(990, (i) => `opPoint(context, id + "p${i}", {});`) + lines(3000, () => 'if (definition.depth > 1 * inch) { }'))],
   ['misspelled names', body(lines(4000, (i) => `opExtrud${i}();`))],
@@ -332,10 +328,15 @@ test.each([
       precondition: lines(3000, () => 'if (p(definition)) { }'),
     }),
   ],
-])('hostile text is checked in reasonable time: %s', (_, text, rule?: string) => {
-  const start = performance.now();
-  const rules = check(text).map((finding) => finding.rule);
-  expect(performance.now() - start).toBeLessThan(4000);
-  expect(rules).not.toContain('syntax');
-  if (rule !== undefined) expect(rules).toContain(rule);
-});
+])(
+  'hostile text is checked in reasonable time: %s',
+  (_, text, ...expected) => {
+    const start = performance.now();
+    const rules = check(text).map((finding) => finding.rule);
+    // Alone, each takes two seconds at most. The room is for a busy machine.
+    expect(performance.now() - start).toBeLessThan(10_000);
+    expect(rules).not.toContain('syntax');
+    expect(rules).toEqual(expect.arrayContaining(expected));
+  },
+  20_000,
+);

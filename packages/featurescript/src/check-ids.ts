@@ -52,7 +52,7 @@ const keyOf = (id: Id, length = id.parts.length) => modelOf(id) + JSON.stringify
 const below = (id: Id, length?: number) => `${keyOf(id, length).slice(0, -1)},`;
 
 /** How many ids one function's branches may copy before the reading of it stops. */
-const mostCopied = 1_000_000;
+const mostCopied = 100_000;
 
 /** A std function that adds an operation to the model under its id. */
 const isOperation = (name: string) => /^op[A-Z]/.test(name) || name === 'newSketch' || name === 'newSketchOnPlane';

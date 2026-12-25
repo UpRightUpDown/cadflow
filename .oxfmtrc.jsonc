@@ -10,5 +10,17 @@
   // The lockfile is npm's own, the lint rule tests expect each finding on a given line of their
   // fixtures, and the docs read each member of the package API on a line of its own.
   // std.json keeps one name to a line, as its script writes it.
-  "ignorePatterns": ["*.md", "*.mdx", "*.yml", "*.yaml", "*.astro", "*.html", "*.htm", "package-lock.json", "**/fixtures/**", "packages/api/cadflow.d.ts", "packages/featurescript/src/std.json"],
+  "ignorePatterns": [
+    "*.md",
+    "*.mdx",
+    "*.yml",
+    "*.yaml",
+    "*.astro",
+    "*.html",
+    "*.htm",
+    "package-lock.json",
+    "**/fixtures/**",
+    "packages/api/cadflow.d.ts",
+    "packages/featurescript/src/std.json",
+  ],
 }
