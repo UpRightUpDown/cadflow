@@ -33,7 +33,7 @@ describe('registerBrowserCommands', () => {
   describe('answering outside programs', () => {
     // Two changes wait, and two Onshape tabs are open; a package's handler hangs on every command it
     // hears, and would point the person's answer elsewhere.
-    function setUp() {
+    function setUp(documents = [{ id: 'aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Robot', changes: 'ask' }]) {
       const commands = new Commands();
       commands.setChain(async (event, final) => {
         await new Promise<void>(() => {});
@@ -54,7 +54,7 @@ describe('registerBrowserCommands', () => {
       const warned: string[] = [];
       const browser = {
         approvals,
-        programs: { list: () => [{ access: 'act', changes: 'read', documents: [{ id: 'aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Robot', changes: 'ask' }] }] },
+        programs: { list: () => [{ access: 'act', changes: 'read', documents }] },
         shell: () => ({ tabs: { activeContents: () => active } }),
         documentOf: (page: number) => (page === active.id ? 'aaaaaaaaaaaaaaaaaaaaaaaa' : null),
       } as unknown as Browser;
@@ -85,12 +85,10 @@ describe('registerBrowserCommands', () => {
       expect(set).toEqual([['aaaaaaaaaaaaaaaaaaaaaaaa', 10, 'read']]);
     });
 
-    it('offers every choice for the document but the one already made for it', () => {
-      const { commands } = setUp();
-      expect(['outside.readHere', 'outside.askHere', 'outside.allowHere'].filter((id) => commands.available(id))).toEqual([
-        'outside.readHere',
-        'outside.allowHere',
-      ]);
+    it("offers every choice for the document but the one already made for it, even one that matches the program's own", () => {
+      const offered = (commands: Commands) => ['outside.readHere', 'outside.askHere', 'outside.allowHere'].filter((id) => commands.available(id));
+      expect(offered(setUp().commands)).toEqual(['outside.readHere', 'outside.allowHere']);
+      expect(offered(setUp([]).commands)).toEqual(['outside.readHere', 'outside.askHere', 'outside.allowHere']);
     });
 
     it('says when a choice could not be saved, and leaves the change waiting', async () => {
