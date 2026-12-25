@@ -1,0 +1,226 @@
+import { expect, test } from 'vitest';
+import { check } from './check.ts';
+import { stdVersion } from './std.ts';
+
+const head = `FeatureScript 2960;
+import(path : "onshape/std/common.fs", version : "2960.0");
+`;
+
+/** A whole feature, whose parts a test may replace. */
+const feature = ({
+  before = '',
+  annotation = '',
+  precondition = '',
+  body = 'opPoint(context, id + "point", { "point" : WORLD_ORIGIN });',
+  after = '',
+} = {}) => `${head}${before}
+annotation { "Feature Type Name" : "Bracket"${annotation} }
+export const bracket = defineFeature(function(context is Context, id is Id, definition is map)
+    precondition
+    {
+        annotation { "Name" : "Depth" }
+        isLength(definition.depth, LENGTH_BOUNDS);
+        ${precondition}
+    }
+    {
+        ${body}
+    });
+${after}`;
+
+const body = (text: string) => feature({ body: text });
+const precondition = (text: string, more = {}) => feature({ precondition: text, ...more });
+/** Editing logic named in the feature's annotation. */
+const logic = (text: string, more = {}) =>
+  feature({
+    annotation: ', "Editing Logic Function" : "bracketLogic"',
+    after: `export function bracketLogic(context is Context, id is Id, oldDefinition is map, definition is map,
+    isCreating is boolean, specifiedParameters is map, hiddenBodies is Query, clickedButton is string) returns map
+{
+    ${text}
+    return definition;
+}`,
+    ...more,
+  });
+
+/** Each finding as its rule and the text it marks. */
+function found(text: string, studios?: ReadonlyMap<string, string>): string[] {
+  const lines = text.split('\n');
+  return check(text, studios).map(({ rule, line, column, endLine, endColumn }) => {
+    const marked = lines.slice(line - 1, endLine);
+    marked[marked.length - 1] = marked.at(-1)!.slice(0, endColumn - 1);
+    return `${rule}: ${marked.join('\n').slice(column - 1)}`;
+  });
+}
+
+test('a sound feature gives no findings', () => {
+  const text = logic('definition.depth = 2 * inch;', {
+    before: `export enum Side { annotation { "Name" : "Left" } LEFT, RIGHT }
+predicate isLeft(definition is map) { definition.side == Side.LEFT; }`,
+    precondition: `annotation { "Name" : "Side" }
+        definition.side is Side;
+        if (isLeft(definition) || definition.side != Side.RIGHT)
+        {
+            annotation { "Name" : "Holes", "Item name" : "hole" }
+            definition.holes is array;
+            for (var hole in definition.holes)
+            {
+                annotation { "Name" : "Center", "Filter" : EntityType.VERTEX }
+                hole.center is Query;
+            }
+        }`,
+    body: `const sketch = newSketchOnPlane(context, id + "sketch", { "sketchPlane" : XY_PLANE });
+        for (var i, hole in definition.holes)
+        {
+            skCircle(sketch, "circle" ~ i, { "center" : vector(i, 0) * inch, "radius" : definition.depth / 2 });
+        }
+        skSolve(sketch);
+        opExtrude(context, id + "extrude", {
+                "entities" : qSketchRegion(id + "sketch"),
+                "direction" : XY_PLANE.normal,
+                "endBound" : BoundingType.BLIND,
+                "endDepth" : definition.depth
+            });
+        if (definition.side == Side.LEFT)
+            opDeleteBodies(context, id + "delete", { "entities" : qCreatedBy(id + "sketch", EntityType.BODY) });`,
+  });
+  expect(check(text)).toEqual([]);
+});
+
+test('a finding says where it is, how bad it is and what to do', () => {
+  expect(check(body('opFillet(context, id + "fillet", { "entities" : qNothing(), "radius" : 5 });'))).toEqual([
+    {
+      rule: 'bare-number',
+      level: 'error',
+      line: 13,
+      column: 80,
+      endLine: 13,
+      endColumn: 81,
+      message: `opFillet's "radius" needs a unit. Write 5 * millimeter, or the unit you mean.`,
+    },
+  ]);
+});
+
+test.each([
+  // Names
+  [body('opPiont(context, id + "a", {});'), 'undefined: opPiont'],
+  [body('println(null);'), 'undefined: null'],
+  [body('println(constructor);'), 'undefined: constructor'],
+  [body('println(definition.depth is Lenght);'), 'undefined: Lenght'],
+  [body('println(Tool::SIZE);'), 'undefined: Tool::SIZE'],
+  ['FeatureScript 2960;\nimport(path : "onshape/std/units.fs", version : "2960.0");\nexport const a = qNothing();', 'not-imported: qNothing'],
+  [
+    'FeatureScript 2960;\nimport(path : "onshape/std/extrusion.fs", version : "2960.0");',
+    'unknown-import: import(path : "onshape/std/extrusion.fs", version : "2960.0");',
+  ],
+  [body('println(BoundingType.THROUGH);'), 'enum-value: THROUGH'],
+  [body('const a = 1; println(a); const a = 2; println(a);'), 'redeclared: a'],
+  [body('const definition = {}; println(definition);'), 'redeclared: definition'],
+  [body('var a = 1; a = a + 1;'), 'unused-variable: a'],
+  [feature({ before: 'const inch = 1;' }), 'duplicate-symbol: inch'],
+  [feature({ before: 'function f(a is Query) {}\nfunction f(b is Query) {}' }), 'duplicate-overload: f'],
+  [feature({ before: 'function double(n) { return n * 2; }', body: 'println(mapArray([1], double));' }), 'function-value: double'],
+  [body('println(definition.type);'), 'keyword-field: type'],
+  [body('println({ inch : 1 });'), 'bare-key: inch'],
+  [body('println(qUnion());'), 'argument-count: qUnion'],
+  ['export const a = 1;', 'version-line: '],
+  // Calls
+  [body('opDeleteBodies(context, id + "a", { "entities" : qNothing(), "bodies" : qNothing() });'), 'map-key: "bodies"'],
+  [
+    body('const given = { "bodys" : qNothing(), "transform" : identityTransform() }; opTransform(context, id + "a", given);'),
+    'map-key: "bodys"',
+    'missing-key: opTransform',
+  ],
+  [body('opFillet(context, id + "a", { "entities" : qNothing() });'), 'missing-key: opFillet'],
+  [body('println(rotationAround(line(WORLD_ORIGIN, X_DIRECTION), 45));'), 'bare-number: 45'],
+  [body('println(1 * inch + 2);'), 'bare-number: 2'],
+  [
+    body(
+      'const size = 3; const sketch = newSketch(context, id + "s", { "sketchPlane" : qNothing() }); skCircle(sketch, "c", { "center" : vector(0, 0), "radius" : size }); skSolve(sketch);',
+    ),
+    'bare-number: vector(0, 0)',
+    'bare-number: size',
+  ],
+  // Ids
+  [body('opPoint(context, id + "a", {}); opPlane(context, id + "a", { "plane" : XY_PLANE });'), 'repeated-id: id + "a"'],
+  [body('opPoint(context, id, {}); opPoint(context, id, {});'), 'repeated-id: id'],
+  [body('for (var i = 0; i < 3; i += 1) { opPoint(context, id + "a", {}); }'), 'repeated-id: id + "a"'],
+  [
+    feature({
+      before: 'function make(context is Context, id is Id) { opPoint(context, id + "p", {}); }',
+      body: 'make(context, id + "a"); make(context, id + "a");',
+    }),
+    'repeated-id: id + "a"',
+  ],
+  [body('opPoint(context, id + "a" + "1", {}); opPoint(context, id + "b", {}); opPoint(context, id + "a" + "2", {});'), 'split-id: id + "a" + "2"'],
+  // Features
+  [precondition('annotation { "Name" : "Width", "Max" : 4 } definition.width is boolean;'), 'annotation-key: "Max"'],
+  [precondition('annotation { "Name" : "Angle °" } definition.angle is boolean;'), 'annotation-ascii: "Angle °"'],
+  [feature({ before: 'annotation { "Feature Type Name" : "Bracket" }\nenum Side { LEFT }' }), 'feature-annotation: "Bracket"'],
+  [feature().replace('export const bracket', 'const bracket'), 'feature-annotation: bracket'],
+  [feature({ annotation: ', "Editing Logic Function" : "bracketLogc"' }), 'annotation-function: "bracketLogc"'],
+  [precondition('isAngle(definition.depth, ANGLE_360_BOUNDS);'), 'duplicate-parameter: isAngle(definition.depth, ANGLE_360_BOUNDS)'],
+  [precondition('definition.side is Side;', { before: 'enum Side { LEFT }' }), 'unexported-enum: definition.side is Side'],
+  [precondition('if (definition.on) { definition.width is boolean; } definition.on is boolean;'), 'parameter-order: definition.on'],
+  [precondition('if (definition.depth > LIMIT) { definition.width is boolean; }', { before: 'const LIMIT = 1 * inch;' }), 'dialog-condition: LIMIT'],
+  [precondition('if (definition.path.size == "M3") { definition.width is boolean; }'), 'parameter-field: definition.path.size'],
+  [
+    precondition('if (outer(definition)) { definition.width is boolean; }', {
+      before: 'predicate inner(d is map) { d.depth > 0 * inch; }\npredicate outer(d is map) { inner(d); }',
+    }),
+    'nested-predicate: outer',
+  ],
+  [
+    precondition('definition.items is array; for (var item in definition.items) { annotation { "Group Name" : "More" } { item.on is boolean; } }'),
+    'group-in-array: "More"',
+  ],
+  [body('println(definition.dept);'), 'unknown-key: dept'],
+  [logic('definition.dept = 1 * inch;'), 'unknown-parameter: dept'],
+  [precondition('isButton(definition.press);'), 'button: isButton(definition.press)'],
+  [logic('if (clickedButton == "pres") println(1);', { precondition: 'isButton(definition.press);' }), 'button: "pres"'],
+])('%#. finds the mistake', (text, ...expected) => {
+  expect(found(text)).toEqual(expected);
+});
+
+test.each([
+  ['an operation in each branch', body('if (definition.depth > 1 * inch) { opPoint(context, id + "a", {}); } else { opPoint(context, id + "a", {}); }')],
+  [
+    'one that follows a branch that may not run',
+    body('if (definition.depth > 1 * inch) { opPoint(context, id + "a", {}); } if (definition.depth < 1 * inch) { opPoint(context, id + "a", {}); }'),
+  ],
+  ['an id that changes in a loop', body('for (var i = 0; i < 3; i += 1) { opPoint(context, id + "a" + i, {}); }')],
+  ['a loop that ends after its operation', body('for (var i = 0; i < 3; i += 1) { opPoint(context, id + "a", {}); break; }')],
+  ['the whole id beside a part of it', body('opPoint(context, id, {}); opPoint(context, id + "a", {});')],
+  ['ids that are free again', body('opPoint(context, id + "a", {}); abortFeature(context, id + "a"); opPoint(context, id + "a", {});')],
+  ['a map with keys it works out', body('opFillet(context, id + "a", mergeMaps({ "entities" : qNothing() }, definition));')],
+  ['a key checked for being there', body('if (definition.old != undefined) println(1);')],
+  ['a name that every JavaScript object has', body('const constructor = 1; println(constructor); println(toString(definition));')],
+  ['editing logic that takes the key off again', logic('definition.dept = 1; println(definition.dept); definition.dept = undefined;')],
+])('stays silent about %s', (_, text) => {
+  expect(found(text)).toEqual([]);
+});
+
+test('names from studios that are not at hand are not mistakes, and are checked once they are', () => {
+  const text = body('println(wall(1)); println(Kind.B);').replace(head, `${head}import(path : "wall", version : "1");\n`);
+  expect(found(text)).toEqual([]);
+  const wall = 'FeatureScript 2960;\nexport function wall(a, b) {}\nexport enum Kind { A }\nfunction hidden() {}';
+  expect(found(text, new Map([['wall', wall]]))).toEqual(['argument-count: wall', 'enum-value: B']);
+});
+
+test('what a newer std may have is only a warning', () => {
+  const text = body('println(BoundingType.NEWEST);');
+  expect(check(text)[0]!.level).toBe('error');
+  const [finding] = check(text.replaceAll('2960', '9999'));
+  expect(finding).toMatchObject({ rule: 'enum-value', level: 'warning' });
+  expect(finding!.message).toContain(`std ${stdVersion}`);
+});
+
+test('hostile text is checked in reasonable time', () => {
+  const loops = `${'for (var a in [1]) {'.repeat(300)} opPoint(context, id + "a", {}); ${'}'.repeat(300)}`;
+  const branches = 'if (definition.depth > 1 * inch) { opPoint(context, id + "x", {}); } opPoint(context, id + "p", {});'.repeat(3000);
+  const start = performance.now();
+  check(body(loops));
+  check(body(branches));
+  const constants = Array.from({ length: 20_000 }, (_, i) => `const c${i} = c${i + 1} + c${i + 1};`).join('\n');
+  check(feature({ before: constants, precondition: 'isLength(definition.width, c0);' }));
+  expect(performance.now() - start).toBeLessThan(10_000);
+});

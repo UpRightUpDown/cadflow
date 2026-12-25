@@ -1,0 +1,277 @@
+// Checks the ids operations are made under. Onshape refuses an id used twice, and a parent id whose
+// operations do not all come one after another. This follows each path through a function and reports
+// only what happens on every way to a place, so a branch that may not run raises no false alarm.
+import { children, type Block, type Call, type Expression, type Lambda, type Parameter, type Statement, walk } from './ast.ts';
+import type { Report } from './report.ts';
+import type { Local } from './scopes.ts';
+
+/** An id: the parameter it starts from, the texts added to it, and whether something unknown follows. */
+interface Id {
+  root: Local;
+  parts: string[];
+  dynamic: boolean;
+}
+
+/** What must have happened by some point. The keys are ids as text. */
+interface State {
+  /** Ids an operation was made under. */
+  used: Map<string, Call>;
+  /** Ids with operations at or below them. */
+  parents: Set<string>;
+  /** Those of `parents` that another operation came after, with that operation. */
+  interrupted: Map<string, Call>;
+  /** The function ended, so what follows does not run. */
+  ended: boolean;
+}
+
+interface Callable {
+  parameters: Parameter[];
+  body: Block | Expression;
+}
+
+const start = (): State => ({ used: new Map(), parents: new Set(), interrupted: new Map(), ended: false });
+const copy = (state: State): State => ({
+  used: new Map(state.used),
+  parents: new Set(state.parents),
+  interrupted: new Map(state.interrupted),
+  ended: state.ended,
+});
+
+/** What holds whichever way the code went. */
+function either(a: State, b: State): State {
+  if (a.ended) return b;
+  if (b.ended) return a;
+  return {
+    used: new Map([...a.used].filter(([id]) => b.used.has(id))),
+    parents: new Set([...a.parents].filter((id) => b.parents.has(id))),
+    interrupted: new Map([...a.interrupted].filter(([id]) => b.interrupted.has(id))),
+    ended: false,
+  };
+}
+
+const text = ({ parts }: Id) => (parts.length === 0 ? 'id' : `id + ${parts.map((part) => JSON.stringify(part)).join(' + ')}`);
+const keyOf = (id: Id, length = id.parts.length) => JSON.stringify([id.root.name.start, ...id.parts.slice(0, length)]);
+
+const mostIds = 1000;
+
+/** A std function that adds an operation to the model under its id. */
+const isOperation = (name: string) => /^op[A-Z]/.test(name) || name === 'newSketch' || name === 'newSketchOnPlane';
+
+export function checkIds(report: Report): void {
+  /** The functions of this file that make an operation with the same id under theirs on every call. */
+  const certain = new Map<Callable, boolean>();
+  const all: Callable[] = [];
+  for (const declaration of report.studio.source.program.declarations) {
+    walk(declaration, (node) => {
+      if ((node.kind === 'function' || node.kind === 'lambda') && !undoes(node.body)) all.push(node);
+    });
+  }
+  for (const callable of all) new Path(report, certain, false).follow(callable);
+  for (const callable of all) new Path(report, certain, true).follow(callable);
+}
+
+class Path {
+  private readonly report: Report;
+  private readonly certain: Map<Callable, boolean>;
+  private readonly tell: boolean;
+  private state = start();
+  private ids = new Map<Local, Id>();
+  private secondRound = false;
+
+  constructor(report: Report, certain: Map<Callable, boolean>, tell: boolean) {
+    this.report = report;
+    this.certain = certain;
+    this.tell = tell;
+  }
+
+  follow(callable: Callable): void {
+    for (const { name, type } of callable.parameters) {
+      const local = this.report.scopes.locals.get(name);
+      if (local !== undefined && type?.name === 'Id' && !local.changed) this.ids.set(local, { root: local, parts: [], dynamic: false });
+    }
+    if (this.ids.size === 0) return;
+    const one = this.ids.size === 1;
+    if (callable.body.kind === 'block') this.statement(callable.body as Block);
+    else this.expression(callable.body as Expression);
+    this.certain.set(callable, one && this.state.used.size > 0);
+  }
+
+  private statement(node: Statement): void {
+    if (this.state.ended) return;
+    switch (node.kind) {
+      case 'block':
+        for (const each of node.statements) this.statement(each);
+        return;
+      case 'variable': {
+        if (!node.value) return;
+        this.expression(node.value);
+        const local = this.report.scopes.locals.get(node.name);
+        const id = this.id(node.value);
+        if (local !== undefined && id !== undefined && !local.changed) this.ids.set(local, id);
+        return;
+      }
+      case 'if': {
+        this.expression(node.condition);
+        const before = copy(this.state);
+        this.statement(node.whenTrue);
+        const after = this.state;
+        this.state = before;
+        if (node.whenFalse) this.statement(node.whenFalse);
+        this.state = either(after, this.state);
+        return;
+      }
+      case 'for':
+      case 'forIn':
+      case 'while': {
+        if (node.kind === 'for' && node.init) this.statement(node.init);
+        if (node.kind === 'forIn') this.expression(node.of);
+        else if (node.condition) this.expression(node.condition);
+        const before = copy(this.state);
+        // Twice, as the second time round meets the ids of the first. Loops inside then go round once: twice
+        // at every level would double the work at every level.
+        this.statement(node.body);
+        if (!this.secondRound && !leaves(node.body)) {
+          this.secondRound = true;
+          this.statement(node.body);
+          this.secondRound = false;
+        }
+        this.state = before;
+        return;
+      }
+      case 'try': {
+        const before = copy(this.state);
+        this.statement(node.body);
+        const after = this.state;
+        this.state = copy(before);
+        if (node.handler) this.statement(node.handler);
+        this.state = either(either(after, this.state), before);
+        return;
+      }
+      case 'return':
+      case 'throw':
+        if (node.value) this.expression(node.value);
+        this.state.ended = true;
+        return;
+      case 'break':
+      case 'continue':
+        this.state.ended = true;
+        return;
+      default:
+        for (const child of children(node)) if (child !== node.annotation) this.expression(child as Expression);
+    }
+  }
+
+  private expression(node: Expression): void {
+    switch (node.kind) {
+      // What a function inside this one does, it does when it is called.
+      case 'lambda':
+        return;
+      case 'attempt':
+      case 'ternary':
+      case 'switch': {
+        const before = copy(this.state);
+        for (const child of node.kind === 'ternary' ? [node.condition] : node.kind === 'switch' ? [node.subject] : [node.value]) this.expression(child);
+        if (node.kind === 'attempt') this.state = before;
+        return;
+      }
+      default:
+        for (const child of children(node)) this.expression(child as Expression);
+        if (node.kind === 'call') this.call(node);
+    }
+  }
+
+  private call(node: Call): void {
+    if (node.callee.kind !== 'reference') return;
+    const found = this.report.global(node.callee);
+    const direct = found.some((each) => 'std' in each && (each.std.kind === 'feature' || isOperation(each.std.name)));
+    // A function of this file puts its operations somewhere below the id it is given.
+    let helper: string | undefined;
+    for (const each of found) {
+      if ('std' in each || each.studio !== this.report.studio) continue;
+      const { declaration } = each;
+      const callable =
+        declaration.kind === 'function'
+          ? declaration
+          : declaration.kind === 'constant' && declaration.value.kind === 'lambda'
+            ? (declaration.value as Lambda)
+            : undefined;
+      if (found.length === 1 && callable !== undefined && this.certain.get(callable) === true) helper = node.callee.name;
+    }
+    if (!direct && helper === undefined) return;
+    for (const arg of node.args) {
+      const id = this.id(arg);
+      if (id !== undefined) {
+        this.operation(node, arg, id, helper);
+        return;
+      }
+    }
+  }
+
+  private operation(node: Call, at: Expression, id: Id, helper: string | undefined): void {
+    const { state } = this;
+    const lengths = Array.from({ length: id.parts.length }, (_, index) => index + 1);
+    const line = (call: Call) => `line ${this.report.line(call)}`;
+    const own = `${keyOf(id)} ${helper ?? ''}`;
+    const again = state.used.get(own);
+    if (!id.dynamic && again !== undefined) {
+      const message =
+        again === node
+          ? `Every round of this loop makes an operation with the id ${text(id)}, and Onshape refuses a second. Add something that changes, such as ${text(id)} + i.`
+          : `The operation on ${line(again)} already has the id ${text(id)}, and Onshape refuses a second. Give each its own, such as ${text(id)} + "second".`;
+      this.say('repeated-id', at, message);
+    }
+    for (const length of lengths) {
+      const parent = keyOf(id, length);
+      const between = state.interrupted.get(parent);
+      if (between !== undefined && !(length === id.parts.length && again !== undefined)) {
+        const shared = text({ ...id, parts: id.parts.slice(0, length) });
+        this.say(
+          'split-id',
+          at,
+          `Operations under ${shared} must come one after another, but the one on ${line(between)} comes between. Move them together, or start this id with another text.`,
+        );
+        break;
+      }
+    }
+    const mine = new Set(lengths.map((length) => keyOf(id, length)));
+    for (const parent of state.parents) if (!mine.has(parent) && !state.interrupted.has(parent)) state.interrupted.set(parent, node);
+    for (const parent of mine) {
+      state.parents.add(parent);
+      state.interrupted.delete(parent);
+    }
+    if (!id.dynamic) state.used.set(own, node);
+    // Every branch copies what came before it, so a function with this many ids is read no further.
+    if (state.parents.size > mostIds) state.ended = true;
+  }
+
+  private say(rule: string, at: Expression, message: string): void {
+    if (this.tell) this.report.add(rule, at, message);
+  }
+
+  /** The id an expression makes, when it starts from one this function was given. */
+  private id(node: Expression): Id | undefined {
+    if (node.kind === 'reference') {
+      const local = this.report.local(node);
+      return local && this.ids.get(local);
+    }
+    if (node.kind !== 'binary' || node.op !== '+') return undefined;
+    const left = this.id(node.left);
+    if (left === undefined || left.dynamic) return left;
+    if (node.right.kind === 'literal' && typeof node.right.value === 'string') return { ...left, parts: [...left.parts, node.right.value] };
+    return { ...left, dynamic: true };
+  }
+}
+
+/** Whether a loop's body always leaves the loop, so it runs once at most. */
+function leaves(node: Statement): boolean {
+  return node.kind === 'block' ? node.statements.some(leaves) : node.kind === 'return' || node.kind === 'throw' || node.kind === 'break';
+}
+
+/** Whether code takes operations back, after which their ids are free again. */
+function undoes(body: Block | Expression): boolean {
+  let found = false;
+  walk(body, (node) => {
+    found ||= node.kind === 'reference' && node.name === 'abortFeature';
+  });
+  return found;
+}
