@@ -12,9 +12,11 @@ export interface Hands {
 
 export const pointText = ([x, y, z]: Point) => `[${round(x)}, ${round(y)}, ${round(z)}]`;
 
-/** At most `most` lines, and how to see the rest. */
-export const some = (lines: string[], most: number, rest: string) =>
-  lines.length > most ? [...lines.slice(0, most), `… ${lines.length - most} more. ${rest}`] : lines;
+/** At most `most` lines, one for each of `all`, and how to see the rest. */
+export const some = <T>(all: T[], most: number, rest: string, line: (each: T) => string = String) => [
+  ...all.slice(0, most).map(line),
+  ...(all.length > most ? [`… ${all.length - most} more. ${rest}`.trim()] : []),
+];
 
 const kindNames: Record<DocumentInfo['place'], string> = {
   partStudio: 'Part Studio',
@@ -194,14 +196,18 @@ export async function whatChanged(hands: Hands, info: DocumentInfo, before: Stat
     const made = new Set(added);
     if (made.size > 0 && after.bodies.length <= mostRead) {
       const features = new Map([...after.rows].map(([id, { name }]) => [id, name]));
-      const faces: string[] = [];
+      const faces: { face: Item; on: string }[] = [];
       for (const body of after.bodies) {
         const geometry = await body.read();
         const mine = geometry.faces.filter(({ feature }) => feature !== undefined && made.has(feature));
         if (mine.length > 0) lines.push(`${body.name} is now ${sizeOf(geometry)}`);
-        faces.push(...mine.map((face) => itemLine(hands.refs.name(info.elementId, face), face, features, { on: body.name })));
+        faces.push(...mine.map((face) => ({ face, on: body.name })));
       }
-      if (faces.length > 0) lines.push('new faces:', ...some(faces, 24, 'find with madeBy lists them all.'));
+      if (faces.length > 0)
+        lines.push(
+          'new faces:',
+          ...some(faces, 24, 'find with madeBy lists them all.', ({ face, on }) => itemLine(hands.refs.name(info.elementId, face), face, features, { on })),
+        );
     }
   }
   const news = after.problems.filter((each) => !before.problems.includes(each));

@@ -292,7 +292,7 @@ export const tools: Record<string, Tool> = {
         if (times !== 1) throw new ToolError('not-found', `The old text of edit ${i + 1} is in the code ${times} times, not once. Nothing was written.`);
         text = text.replace(old, () => next);
       }
-      const { version, committed, problems } = await session.call('cadflow.featureStudio.write', { text, version: now.version });
+      const { version, committed, problems } = await session.call('cadflow.featureStudio.write', { text, version: now.version, tab: info.elementId });
       versions.set(info.elementId, version);
       return [
         committed ? `Written to ${info.elementName} and committed.` : `Written to ${info.elementName}, and not committed: it has an error.`,
@@ -357,16 +357,12 @@ export const tools: Record<string, Tool> = {
       if (found.length === 0) return `No ${kind} fits, of ${all.length} ${all.length === 1 ? 'part' : 'parts'} looked at.`;
       return [
         `${found.length} found.`,
-        ...some(
-          found.map(({ item, on, box, far }) =>
-            itemLine(hands.refs.name(info.elementId, item), item, features, {
-              on,
-              ...(item.kind === 'face' && box ? { box: [box.min, box.max] } : {}),
-              ...(far < Infinity ? { away: round(far) } : {}),
-            }),
-          ),
-          limit,
-          'Narrow the search, or raise limit.',
+        ...some(found, limit, 'Narrow the search, or raise limit.', ({ item, on, box, far }) =>
+          itemLine(hands.refs.name(info.elementId, item), item, features, {
+            on,
+            ...(item.kind === 'face' && box ? { box: [box.min, box.max] } : {}),
+            ...(far < Infinity ? { away: round(far) } : {}),
+          }),
         ),
       ].join('\n');
     },

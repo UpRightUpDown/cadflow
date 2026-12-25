@@ -34,14 +34,17 @@ const idKeys = new Set(['id', 'second']);
  */
 export class Refs {
   #byName = new Map<string, { tab: string; item: Item; shape: string }>();
+  #names = new Map<string, string>();
   #next = { face: 1, edge: 1, vertex: 1 };
 
   /** The name of an item, the one it already has while it is the shape it was. */
   name(tab: string, item: Item): string {
     const shape = printOf(item);
-    for (const [name, held] of this.#byName)
-      if (held.tab === tab && held.item.id === item.id && String(held.item.path) === String(item.path) && held.shape === shape) return name;
+    const key = JSON.stringify([tab, item.id, item.path, shape]);
+    const known = this.#names.get(key);
+    if (known !== undefined) return known;
     const name = `${letter[item.kind]}${this.#next[item.kind]++}`;
+    this.#names.set(key, name);
     this.#byName.set(name, { tab, item, shape });
     return name;
   }
