@@ -2086,7 +2086,7 @@ export interface Browser {
    * your package stopping. Never put a client secret in a package: anyone can read its code.
    * @places app
    * @throws declined The person refused the sign-in.
-   * @throws canceled Another sign-in of your package began, or your package stopped.
+   * @throws canceled Another sign-in of your package began.
    * @throws timed-out The person did not finish within ten minutes.
    * @throws not-allowed Your manifest does not name the address's host in `asks.browser`, the address is not HTTPS or HTTP on this computer, or your package asked for ten pages in the last minute.
    * @throws invalid-args The address cannot be read.

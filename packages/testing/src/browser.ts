@@ -8,10 +8,16 @@ import { text } from 'node:stream/consumers';
  */
 export async function browserStandIn(visit: (address: URL) => unknown): Promise<{ address: string; close: () => void }> {
   const server = createServer((request, response) => {
-    void text(request).then((address) => {
+    const open = async () => {
+      const address = new URL(await text(request));
       // The browser has opened: what the person does there takes its own time.
       response.end();
-      return visit(new URL(address));
+      await visit(address);
+    };
+    open().catch((error: unknown) => {
+      // The run goes on to its own end, and closes what it opened.
+      console.error('The stand-in browser could not visit the page:', error);
+      if (!response.writableEnded) response.writeHead(400).end();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
