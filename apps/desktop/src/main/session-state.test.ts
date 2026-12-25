@@ -1,8 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { startLayout } from './arrange.ts';
-import { offScreenBounds, readSession } from './session-state.ts';
+import { offScreenBounds, reachable, readSession } from './session-state.ts';
 
 const screens = [{ x: 0, y: 0, width: 1920, height: 1040 }];
+
+describe('reachable', () => {
+  it('drops the places on a screen that has gone, and keeps the rest', () => {
+    const near = { x: 100, y: 100, width: 800, height: 600 };
+    const far = { ...near, x: 2100 };
+    const saved = {
+      window: { bounds: far, maximized: true },
+      places: [
+        { page: 'a', bounds: near },
+        { page: 'b', bounds: far },
+      ],
+    };
+    const docked = [...screens, { x: 1920, y: 0, width: 1920, height: 1040 }];
+    expect(reachable(saved, docked)).toEqual(saved);
+    expect(reachable(saved, screens)).toEqual({ places: [{ page: 'a', bounds: near }, { page: 'b' }] });
+  });
+});
 
 describe('readSession', () => {
   it('gives back the tabs, the layout and the window as they were saved', () => {
@@ -19,12 +36,14 @@ describe('readSession', () => {
       current: 4,
       sidebar: false,
     };
-    expect(readSession(JSON.stringify({ window, tabs, active: 1, layout, places: [] }), screens)).toEqual({ window, tabs, layout, places: [] });
+    expect(readSession(JSON.stringify({ window, tabs, active: 1, layout, places: [] }))).toEqual({ window, tabs, layout, places: [] });
   });
 
-  it('drops a window that would open off every screen, and keeps the tabs', () => {
-    const saved = { window: { bounds: { x: 4000, y: 80, width: 1200, height: 800 }, maximized: false }, tabs: [], active: 0 };
-    expect(readSession(JSON.stringify(saved), screens)).toEqual({ tabs: [], layout: startLayout(), places: [] });
+  // An unseen run saves these again, so a screen that is away as it starts must not cost the person their places.
+  it('keeps the places on a screen that is away', () => {
+    const bounds = { x: 4000, y: 80, width: 1200, height: 800 };
+    const saved = { window: { bounds, maximized: true }, tabs: [], active: 0, places: [{ page: 'cadflow-package://acme/tabs/parts.html', bounds }] };
+    expect(readSession(JSON.stringify(saved))).toEqual({ window: saved.window, tabs: [], layout: startLayout(), places: saved.places });
   });
 
   it('drops tabs that are not web pages', () => {
@@ -35,28 +54,25 @@ describe('readSession', () => {
       ],
       active: 1,
     };
-    expect(readSession(JSON.stringify(saved), screens)?.tabs).toEqual([{ id: 2, url: 'https://a.example/', title: 'A' }]);
+    expect(readSession(JSON.stringify(saved))?.tabs).toEqual([{ id: 2, url: 'https://a.example/', title: 'A' }]);
   });
 
   it("keeps a package's own tab, which closes at start if its package no longer runs", () => {
     const saved = { tabs: [{ url: 'cadflow-package://acme/tabs/parts.html', title: 'Parts' }], active: 0 };
-    expect(readSession(JSON.stringify(saved), screens)?.tabs).toEqual([{ id: 1, ...saved.tabs[0] }]);
+    expect(readSession(JSON.stringify(saved))?.tabs).toEqual([{ id: 1, ...saved.tabs[0] }]);
   });
 
-  it("keeps a package's tab in a window of its own, and forgets where a window off every screen stood", () => {
+  it("keeps a package's tab in a window of its own, and where each page's window stood", () => {
     const parts = 'cadflow-package://acme/tabs/parts.html';
     const saved = {
       tabs: [{ url: parts, title: 'Parts', window: true, shown: 'cadflow-package://acme/tabs/start.html' }],
       active: 0,
-      places: [
-        { page: parts, bounds: { x: 1300, y: 80, width: 500, height: 600 } },
-        { page: 'cadflow-package://acme/tabs/report.html', bounds: { x: 5000, y: 80, width: 500, height: 600 } },
-      ],
+      places: [{ page: parts, bounds: { x: 1300, y: 80, width: 500, height: 600 } }, { page: 'cadflow-package://acme/tabs/report.html' }],
     };
-    expect(readSession(JSON.stringify(saved), screens)).toEqual({
+    expect(readSession(JSON.stringify(saved))).toEqual({
       tabs: [{ id: 1, ...saved.tabs[0] }],
       layout: startLayout(),
-      places: [saved.places[0], { page: 'cadflow-package://acme/tabs/report.html' }],
+      places: saved.places,
     });
   });
 
@@ -66,7 +82,7 @@ describe('readSession', () => {
       { url: 'https://a.example/', title: 'A' },
       { url: 'https://b.example/', title: 'B' },
     ];
-    expect(readSession(JSON.stringify({ tabs, active: 1 }), screens)?.layout).toEqual(startLayout([2, 3], 2));
+    expect(readSession(JSON.stringify({ tabs, active: 1 }))?.layout).toEqual(startLayout([2, 3], 2));
   });
 
   it('shows the tab that takes the place of a dropped tab that was on screen, as when it closes', () => {
@@ -75,7 +91,7 @@ describe('readSession', () => {
       { url: 'about:blank', title: '' },
       { url: 'https://b.example/', title: 'B' },
     ];
-    expect(readSession(JSON.stringify({ tabs, active: 1 }), screens)?.layout).toEqual(startLayout([1, 3], 3));
+    expect(readSession(JSON.stringify({ tabs, active: 1 }))?.layout).toEqual(startLayout([1, 3], 3));
   });
 
   it('puts the tabs in one pane when the layout is damaged, or cannot name them because ids are missing or repeated', () => {
@@ -88,7 +104,7 @@ describe('readSession', () => {
       { id: 5, url: 'https://a.example/', title: 'A' },
       { id: 6, url: 'https://b.example/', title: 'B' },
     ];
-    const read = (saved: object) => readSession(JSON.stringify({ active: 1, ...saved }), screens);
+    const read = (saved: object) => readSession(JSON.stringify({ active: 1, ...saved }));
     expect(read({ tabs, layout })?.layout).toEqual(layout);
     expect(read({ tabs, layout: { ...layout, spaces: [] } })).toMatchObject({ tabs, layout: startLayout([5, 6], 6) });
     expect(read({ tabs: [{ ...tabs[0], id: 6 }, tabs[1]], layout })).toMatchObject({ tabs: [{ id: 1 }, { id: 2 }], layout: startLayout([1, 2], 2) });
@@ -96,10 +112,10 @@ describe('readSession', () => {
   });
 
   it('starts fresh from a missing or damaged file', () => {
-    expect(readSession(null, screens)).toBeNull();
-    expect(readSession('{"tabs": [', screens)).toBeNull();
-    expect(readSession('{"tabs": 5}', screens)).toBeNull();
-    expect(readSession('{"tabs": [{"id": 0, "url": "https://a.example/", "title": ""}]}', screens)).toBeNull();
+    expect(readSession(null)).toBeNull();
+    expect(readSession('{"tabs": [')).toBeNull();
+    expect(readSession('{"tabs": 5}')).toBeNull();
+    expect(readSession('{"tabs": [{"id": 0, "url": "https://a.example/", "title": ""}]}')).toBeNull();
   });
 });
 

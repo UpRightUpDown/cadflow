@@ -101,6 +101,50 @@ describe('the control server', () => {
     expect(statSync(join(userFolder, 'control.json')).mode & 0o777).toBe(0o600);
   });
 
+  it('tells when a program starts to use it and when none does, whatever connections stay open', async () => {
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-control-'));
+    const heard: boolean[] = [];
+    const operations = new Operations();
+    let finish = () => {};
+    operations.handle(slow, () => new Promise((resolve) => (finish = () => resolve({ text: 'done' }))));
+    const own = await startControlServer({ operations, userFolder, log: () => {}, onUse: (inUse) => heard.push(inUse) });
+    running.push(own);
+    const client = await ControlClient.connect(userFolder);
+    expect(heard).toEqual([]);
+    const call = client.call(slow, { text: 'go' });
+    await vi.waitFor(() => expect(heard).toEqual([true]));
+    finish();
+    await call;
+    expect(heard).toEqual([true, false]);
+    // A program that asks to pair waits for its person, who may take a while.
+    void askToPair(own.port, { name: 'Test agent', access: 'act' }).catch(() => {});
+    await vi.waitFor(() => expect(heard).toEqual([true, false, true]));
+    await client.close();
+  });
+
+  it('is not in use for a call whose program has left, even one that never answers', async () => {
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-control-'));
+    const heard: boolean[] = [];
+    const operations = new Operations();
+    const finish: (() => void)[] = [];
+    operations.handle(slow, () => new Promise((resolve) => finish.push(() => resolve({ text: 'done' }))));
+    operations.handle(echo, (args) => args);
+    running.push(await startControlServer({ operations, userFolder, log: () => {}, onUse: (inUse) => heard.push(inUse) }));
+    const client = await ControlClient.connect(userFolder);
+    void client.call(slow, { text: 'go' }).catch(() => {});
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    await client.close();
+    await vi.waitFor(() => expect(heard).toEqual([true, false]));
+    // Its late answer ends nothing a second time, so the next program's call still counts.
+    const next = await ControlClient.connect(userFolder);
+    running.push(next);
+    void next.call(slow, { text: 'go' }).catch(() => {});
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    finish[0]!();
+    expect(await next.call(echo, { text: 'hi' })).toEqual({ text: 'hi' });
+    expect(heard).toEqual([true, false, true]);
+  });
+
   it('runs operations for a client that holds the token', async () => {
     const { userFolder } = await start();
     const client = await ControlClient.connect(userFolder);

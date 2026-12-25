@@ -47,6 +47,8 @@ export async function startControlServer(options: {
   /** The paired programs. Left out, they are read from the user folder. */
   programs?: Programs;
   log: Log;
+  /** Hears when a program's call or request to pair begins with none under way, and when none is left. */
+  onUse?: (inUse: boolean) => void;
 }): Promise<ControlServer> {
   const { operations, userFolder, log } = options;
   const programs = options.programs ?? new Programs(userFolder);
@@ -66,7 +68,21 @@ export async function startControlServer(options: {
 
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   const pairing = new WebSocketServer({ noServer: true, maxPayload: 4096 });
-  pairing.on('connection', (socket) => servePair(socket, programs, log));
+  pairing.on('connection', (socket) => {
+    socket.once('close', use());
+    servePair(socket, programs, log);
+  });
+  let inUse = 0;
+  // An open connection that asks for nothing is no use: an agent's program keeps its own for days.
+  const use = () => {
+    if (++inUse === 1) options.onUse?.(true);
+    let over = false;
+    return () => {
+      if (over) return;
+      over = true;
+      if (--inUse === 0) options.onUse?.(false);
+    };
+  };
   const held = new Map<WebSocket, { caller: Caller; token: string }>();
   // A program paired for one connection gets exactly one: JSON-RPC only, one socket at a time, and
   // unpaired when it closes, so its pairing ends when that connection does.
@@ -80,7 +96,7 @@ export async function startControlServer(options: {
         if (oneConnection(caller)) unpair(programs, caller.program!, log);
       });
     }
-    serveRpc(socket, operations, caller, token, programs, log);
+    serveRpc(socket, operations, caller, token, programs, log, use);
   });
 
   const http = createServer((request, response) => {
@@ -91,6 +107,7 @@ export async function startControlServer(options: {
     }
     if (new URL(request.url ?? '/', 'http://127.0.0.1').pathname !== '/mcp') return reply(response, 404, 'Not found.');
     if (oneConnection(caller)) return reply(response, 403, 'A program paired for one connection uses that JSON-RPC connection only.');
+    response.once('close', use());
     // The answer has gone out once the response closes, finished or cut.
     const sent = new Promise((resolve) => response.once('close', resolve));
     void answering(sent, () => serveMcp(request, response, operations, caller, programs, log));
@@ -238,9 +255,20 @@ function servePair(socket: WebSocket, programs: Programs, log: Log): void {
   });
 }
 
-function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, token: string | undefined, programs: Programs, log: Log): void {
+function serveRpc(
+  socket: WebSocket,
+  operations: Operations,
+  caller: Caller,
+  token: string | undefined,
+  programs: Programs,
+  log: Log,
+  use: () => () => void,
+): void {
   log('info', caller.program ? 'A paired program connected over JSON-RPC.' : 'A program connected over JSON-RPC.');
   const send = (message: RpcResponse) => socket.send(JSON.stringify(message));
+  // A call can wait on Onshape for ever. Once its program has left, nobody is using cadflow for it.
+  const uses = new Set<() => void>();
+  socket.once('close', () => uses.forEach((used) => used()));
   socket.on('message', (data) => {
     let json: unknown;
     try {
@@ -262,7 +290,9 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, tok
     // The answer has gone out once it is queued: the socket sends it before it closes, so closing
     // never waits for a program to read it. A socket left unread ends at its own close timeout.
     let sent = () => {};
-    const answer = (message: RpcResponse) => (send(message), sent());
+    const used = use();
+    uses.add(used);
+    const answer = (message: RpcResponse) => (uses.delete(used), used(), send(message), sent());
     void answering(new Promise<void>((resolve) => (sent = resolve)), () => operations.call(method, params, caller)).then(
       (result) => answer({ jsonrpc: '2.0', id, result }),
       (error: unknown) => {

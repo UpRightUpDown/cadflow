@@ -9,7 +9,7 @@ import { Session, ToolError } from './session.ts';
 import { type Answer, type Tool, tools } from './tools.ts';
 
 // A client cuts text past 2,000 characters or so, here and in a tool's description.
-const instructions = `cadflow is a browser for Onshape, and these tools work in the document on the person's screen.
+const instructions = `cadflow is a browser for Onshape, and these tools work in the document open in it. When cadflow is closed, your first call starts it out of sight with the tabs it had open last, and the person sees your work once they open it.
 
 Start with outline. Then work in small steps, and check each one: plan the sizes and where the origin is, make one change, read what it answers, look at it, and measure what has to be right. A picture shows a mistake; only a measurement shows a size.
 
@@ -29,6 +29,8 @@ export interface AgentOptions {
   name?: string;
   /** A paired program's token to use instead of pairing. */
   token?: string;
+  /** Starts cadflow out of sight when it is not running, and settles once it answers. */
+  start?: () => Promise<void>;
   /** How long a call takes before it answers that it is still going, in milliseconds. */
   patience?: number;
 }
@@ -86,7 +88,7 @@ interface Turn {
  */
 export async function serveAgent(transport: Transport, options: AgentOptions): Promise<void> {
   // Under a minute, which is when the first of the clients gives up.
-  const { userFolder, name, token, patience = 50_000 } = options;
+  const { userFolder, name, token, start: startCadflow, patience = 50_000 } = options;
   const server = new Server({ name: 'cadflow', version: '1' }, { capabilities: { tools: {} }, instructions });
   let hands: Hands | undefined;
   let going: { tool: string; work: Promise<CallToolResult> } | null = null;
@@ -98,7 +100,12 @@ export async function serveAgent(transport: Transport, options: AgentOptions): P
     const client = server.getClientVersion();
     // One line of at most 60 characters, as cadflow takes a name.
     const called = (name ?? client?.title ?? client?.name ?? 'An agent').replaceAll(/\s+/g, ' ').trim().slice(0, 60) || 'An agent';
-    return { session: new Session({ userFolder, name: called, ...(token ? { token } : {}) }), refs: new Refs(), versions: new Map(), features: new Map() };
+    return {
+      session: new Session({ userFolder, name: called, ...(token ? { token } : {}), ...(startCadflow ? { start: startCadflow } : {}) }),
+      refs: new Refs(),
+      versions: new Map(),
+      features: new Map(),
+    };
   };
 
   const answerOf = async (call: { tool: string; work: Promise<CallToolResult> }, { until, canceled }: Turn): Promise<CallToolResult> => {
@@ -108,10 +115,10 @@ export async function serveAgent(transport: Transport, options: AgentOptions): P
     if (answer) return answer;
     if (canceled.aborted && tools[call.tool]!.reads) void call.work.then(() => going === call && (going = null));
     const why = hands!.session.asking
-      ? 'cadflow is asking the person to pair you. Tell them to click Pair on its Programs screen.'
+      ? 'cadflow is asking the person to pair you. Tell them to click Pair on its Programs screen, and to open cadflow if they do not see it.'
       : tools[call.tool]!.reads
         ? 'Onshape has not answered yet.'
-        : 'cadflow may be asking the person to allow it, in a bar under the address bar: tell them.';
+        : 'cadflow may be asking the person to allow it, in a bar under the address bar: tell them, and to open cadflow if they do not see it.';
     return { content: [{ type: 'text', text: `${call.tool} is still going. ${why} Then call wait for its answer. Do not call ${call.tool} again.` }] };
   };
 

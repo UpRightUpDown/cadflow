@@ -20,6 +20,7 @@ import { channels } from '@cadflow/contracts/channels';
 import { eventsRead } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
+import { backgroundSwitch } from '@cadflow/contracts/launch';
 import { readTestRun } from '@cadflow/contracts/test-run';
 import type { JsonObject } from '@cadflow/contracts/page';
 import {
@@ -57,6 +58,7 @@ import { linkLauncher } from './command-line.ts';
 import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
 import { pickInDialog } from './host-pick.ts';
+import { Background } from './background.ts';
 import { openBrowser } from './open-browser.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
@@ -64,7 +66,7 @@ import { registerRuns } from './runs.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { packageTabSchemeEntry, startPackageTabs } from './package-tabs.ts';
-import { offScreenBounds, readSessionFile } from './session-state.ts';
+import { offScreenBounds, reachable, readSessionFile } from './session-state.ts';
 import { serveShellPages, shellSchemeEntry } from './shell-pages.ts';
 import { ShellWindow } from './shell-window.ts';
 import { tabOf } from './tabs.ts';
@@ -90,9 +92,11 @@ const testRun = (() => {
     return process.exit(1);
   }
 })();
+// A program started this one to work in while nobody has cadflow open.
+const inBackground = app.commandLine.hasSwitch(backgroundSwitch);
 // A run a test or an agent started keeps its window off screen (see ShellWindow); a person's own
 // start never does.
-let unseen = testRun.hidden === true;
+let unseen = testRun.hidden === true || inBackground;
 if (testRun.theme) nativeTheme.themeSource = testRun.theme;
 // DevTools reach every page, the Onshape session among them, so an installed cadflow never opens
 // them, whoever started it. A run from source is a developer's.
@@ -108,6 +112,8 @@ if (!app.requestSingleInstanceLock({ hidden: unseen })) {
 
 // Set once the first window is up.
 let started = false;
+// A person opened cadflow while an unseen run was still starting, so its window is theirs.
+let wanted = false;
 
 // Electron takes these once, before the app is ready.
 protocol.registerSchemesAsPrivileged([packageTabSchemeEntry, shellSchemeEntry]);
@@ -119,13 +125,9 @@ const firstRun = isNew(folder);
 // each other. A second start ends here before it reads the folder; a person's hands over to the
 // first, which comes to the front as it does for one on the same profile, and an unseen run's only
 // looks, so a test never takes over a person's window. If the hold itself fails, cadflow runs.
-const held = await holdUserFolder(
-  folder,
-  () => {
-    if (started && !quitting) bringForward();
-  },
-  !unseen,
-).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+const held = await holdUserFolder(folder, () => openedByPerson(), !unseen).catch((error: unknown) =>
+  error instanceof Error ? error : new Error(String(error)),
+);
 if (held === null) {
   console.error(`cadflow is already open on the user folder ${folder}${unseen ? '.' : ', so it came to the front.'}`);
   app.exit(0);
@@ -408,19 +410,23 @@ const keys = new KeyInput({
 // The tabs as last listed, so a change to them can be told to outside control as events.
 let listed: Tab[] = [];
 
-function openWindow(): ShellWindow {
-  const screens = screen.getAllDisplays().map((display) => display.bounds);
-  const saved = readSessionFile(
-    sessionFile,
-    screen.getAllDisplays().map((display) => display.workArea),
+const workAreas = () => screen.getAllDisplays().map((display) => display.workArea);
+const offScreen = () =>
+  offScreenBounds(
+    { width: 1280, height: 800 },
+    screen.getAllDisplays().map((display) => display.bounds),
   );
+
+function openWindow(): ShellWindow {
+  const saved = readSessionFile(sessionFile);
+  const { window: place, places } = reachable({ window: saved?.window, places: saved?.places ?? [] }, workAreas());
   placeAtStart = saved?.window;
   placesAtStart = new Map((saved?.places ?? []).map((place) => [place.page, place.bounds]));
   const opened = new ShellWindow({
-    bounds: unseen ? undefined : saved?.window?.bounds,
-    maximized: unseen ? undefined : saved?.window?.maximized,
+    bounds: unseen ? undefined : place?.bounds,
+    maximized: unseen ? undefined : place?.maximized,
     // A run an agent starts works off screen, so it never covers or takes the focus from a person.
-    ...(unseen ? { unseen: offScreenBounds({ width: 1280, height: 800 }, screens) } : {}),
+    ...(unseen ? { unseen: offScreen() } : {}),
     hidden: settings.get('shell.hidden') === true,
     onContents: (contents) => {
       keys.attach(contents);
@@ -487,7 +493,7 @@ function openWindow(): ShellWindow {
     return own === null || packages.runs(own.id);
   };
   const restoring = settings.get('tabs.restore') === true && saved !== null;
-  opened.tabs.restore(restoring ? saved.tabs.filter(kept) : [], restoring ? saved.layout : undefined, saved?.places);
+  opened.tabs.restore(restoring ? saved.tabs.filter(kept) : [], restoring ? saved.layout : undefined, places);
   if (opened.tabs.count === 0) void opened.tabs.open(String(settings.get('tabs.home')));
   opened.window.on('close', () => saveSession(opened));
   opened.window.on('closed', () => {
@@ -629,6 +635,7 @@ ipcMain.handle(channels.call, async (event, request: unknown): Promise<CallAnswe
 });
 
 let control: ControlServer | null = null;
+let background: Background | null = null;
 
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
@@ -636,8 +643,17 @@ void app.whenReady().then(async () => {
   startPackageTabs(packages);
   keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
   openWindow();
-  if (firstRun) tour.start();
   started = true;
+  if (inBackground) {
+    background = new Background(() => app.quit());
+    // A monitor plugged in later could reach where an unseen window stands.
+    const away = () => void (unseen && shell?.moveUnseen(offScreen()));
+    screen.on('display-added', away);
+    screen.on('display-removed', away);
+    screen.on('display-metrics-changed', away);
+    if (mac) app.dock?.hide();
+  } else if (firstRun) tour.start();
+  if (wanted) bringForward();
   schedule.turn(settings.get('updates.automatic') === true);
   try {
     control = await startControlServer({
@@ -645,6 +661,7 @@ void app.whenReady().then(async () => {
       userFolder: folder,
       programs,
       log: (level, message) => log.write(level, 'control', message),
+      onUse: (inUse) => background?.use(inUse),
     });
   } catch (error) {
     // Onshape keeps working without outside control.
@@ -660,29 +677,40 @@ void app.whenReady().then(async () => {
   }
 });
 
-// A start that comes before the first window brings nothing forward: the window comes up as its
-// own start asked, on screen or off.
 app.on('second-instance', (_event, _argv, _directory, start) => {
-  if (started && !quitting && !(start as { hidden?: boolean } | null)?.hidden) bringForward();
+  if (!(start as { hidden?: boolean } | null)?.hidden) openedByPerson();
 });
+
+function openedByPerson(): void {
+  if (!started) wanted = true;
+  else if (!quitting) bringForward();
+}
 
 function bringForward(): void {
   // A person starting cadflow on a profile an unseen run holds gets that window as their own.
   const wasUnseen = unseen;
   unseen = false;
+  background?.end();
   const window = shell?.window;
   if (!window) return void openWindow();
   if (window.isMinimized()) window.restore();
   if (wasUnseen) {
-    shell!.takeOver(placesAtStart);
-    window.setSkipTaskbar(false);
-    window.center();
+    // A screen may have gone since the start, as when a laptop left its dock.
+    const saved = { window: placeAtStart, places: [...placesAtStart].map(([page, bounds]) => ({ page, bounds })) };
+    const { window: place, places } = reachable(saved, workAreas());
+    shell!.takeOver(place, new Map(places.map((each) => [each.page, each.bounds])));
+    if (inBackground) {
+      if (mac) void app.dock?.show();
+      if (firstRun) tour.start();
+    }
   }
   window.focus();
 }
 
+// On macOS, opening an app that runs starts no second one: it tells the first.
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) openWindow();
+  if (started && !quitting && unseen && inBackground) bringForward();
+  else if (BrowserWindow.getAllWindows().length === 0) openWindow();
 });
 
 app.on('window-all-closed', () => {

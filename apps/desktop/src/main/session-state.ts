@@ -48,13 +48,22 @@ function onScreen(bounds: Rect, screens: readonly Rect[]): boolean {
   return screens.some((s) => bounds.x + bounds.width - 100 > s.x && bounds.x + 100 < s.x + s.width && bounds.y >= s.y - 8 && bounds.y < s.y + s.height - 40);
 }
 
+/** The places a person can still reach on these screens. A window whose screen has gone still opens, at a new place. */
+export function reachable({ window, places }: Pick<Session, 'window' | 'places'>, screens: readonly Rect[]): Pick<Session, 'window' | 'places'> {
+  return {
+    ...(window && onScreen(window.bounds, screens) ? { window } : {}),
+    places: places.map(({ page, bounds }) => (bounds && onScreen(bounds, screens) ? { page, bounds } : { page })),
+  };
+}
+
 /**
  * The tabs, layout and window cadflow had when it last closed, from `session.json` in the profile.
  * It sits in the profile, not the user folder, because a window's place belongs to one computer.
  * The layout names tabs that did not come back, such as a page that is not on the web; Tabs.restore
- * makes it fit the tabs that did.
+ * makes it fit the tabs that did. A place may be on a screen that is away: `reachable` leaves it out
+ * where a window opens, and an unseen run saves it again for when the screen is back.
  */
-export function readSession(text: string | null, screens: readonly Rect[]): Session | null {
+export function readSession(text: string | null): Session | null {
   if (text === null) return null;
   let parsed: z.infer<typeof session>;
   try {
@@ -73,11 +82,8 @@ export function readSession(text: string | null, screens: readonly Rect[]): Sess
   // Else the tabs share one pane, showing the tab that was on screen, or the one that takes its
   // place as it is dropped, as when it closes.
   const shown = strip[Math.min(all.slice(0, parsed.active).filter(web).length, strip.length - 1)];
-  const window = parsed.window && onScreen(parsed.window.bounds, screens) ? parsed.window : undefined;
-  // A package window whose screen has gone still opens in a window, at a new place.
-  const places = parsed.places.map(({ page, bounds }) => (bounds && onScreen(bounds, screens) ? { page, bounds } : { page }));
   return {
-    ...(window ? { window } : {}),
+    ...(parsed.window ? { window: parsed.window } : {}),
     tabs,
     layout: saved?.success
       ? saved.data
@@ -85,18 +91,18 @@ export function readSession(text: string | null, screens: readonly Rect[]): Sess
           strip.map((each) => each.id),
           shown?.id,
         ),
-    places,
+    places: parsed.places,
   };
 }
 
-export function readSessionFile(path: string, screens: readonly Rect[]): Session | null {
+export function readSessionFile(path: string): Session | null {
   let text: string | null = null;
   try {
     text = readFileSync(path, 'utf8');
   } catch {
     // The first run has none.
   }
-  return readSession(text, screens);
+  return readSession(text);
 }
 
 /** A place of that size left of every screen, for a window that runs unseen. */

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { controlFileName, type ControlFile } from '@cadflow/contracts/control';
+import { backgroundSwitch } from '@cadflow/contracts/launch';
 import { checkTestRun, readTestRun, testRunVariable, type TestRun } from '@cadflow/contracts/test-run';
 import { samePath } from '@cadflow/runtime/user-folder';
 import { connectIfRunning, type ControlClient } from './client.ts';
@@ -19,6 +20,8 @@ interface Launched {
 
 // Long enough for a slow first start; it only bounds a launch that will never succeed.
 const longestStart = 60_000;
+// How long a start that ended because another cadflow is starting waits for that one to answer.
+const longestHandOver = 15_000;
 
 // The app to start: CADFLOW_APP names an installed cadflow; otherwise this repository's built app,
 // run by its Electron.
@@ -77,6 +80,11 @@ export async function launch(options: {
   detached: boolean;
   /** Shows the window of a run from source, which otherwise works off screen. */
   show?: boolean;
+  /**
+   * Starts cadflow for a program rather than a person, installed or not: it works off screen until a
+   * person opens it, and closes once no program has used it for a while.
+   */
+  background?: boolean;
   /** What a test run asks of the app, such as a stand-in for GitHub. */
   test?: TestRun;
   env?: NodeJS.ProcessEnv;
@@ -96,7 +104,8 @@ export async function launch(options: {
     return await new Promise<Launched>((resolve, reject) => {
       // Windows stops drawing a window it thinks is covered, such as on a locked screen, and a tab
       // that is not drawn cannot be pictured, so a launched app keeps drawing, shown or not.
-      const child = spawn(command, [...args, ...(options.args ?? []), '--disable-features=CalculateNativeWinOcclusion'], {
+      const own = options.background ? [`--${backgroundSwitch}`] : [];
+      const child = spawn(command, [...args, ...(options.args ?? []), ...own, '--disable-features=CalculateNativeWinOcclusion'], {
         env: childEnv(env, options),
         detached,
         stdio: 'ignore',
@@ -109,15 +118,21 @@ export async function launch(options: {
       // After a failed start, or when the app is to outlive the caller, the caller must not wait
       // for the app to close.
       let settled = false;
+      let handOver: NodeJS.Timeout | undefined;
       const finish = (outcome: () => void, started = false) => {
         settled = true;
         clearTimeout(timer);
+        clearTimeout(handOver);
         child.off('exit', exited);
         if (detached || !started) child.unref();
         outcome();
       };
-      const exited = (code: number | null) =>
-        finish(() => reject(new Error(`cadflow exited (code ${code}) before it was ready. See ${join(userFolder, 'logs')}.`)));
+      const exited = (code: number | null) => {
+        const failed = () => finish(() => reject(new Error(`cadflow exited (code ${code}) before it was ready. See ${join(userFolder, 'logs')}.`)));
+        // Two agents may start it at once. The later start ends at once, and the first soon answers.
+        if (options.background && code === 0) handOver = setTimeout(failed, longestHandOver);
+        else failed();
+      };
       child.once('exit', exited);
       child.once('error', (error) => finish(() => reject(error)));
       // The app writes the control file once its server listens; it is written whole, by rename.

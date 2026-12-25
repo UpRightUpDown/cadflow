@@ -2,20 +2,22 @@
 // input and output as an agent's program runs it. The first call waits while the person pairs it. A
 // change waits for the person, who refuses one and then always allows. The agent writes a custom
 // feature with a mistake, is told the line, mends it, adds the feature on a face it found, measures
-// what it made, looks at it, and takes it back with one undo. After cadflow starts again, the same
-// agent opens the document and goes on without being paired again.
+// what it made, looks at it, and takes it back with one undo. Once the person closes cadflow, the
+// agent's next call starts it off screen, and the agent opens the document and goes on without being
+// paired again.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { tabsOpen } from '@cadflow/contracts/operations';
+import { appQuit, tabsOpen } from '@cadflow/contracts/operations';
 import { programsList } from '@cadflow/contracts/programs';
+import { connectIfRunning } from '@cadflow/control/client';
 import { findPage, isOverlayPage, isShellPage, type Page } from '../src/devtools.ts';
 import { keepPicture, saw } from '../src/evidence.ts';
 import { button, press } from '../src/input.ts';
-import { launchApp, launchOnshape } from '../src/launcher.ts';
+import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
 const boss = `FeatureScript 3132;
@@ -67,7 +69,7 @@ try {
   await agent.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [join(import.meta.dirname, '../../control/bin/cadflow.ts'), 'mcp', '--user-folder', app.userFolder],
+      args: [join(import.meta.dirname, '../../control/bin/cadflow.ts'), 'mcp', '--user-folder', app.userFolder, '--profile', profile],
       stderr: 'inherit',
     }),
   );
@@ -142,13 +144,17 @@ try {
   assert.match(gone.text, /^stale-name: /);
   saw(`${undone}\n${gone.text}`);
 
-  // cadflow starts again on another port: the agent finds it, and is still paired.
+  // The person closes cadflow: the agent's next call starts it where nobody sees it, and it is still paired.
   opened.splice(0).forEach((page) => page.close());
   await app.quit();
   quit = () => Promise.resolve();
-  assert.match((await ask('outline')).text, /^not-running: /);
-  const again = await launchApp({ run: app.run });
-  quit = again.quit;
+  const woken = await ask('outline');
+  const again = await connectIfRunning(app.userFolder);
+  assert.ok(again, `The agent's call started cadflow: ${woken.text}`);
+  quit = async () => {
+    await again.client.call(appQuit, {});
+    await again.client.closed;
+  };
   // The run's branch went as cadflow quit, so the agent reads the scratch document itself.
   const after = await poll('the agent to find cadflow again', async () => {
     const { text } = await ask('open', { url: process.env.CADFLOW_SCENARIO_DOCUMENT! });
@@ -159,7 +165,12 @@ try {
   assert.equal(programs.length, 1);
   const still = await works('find', { facing: '+z', limit: 1 });
   assert.match(still, /^\d+ found\.\nF\d+ /);
-  saw(`After cadflow started again, the agent opened the document: ${after}\n${still}`);
+  const look = await ask('look', { views: ['isometric'] });
+  assert.equal(look.pictures.length, 1, look.text);
+  const unseen = join(app.run, 'pictures', 'agent-sees-in-background.png');
+  writeFileSync(unseen, Buffer.from(look.pictures[0]!, 'base64'));
+  keepPicture(unseen);
+  saw(`The agent started cadflow off screen and opened the document: ${after}\n${still}`);
 } finally {
   opened.forEach((page) => page.close());
   await agent.close();
