@@ -34,6 +34,8 @@ export interface SessionOptions {
   name: string;
   /** A paired program's token to use instead of pairing. */
   token?: string;
+  /** Starts cadflow out of sight when it is not running, and settles once it answers. */
+  start?: () => Promise<void>;
 }
 
 /**
@@ -111,8 +113,12 @@ export class Session {
     const left = () => new ToolError('lost', 'The agent left.');
     if (this.#ended.signal.aborted && !(this.#puttingBack && this.#connection)) throw left();
     if (this.#connection) return this.#connection;
-    const { userFolder, token: given } = this.#options;
+    const { userFolder, token: given, start } = this.#options;
     const off = () => new ToolError('not-running', 'cadflow is not running. Ask the person to open it, then call this again.');
+    await start?.().catch((error: unknown) => {
+      throw new ToolError('not-running', `cadflow could not start: ${line(error instanceof Error ? error.message : String(error))} Tell the person.`);
+    });
+    if (this.#ended.signal.aborted) throw left();
     const port = readPort(userFolder);
     if (port === null) throw off();
     const open = async (token: string) => {
@@ -257,7 +263,12 @@ export class Session {
       const code = error instanceof ToolError || error instanceof CadflowError ? error.code : '';
       if (code === 'not-on-screen' || code === 'tab-not-found')
         throw new ToolError('moved', "The person went to another of cadflow's tabs. Call outline to work in the one on screen now, or ask them to go back.");
-      if (code === 'not-available') throw new ToolError('no-document', 'The tab on screen shows no Onshape document. Open one with open.');
+      if (code === 'not-available') {
+        const { tabs } = await this.run(tabsList, {});
+        if (tabs.some(({ id, url }) => id === tab && /^https:\/\/([\w-]+\.)*onshape\.com\/signin\b/.test(url)))
+          throw new ToolError('signed-out', 'cadflow is signed out of Onshape. Ask the person to open cadflow and sign in, then call this again.');
+        throw new ToolError('no-document', 'The tab on screen shows no Onshape document. Open one with open.');
+      }
       throw error;
     }
   }

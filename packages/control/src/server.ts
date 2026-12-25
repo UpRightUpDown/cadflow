@@ -47,6 +47,8 @@ export async function startControlServer(options: {
   /** The paired programs. Left out, they are read from the user folder. */
   programs?: Programs;
   log: Log;
+  /** Hears when a first program connects and when the last one has gone. */
+  onUse?: (inUse: boolean) => void;
 }): Promise<ControlServer> {
   const { operations, userFolder, log } = options;
   const programs = options.programs ?? new Programs(userFolder);
@@ -66,13 +68,23 @@ export async function startControlServer(options: {
 
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   const pairing = new WebSocketServer({ noServer: true, maxPayload: 4096 });
-  pairing.on('connection', (socket) => servePair(socket, programs, log));
+  pairing.on('connection', (socket) => {
+    socket.once('close', use());
+    servePair(socket, programs, log);
+  });
+  let inUse = 0;
+  // Tells when the first program comes and the last one goes.
+  const use = () => {
+    if (++inUse === 1) options.onUse?.(true);
+    return () => void (--inUse === 0 && options.onUse?.(false));
+  };
   const held = new Map<WebSocket, { caller: Caller; token: string }>();
   // A program paired for one connection gets exactly one: JSON-RPC only, one socket at a time, and
   // unpaired when it closes, so its pairing ends when that connection does.
   const oneConnection = (caller: Caller) => caller.program !== undefined && programs.list().find((p) => p.id === caller.program)?.lasts === 'connection';
   const connected = (caller: Caller) => [...held.values()].some((h) => h.caller.program === caller.program);
   sockets.on('connection', (socket: WebSocket, caller: Caller, token: string) => {
+    socket.once('close', use());
     if (caller.program) {
       held.set(socket, { caller, token });
       socket.once('close', () => {
@@ -91,6 +103,7 @@ export async function startControlServer(options: {
     }
     if (new URL(request.url ?? '/', 'http://127.0.0.1').pathname !== '/mcp') return reply(response, 404, 'Not found.');
     if (oneConnection(caller)) return reply(response, 403, 'A program paired for one connection uses that JSON-RPC connection only.');
+    response.once('close', use());
     // The answer has gone out once the response closes, finished or cut.
     const sent = new Promise((resolve) => response.once('close', resolve));
     void answering(sent, () => serveMcp(request, response, operations, caller, programs, log));

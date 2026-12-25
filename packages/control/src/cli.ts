@@ -1,7 +1,8 @@
+import { execFile } from 'node:child_process';
 import { existsSync, globSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { eventsRead, outsideEventName, packageEventName, type OutsideEvent } from '@cadflow/contracts/events';
 import {
   appQuit,
@@ -25,7 +26,7 @@ import { windowScreenshot } from '@cadflow/contracts/shell';
 import type { Finding } from '@cadflow/featurescript/report';
 import { samePath, userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
 import { BuildError, buildPackage, createProject, isSourceProject, notSource, packProblem, sourceState, type Built } from './build.ts';
-import { askToPair, ControlClient, ControlError } from './client.ts';
+import { askToPair, connectIfRunning, ControlClient, ControlError } from './client.ts';
 import { readControlFile } from './control-file.ts';
 import { applyMerge, copySource, CopyError, reviewMerge, type CopyAnswer, type MergeAnswer, type MergeReview } from './copy.ts';
 import { printable } from './three-way.ts';
@@ -40,7 +41,9 @@ interface Output {
 const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
 
   launch [--url <url>] [--profile <dir>]  Start cadflow and wait until it answers. Run from
-         [--show]                        source, it works off screen unless --show is given
+         [--show] [--background]         source, it works off screen unless --show is given.
+                                         --background starts any cadflow off screen until you
+                                         open it, and closes it once no program uses it
   tabs list                               List the open tabs
   tabs open <url>                         Open a page in a new tab
   tabs switch <id>                        Show a tab
@@ -89,10 +92,11 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
          --out <file.html>                a browser. --name says which feature, by its constant or
          [--name <feature>]               its Feature Type Name, when the file has several
   call <operation> [<json arguments>]     Run any operation by name
-  mcp [--name <name>]                     Give an AI agent tools for CAD over MCP, on its standard
+  mcp [--name <name>] [--profile <dir>]   Give an AI agent tools for CAD over MCP, on its standard
                                           input and output. The agent's own settings run this. It
                                           asks to pair the first time, under its own name or the
-                                          one given, and finds cadflow again after a restart
+                                          one given. When cadflow is closed, it starts it off
+                                          screen
   pair <name> [--access read|act|full]    Ask cadflow to pair a program, and print its own token
                                           once you approve it on the Programs screen. Read
                                           access is the default
@@ -112,6 +116,7 @@ const options = {
   tab: { type: 'string' },
   window: { type: 'boolean', default: false },
   show: { type: 'boolean', default: false },
+  background: { type: 'boolean', default: false },
   follow: { type: 'boolean', default: false },
   grep: { type: 'string' },
   name: { type: 'string' },
@@ -409,6 +414,20 @@ async function built(build: Promise<Built>, io: Output, json: boolean): Promise<
   }
 }
 
+/**
+ * Starts cadflow off screen unless it runs, through a `cadflow launch` of its own. That one ends once
+ * cadflow answers, so cadflow is no child of the agent's: an agent that is ended with all it started
+ * would otherwise take cadflow with it, and lose the person's session.
+ */
+async function startInBackground(folder: string, profile: string | undefined): Promise<void> {
+  const running = await connectIfRunning(folder);
+  if (running) return void running.client.close();
+  const args = [process.argv[1]!, 'launch', '--background', '--user-folder', folder, ...(profile ? ['--profile', resolve(profile)] : [])];
+  await promisify(execFile)(process.execPath, args, { windowsHide: true }).catch((error: { stderr?: string; message: string }) => {
+    throw new Error(error.stderr?.trim() || error.message);
+  });
+}
+
 /** Runs one command line and answers with the exit code: 0 done, 1 failed, 2 used wrongly. */
 export async function main(argv: string[], io: Output, home = homedir()): Promise<number> {
   let json = false;
@@ -442,8 +461,9 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
     const [command, sub, arg] = positionals;
 
     if (command === 'launch') {
+      if (values.show && values.background) throw new UsageError('Give --show or --background, one of them.');
       const profile = values.profile ? resolve(values.profile) : profileFor(folder, defaultFolder);
-      const launched = await launch({ userFolder: folder, profile, detached: true, show: values.show });
+      const launched = await launch({ userFolder: folder, profile, detached: true, show: values.show, background: values.background });
       client = launched.client;
       const tab = values.url ? (await client.call(tabsOpen, { url: values.url })).tab : undefined;
       const already = launched.child === null;
@@ -579,7 +599,8 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       // An agent that ends closes this program's input, which the transport does not take as its end.
       process.stdin.once('end', () => void transport.close());
       const token = process.env.CADFLOW_TOKEN;
-      await serveAgent(transport, { userFolder: folder, ...(values.name ? { name: values.name } : {}), ...(token ? { token } : {}) });
+      const start = () => startInBackground(folder, values.profile);
+      await serveAgent(transport, { userFolder: folder, start, ...(values.name ? { name: values.name } : {}), ...(token ? { token } : {}) });
     } else if (command === 'copy' && sub && arg) {
       if (!values.id) throw new UsageError('Give the copy an id of its own with --id, such as --id mine.edges.');
       const answer = copySource({ from: sub, to: arg, id: values.id, ...(values.name ? { name: values.name } : {}), userFolder: folder });

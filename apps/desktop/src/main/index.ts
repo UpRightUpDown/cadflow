@@ -20,6 +20,7 @@ import { channels } from '@cadflow/contracts/channels';
 import { eventsRead } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
+import { backgroundSwitch } from '@cadflow/contracts/launch';
 import { readTestRun } from '@cadflow/contracts/test-run';
 import type { JsonObject } from '@cadflow/contracts/page';
 import {
@@ -57,6 +58,7 @@ import { linkLauncher } from './command-line.ts';
 import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
 import { pickInDialog } from './host-pick.ts';
+import { Background } from './background.ts';
 import { openBrowser } from './open-browser.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
@@ -90,9 +92,11 @@ const testRun = (() => {
     return process.exit(1);
   }
 })();
+// A program started this one to work in while nobody has cadflow open.
+const inBackground = app.commandLine.hasSwitch(backgroundSwitch);
 // A run a test or an agent started keeps its window off screen (see ShellWindow); a person's own
 // start never does.
-let unseen = testRun.hidden === true;
+let unseen = testRun.hidden === true || inBackground;
 if (testRun.theme) nativeTheme.themeSource = testRun.theme;
 // DevTools reach every page, the Onshape session among them, so an installed cadflow never opens
 // them, whoever started it. A run from source is a developer's.
@@ -629,6 +633,7 @@ ipcMain.handle(channels.call, async (event, request: unknown): Promise<CallAnswe
 });
 
 let control: ControlServer | null = null;
+let background: Background | null = null;
 
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
@@ -638,6 +643,7 @@ void app.whenReady().then(async () => {
   openWindow();
   if (firstRun) tour.start();
   started = true;
+  if (inBackground && unseen) background = new Background(() => app.quit());
   schedule.turn(settings.get('updates.automatic') === true);
   try {
     control = await startControlServer({
@@ -645,6 +651,7 @@ void app.whenReady().then(async () => {
       userFolder: folder,
       programs,
       log: (level, message) => log.write(level, 'control', message),
+      onUse: (inUse) => background?.use(inUse),
     });
   } catch (error) {
     // Onshape keeps working without outside control.
@@ -670,6 +677,7 @@ function bringForward(): void {
   // A person starting cadflow on a profile an unseen run holds gets that window as their own.
   const wasUnseen = unseen;
   unseen = false;
+  background?.end();
   const window = shell?.window;
   if (!window) return void openWindow();
   if (window.isMinimized()) window.restore();

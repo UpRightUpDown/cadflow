@@ -206,9 +206,9 @@ afterEach(async () => {
 
 const runOn = (port: number) => writeFileSync(join(folder, 'port.json'), JSON.stringify({ port }));
 
-async function agent(patience = 5000, leave?: AbortSignal) {
+async function agent(patience = 5000, leave?: AbortSignal, start?: () => Promise<void>) {
   const [ours, theirs] = InMemoryTransport.createLinkedPair();
-  void serveAgent(theirs, { userFolder: folder, patience });
+  void serveAgent(theirs, { userFolder: folder, patience, ...(start ? { start } : {}) });
   const client = new Client({ name: 'test-agent', title: 'Test agent', version: '1' });
   await client.connect(ours);
   clients.push(client);
@@ -298,6 +298,37 @@ test('only a .fs file on this computer is read or written, never through a link'
   ] as const)
     expect(await call(tool, { ...args, file: link })).toMatch(/^ERROR failed: .*it is a link or a folder, not a file/);
   expect(state.text).toBe('one\ntwo\n');
+});
+
+test('an agent starts cadflow when it is closed, and again once it closed meanwhile', async () => {
+  const { answer } = studio();
+  let fake: Awaited<ReturnType<typeof fakeCadflow>> | undefined;
+  let starts = 0;
+  const start = async () => {
+    if (fake) return;
+    starts += 1;
+    fake = await fakeCadflow({ answer });
+    runOn(fake.port);
+  };
+  const call = await agent(5000, undefined, start);
+  expect(await call('outline')).toContain('Part Studio 1');
+  expect(await call('outline')).toContain('Part Studio 1');
+  expect(starts).toBe(1);
+  await fake!.close();
+  fake = undefined;
+  await vi.waitFor(async () => expect(await call('outline')).toContain('Part Studio 1'));
+  expect(starts).toBe(2);
+  const failing = await agent(5000, undefined, () => Promise.reject(new Error('The app is not built.')));
+  expect(await failing('outline')).toBe('ERROR not-running: cadflow could not start: The app is not built. Tell the person.');
+});
+
+test('an agent hears that Onshape is signed out, and whom to ask', async () => {
+  const signIn = { id: 7, title: 'Sign in', url: 'https://cad.onshape.com/signin', active: true, loading: false, canGoBack: false, canGoForward: false };
+  const fake = await fakeCadflow({
+    answer: (method) => (method === 'tabs.list' ? { result: { tabs: [signIn] } } : { result: { error: { code: 'not-available', message: 'No document.' } } }),
+  });
+  runOn(fake.port);
+  expect(await (await agent())('outline')).toMatch(/^ERROR signed-out: .*sign in/);
 });
 
 test('an agent paired at Read is told what to ask for, and one that leaves takes its request to pair with it', async () => {

@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tabsList } from '@cadflow/contracts/operations';
 import { Operations } from '@cadflow/runtime/operations';
 import { childEnv, launch, profileFor } from './launch.ts';
@@ -39,6 +39,18 @@ describe('launch', () => {
       '--remote-debugging-port=0',
       '--disable-features=CalculateNativeWinOcclusion',
     ]);
+  });
+
+  it('waits for the cadflow another program is starting when its own start gives way to it', async () => {
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-launch-'));
+    // Stands in for an app that finds another holding the user folder: it notes its arguments and ends well.
+    const app = join(userFolder, 'app.js');
+    writeFileSync(app, `require('node:fs').writeFileSync(${JSON.stringify(join(userFolder, 'args.json'))}, JSON.stringify(process.argv.slice(2)))`);
+    const launching = launch({ userFolder, detached: false, background: true, args: [app], env: { CADFLOW_APP: process.execPath } });
+    await vi.waitFor(() => expect(readFileSync(join(userFolder, 'args.json'), 'utf8')).toContain('--in-background'), 10_000);
+    servers.push(await startControlServer({ operations: new Operations(), userFolder, log: () => {} }));
+    const { client } = await launching;
+    await client.close();
   });
 
   it('gives a user folder named with a trailing dot its own profile, not the default one', () => {

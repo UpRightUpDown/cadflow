@@ -101,6 +101,19 @@ describe('the control server', () => {
     expect(statSync(join(userFolder, 'control.json')).mode & 0o777).toBe(0o600);
   });
 
+  it('tells when a first program connects and when the last one has gone', async () => {
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-control-'));
+    const heard: boolean[] = [];
+    const own = await startControlServer({ operations: new Operations(), userFolder, log: () => {}, onUse: (inUse) => heard.push(inUse) });
+    running.push(own);
+    const first = await ControlClient.connect(userFolder);
+    const second = await ControlClient.connect(userFolder);
+    await first.close();
+    expect(heard).toEqual([true]);
+    await second.close();
+    await vi.waitFor(() => expect(heard).toEqual([true, false]));
+  });
+
   it('runs operations for a client that holds the token', async () => {
     const { userFolder } = await start();
     const client = await ControlClient.connect(userFolder);
