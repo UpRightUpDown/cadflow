@@ -229,11 +229,10 @@ try {
   // Enter has nowhere to pin a note over empty space, so the words wait for the next box.
   await key(page, 'Enter');
   await closed('on Enter over empty space');
+  const showsWords = async () => JSON.stringify(await page.send('DOM.getDocument', { depth: -1, pierce: true })).includes('Half a thought kept');
+  assert.ok(!(await showsWords()), 'Enter over empty space pinned the note.');
   await open();
-  assert.ok(
-    JSON.stringify(await page.send('DOM.getDocument', { depth: -1, pierce: true })).includes('Half a thought kept'),
-    'Enter over empty space lost the words.',
-  );
+  assert.ok(await showsWords(), 'Enter over empty space lost the words.');
   saw('Enter over empty space pinned nothing, and the next box had the words');
 
   // The other theme, for its picture: this changes only this page, never the account's choice.
