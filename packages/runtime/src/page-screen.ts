@@ -39,7 +39,7 @@ export interface PageDom {
   layout(view: Rect | null, top: number): void;
   /** Moves a point or pointer host to a place in the view, in CSS pixels from the view's corner. */
   at(id: string, x: number, y: number, shown: boolean): void;
-  /** Stands a box beside `what`, in CSS pixels from the view's corner, or in the middle of the view for null. It stays there, inside the view, as it grows and as the view changes size. */
+  /** Stands a box beside `what`, in CSS pixels from the view's corner, or in the upper middle of the view for null. It stays there, inside the view, as it grows and as the view changes size. */
   beside(id: string, what: Bounds | null): void;
   /** Puts a floating panel's host where the person left it in the view, or back in its corner's stack. */
   float(id: string, place: PanelPlace | null): void;
@@ -79,15 +79,18 @@ export type Side = 'beside' | 'below' | 'above' | 'over';
 /**
  * Where a box of `size` stands in a view of `room`: to the right of `what`, or to its left, level
  * with its top, or below or above it when neither side has the room. It never leaves the view.
- * `kept` is the side it stands at already, which it does not leave as it grows.
+ * Beside nothing, it stands in the upper middle. `kept` is the side it stands at already, which it
+ * does not leave as it grows.
  */
 export function standBeside(
   room: { width: number; height: number },
-  what: Bounds,
+  what: Bounds | null,
   size: { width: number; height: number },
   kept?: Side,
 ): { x: number; y: number; side: Side } {
   const within = (value: number, length: number, limit: number) => Math.round(Math.max(viewEdge, Math.min(value, limit - viewEdge - length)));
+  // Level with nothing, it starts high enough to grow down where it stands.
+  if (!what) return { x: within((room.width - size.width) / 2, size.width, room.width), y: within(room.height / 4, size.height, room.height), side: 'over' };
   const x = sideOf(what, size.width, room.width);
   if (x !== undefined) return { x: Math.round(x), y: within(what.top, size.height, room.height), side: 'beside' };
   const tops = { below: what.bottom + besideGap, above: what.top - besideGap - size.height, over: what.top };
@@ -514,24 +517,32 @@ export class PageScreen {
     return id;
   }
 
-  // What a box opens beside, from the view's corner: the points as they show now, or the pointer when
+  // What a box opens beside, from the view's corner: the things as they show now, or the pointer when
   // the view shows none of them or has no room at their sides, as with an edge that crosses all of it.
   // Null when there is neither.
-  #bounds(at: Point[]): Bounds | null {
+  #bounds(things: Point[][]): Bounds | null {
     const kit = this.#kit();
     const { left, top, width, height } = this.#view ?? { left: 0, top: 0, width: Infinity, height: Infinity };
-    let points: Bounds | null = null;
-    for (const seen of at.length > 0 ? (kit?.project(at) ?? []) : []) {
-      if (!seen) continue;
-      const [x, y] = [seen.x - left, seen.y - top];
-      points = points
-        ? { left: Math.min(points.left, x), top: Math.min(points.top, y), right: Math.max(points.right, x), bottom: Math.max(points.bottom, y) }
-        : { left: x, top: y, right: x, bottom: y };
-    }
-    const seen = points && points.right >= 0 && points.left <= width && points.bottom >= 0 && points.top <= height;
-    if (points && seen && sideOf(points, sideWidth, width) !== undefined) return points;
+    const around = (all: Bounds[]): Bounds | null =>
+      all.length === 0
+        ? null
+        : {
+            left: Math.min(...all.map((b) => b.left)),
+            top: Math.min(...all.map((b) => b.top)),
+            right: Math.max(...all.map((b) => b.right)),
+            bottom: Math.max(...all.map((b) => b.bottom)),
+          };
+    const shown = things.flatMap((points) => {
+      const thing = around(
+        (kit?.project(points) ?? []).flatMap((at) => (at ? [{ left: at.x - left, top: at.y - top, right: at.x - left, bottom: at.y - top }] : [])),
+      );
+      // Each on its own: two things off opposite edges bound a view that shows neither.
+      return thing && thing.right >= 0 && thing.left <= width && thing.bottom >= 0 && thing.top <= height ? [thing] : [];
+    });
+    const what = around(shown);
+    if (what && sideOf(what, sideWidth, width) !== undefined) return what;
     const pointer = kit?.pointer();
-    return pointer ? { left: pointer.x - left, top: pointer.y - top, right: pointer.x - left, bottom: pointer.y - top } : seen ? points : null;
+    return pointer ? { left: pointer.x - left, top: pointer.y - top, right: pointer.x - left, bottom: pointer.y - top } : what;
   }
 
   // The main process offers a panel's show or close command by whether it is open here.

@@ -85,6 +85,49 @@ try {
   assert.ok(await inFilter(), 'The focus did not go back to where it was.');
   saw("Esc closed the box; the edge is still selected, and the focus is back in Onshape's feature filter, where it was");
 
+  // From a text box of the package's own, the focus goes back into it.
+  await evaluate(
+    "const { React, ui } = cadflow.screen; globalThis.tag = ''; globalThis.tagLabel = cadflow.screen.show({ place: 'point', at: [0, 0, 0] }, React.createElement(ui.Input, { 'aria-label': 'Tag', onChange: (event) => (globalThis.tag = event.target.value) })); return null;",
+  );
+  await press(page, 'input[aria-label=Tag]');
+  await key(page, 'a');
+  await open();
+  await key(page, 'Escape');
+  await closed('on Esc');
+  await key(page, 'b');
+  assert.equal(await evaluate('globalThis.tagLabel.close(); return globalThis.tag;'), 'ab', "The focus did not go back into the package's own text box.");
+  saw("opened from a package's own text box, the box gave the focus back to it");
+
+  // What a box may do with Esc, and what it hears: its package keeps the first one, and the second
+  // closes it. Drawn again without what had the focus, it still hears Esc. Closed by code, it says nothing.
+  const choices = '[role=dialog][aria-label=Choices]';
+  const showChoices = () =>
+    evaluate(
+      `const { React, ui } = cadflow.screen; const h = React.createElement; globalThis.closes ??= 0; let kept = false;
+      globalThis.choices = cadflow.screen.show({ place: 'beside', at: 'pointer', label: 'Choices', onClose: () => globalThis.closes++ },
+        h('div', { onKeyDown: (event) => { if (event.key === 'Escape' && !kept) { kept = true; event.preventDefault(); } } }, h(ui.Button, { autoFocus: true }, 'Thicken'))); return null;`,
+    );
+  const gone = () => poll('the choices to close', async () => (await find(page, choices)) === null, 10_000);
+  await showChoices();
+  await poll('the choices', () => find(page, choices), 10_000);
+  await drawn();
+  await key(page, 'Escape');
+  await drawn();
+  assert.ok(await find(page, choices), 'The box closed on an Esc its package kept.');
+  await key(page, 'Escape');
+  await gone();
+  await showChoices();
+  await drawn();
+  await evaluate("globalThis.choices.render('Working…'); return null;");
+  await drawn();
+  await key(page, 'Escape');
+  await gone();
+  await showChoices();
+  await evaluate('globalThis.choices.close(); return null;');
+  await gone();
+  assert.equal(await evaluate('return globalThis.closes;'), 2, 'onClose runs once each time the person closes the box, and never for close().');
+  saw('its package kept one Esc and the next closed the box; drawn again without its button it still heard Esc; onClose ran for Esc and not for close()');
+
   // Turned, the view moves under the box, which stays; pressed on its frame, it still hears Esc.
   const again = await open();
   await evaluate("await cadflow.view.turnTo('front'); return null;");

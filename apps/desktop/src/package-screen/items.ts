@@ -28,38 +28,24 @@ const curves: Record<string, string> = { line: 'Straight edge', circle: 'Circula
 
 export const isPoint = (at: unknown): at is Point => Array.isArray(at) && at.length === 3 && at.every((n) => typeof n === 'number' && Number.isFinite(n));
 
-// Eight points around a circle, which bound it closely enough from any side.
-function rim(center: Point, axis: Point, radius: number): Point[] {
-  const cross = (a: Point, b: Point): Point => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const across = cross(axis, Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
-  const length = Math.hypot(...across);
-  const u = across.map((n) => n / length) as Point;
-  const v = cross(axis, u);
-  return Array.from({ length: 8 }, (_, n) => {
-    const [cos, sin] = [Math.cos((n * Math.PI) / 4) * radius, Math.sin((n * Math.PI) / 4) * radius];
-    return center.map((c, i) => c + u[i]! * cos + v[i]! * sin) as Point;
-  });
-}
-
 /**
- * The points a box beside `at` stands clear of: `at` is a point, a selected thing or a list of them,
- * or 'pointer'. None means the pointer, which is where a person clicked a thing with no place of its
- * own, such as a part, or a flat face, whose origin may lie off it. Null for anything else.
+ * The things a box beside `at` stands clear of, each by the points that bound it: `at` is a point, a
+ * selected thing or a list of them, or 'pointer'. Only a point, a vertex and a straight edge say where
+ * all of them is. A round thing may be a part of its circle, and a flat face's origin may lie off it.
+ * Those have no place here, and none at all means the pointer, which is where a person clicked. Null
+ * for anything else.
  */
-export function placesOf(at: unknown): Point[] | null {
+export function placesOf(at: unknown): Point[][] | null {
   if (at === 'pointer') return [];
-  if (isPoint(at)) return [at];
+  if (isPoint(at)) return [[at]];
   if (Array.isArray(at)) {
     const places = at.map((one) => (Array.isArray(one) || typeof one === 'object' ? placesOf(one) : null));
-    return places.includes(null) ? null : (places as Point[][]).flat();
+    return places.includes(null) ? null : (places as Point[][][]).flat();
   }
   if (typeof at !== 'object' || at === null || typeof (at as { kind?: unknown }).kind !== 'string') return null;
-  const item = at as { surface?: unknown; radius?: unknown; [field: string]: unknown };
-  if (item.surface === 'plane') return [];
-  const centers = Array.isArray(item.ends) ? item.ends : [item.center ?? item.origin];
-  const { axis, radius } = item;
-  if (isPoint(axis) && typeof radius === 'number') return centers.filter(isPoint).flatMap((center) => rim(center, axis, radius));
-  return [...centers, item.from, item.to, item.point].filter(isPoint);
+  const { point, from, to } = at as { point?: unknown; from?: unknown; to?: unknown };
+  const ends = [point, from, to].filter(isPoint);
+  return ends.length > 0 ? [ends] : [];
 }
 
 /** Whether two items are the same: one id can be on several instances of a part in an Assembly. */

@@ -3725,6 +3725,8 @@ export interface ButtonProps {
   title?: string;
   /** What a screen reader says, for a button with only an icon. */
   'aria-label'?: string;
+  /** Focuses the button when it first shows, as in a box of choices a key opened. */
+  autoFocus?: boolean;
   /** What the button shows: a label that names its action, and an icon if you like. */
   children?: ScreenNode;
 }
@@ -3858,9 +3860,10 @@ export interface Beside {
   /**
    * What it opens beside: a point in the model, a selected thing as `selection.items` answers it, a
    * list of them, which it stands clear of together, or the pointer. It opens by the pointer too when
-   * the view shows none of them, has no room at their sides, or they have no place of their own, as a
-   * flat face, a part and an empty list do not. So `await cadflow.selection.items()` opens it by what the
-   * person clicked, or where they point with nothing selected.
+   * the view shows none of them or has no room at their sides, and for an empty list. Of what is
+   * selected, only a point, a vertex and a straight edge say where all of them is, so with anything
+   * else it opens by the pointer. So `await cadflow.selection.items()` opens it by what the person
+   * clicked, or where they point with nothing selected.
    */
   at: Point | Selected | (Point | Selected)[] | 'pointer';
   /** What a screen reader says the box is for, such as `Note`. */
@@ -3869,7 +3872,8 @@ export interface Beside {
    * Runs when the person closes the box with Esc, or it goes because another tab of the document
    * shows. It does not run when your own code closes it. Esc closes the box while the focus is in
    * it, unless something inside it kept the key with `event.preventDefault()`; pressed anywhere
-   * else, Esc is Onshape's. As the box goes, the focus returns to where it was.
+   * else, Esc is Onshape's. The box takes the focus only when something in it has `autoFocus` or the
+   * person clicks in it, and keeps it as you draw it again. As it goes, the focus returns to where it was.
    */
   onClose?: () => void;
 }

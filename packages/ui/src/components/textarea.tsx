@@ -7,7 +7,7 @@ import { cn } from '../cn.ts';
  */
 export function Textarea({ className, rows = 3, style, ref, autoFocus, ...props }: ComponentProps<'textarea'>) {
   const box = useRef<HTMLTextAreaElement>(null);
-  useImperativeHandle(ref, () => box.current!);
+  useImperativeHandle(ref, () => box.current!, []);
   // The browser would start it before the text.
   useLayoutEffect(() => {
     if (autoFocus) box.current?.setSelectionRange(box.current.value.length, box.current.value.length);

@@ -25,40 +25,27 @@ describe('pickRules', () => {
 });
 
 describe('placesOf', () => {
-  it('takes points and the points that bound a selected thing, round things by their rims', () => {
-    expect(placesOf([1, 2, 3])).toEqual([[1, 2, 3]]);
-    expect(placesOf([[1, 2, 3], { kind: 'vertex', id: 'a', point: [4, 5, 6] }])).toEqual([
-      [1, 2, 3],
-      [4, 5, 6],
-    ]);
-    expect(placesOf({ kind: 'edge', id: 'a', curve: 'line', from: [0, 0, 0], to: [0, 0, 9] })).toEqual([
-      [0, 0, 0],
-      [0, 0, 9],
-    ]);
-    const rim = placesOf({ kind: 'edge', id: 'a', curve: 'circle', center: [10, 0, 5], axis: [0, 0, 1], radius: 2 })!;
-    for (const place of rim) expect([Math.hypot(place[0] - 10, place[1]), place[2]]).toEqual([expect.closeTo(2), 5]);
-    expect(Math.max(...rim.map((place) => place[0]))).toBeCloseTo(12);
-    expect(Math.min(...rim.map((place) => place[1]))).toBeCloseTo(-2);
-    const hole = placesOf({
-      kind: 'face',
-      id: 'a',
-      surface: 'cylinder',
-      origin: [0, 0, 0],
-      axis: [1, 0, 0],
-      radius: 3,
-      ends: [
+  it('takes points, vertices and straight edges, each on its own', () => {
+    expect(placesOf([1, 2, 3])).toEqual([[[1, 2, 3]]]);
+    const line = { kind: 'edge', id: 'a', curve: 'line', from: [0, 0, 0], to: [0, 0, 9] };
+    expect(placesOf([[1, 2, 3], { kind: 'vertex', id: 'a', point: [4, 5, 6] }, line])).toEqual([
+      [[1, 2, 3]],
+      [[4, 5, 6]],
+      [
         [0, 0, 0],
-        [20, 0, 0],
+        [0, 0, 9],
       ],
-    })!;
-    expect(new Set(hole.map((place) => place[0]))).toEqual(new Set([0, 20]));
+    ]);
   });
 
-  it('gives none for the pointer, a flat face, whose origin may lie off it, and a thing with no place', () => {
+  it('gives none for the pointer, and for a thing that does not say where all of it is', () => {
     for (const at of [
       'pointer',
       [],
       { kind: 'face', id: 'a', surface: 'plane', origin: [0, 0, 0], normal: [0, 0, 1] },
+      // An arc and a whole circle read the same.
+      { kind: 'edge', id: 'a', curve: 'circle', center: [0, 0, 0], axis: [0, 0, 1], radius: 100 },
+      { kind: 'face', id: 'a', surface: 'sphere', origin: [0, 0, 0], axis: [0, 0, 1], radius: 100 },
       [{ kind: 'part', id: 'a', name: 'Part 1' }],
     ])
       expect(placesOf(at)).toEqual([]);

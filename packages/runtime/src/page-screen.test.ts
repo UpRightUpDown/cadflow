@@ -573,19 +573,22 @@ describe('PageScreen, a box beside something', () => {
       [460, 220, 0],
       [0, 0, -1],
     ];
-    expect(boxes.get(id(a.place({ place: 'beside', at: points })))).toEqual({ left: 300, top: 170, right: 360, bottom: 200 });
+    expect(boxes.get(id(a.place({ place: 'beside', at: [points] })))).toEqual({ left: 300, top: 170, right: 360, bottom: 200 });
     // Points the view does not show, or with no room at either side, leave it by the pointer.
     const edge: [number, number, number][] = [
       [150, 250, 0],
       [860, 220, 0],
     ];
     const away: [number, number, number][][] = [[[0, 0, -1]], [[1200, 250, 0]], [[400, -300, 0]], [[400, 900, 0]], edge];
-    for (const at of away) expect(boxes.get(id(a.place({ place: 'beside', at })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
+    for (const points of away) expect(boxes.get(id(a.place({ place: 'beside', at: [points] })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
+    // Two points off opposite edges of the view, which shows neither.
+    const apart = [[[150, -100, 0]], [[150, 900, 0]]] as [number, number, number][][];
+    expect(boxes.get(id(a.place({ place: 'beside', at: apart })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
     // With no pointer either, it stands where it can: by the points, or in the middle of the view.
     pointer.at = null;
-    expect(boxes.get(id(a.place({ place: 'beside', at: edge })))).toEqual({ left: 50, top: 170, right: 760, bottom: 200 });
-    expect(boxes.get(id(a.place({ place: 'beside', at: [[0, 0, -1]] })))).toBeNull();
-    expect(boxes.get(id(a.place({ place: 'beside', at: [[400, -300, 0]] })))).toBeNull();
+    expect(boxes.get(id(a.place({ place: 'beside', at: [edge] })))).toEqual({ left: 50, top: 170, right: 760, bottom: 200 });
+    expect(boxes.get(id(a.place({ place: 'beside', at: [[[0, 0, -1]]] })))).toBeNull();
+    expect(boxes.get(id(a.place({ place: 'beside', at: [[[400, -300, 0]]] })))).toBeNull();
     expect(boxes.get(id(a.place({ place: 'beside', at: [] })))).toBeNull();
   });
 
@@ -593,7 +596,7 @@ describe('PageScreen, a box beside something', () => {
     const { screen, hosts, boxes } = page(view);
     const a = screen.raw(pkg('acme.a'), () => true);
     let told = 0;
-    const box = id(a.place({ place: 'beside', at: [[400, 250, 0]] }, () => told++));
+    const box = id(a.place({ place: 'beside', at: [[[400, 250, 0]]] }, () => told++));
     boxes.clear();
     screen.toolkitReady();
     expect([hosts.has(box), boxes.size, told]).toEqual([true, 0, 0]);
@@ -634,6 +637,10 @@ describe('standBeside', () => {
   const room = { width: 800, height: 600 };
   const size = { width: 320, height: 140 };
   const point = (x: number, y: number) => ({ left: x, top: y, right: x, bottom: y });
+
+  it('stands in the upper middle beside nothing', () => {
+    expect(standBeside(room, null, size)).toMatchObject({ x: (room.width - size.width) / 2, y: room.height / 4 });
+  });
 
   it('stands to the right, level with the top, clear of what it is beside', () => {
     expect(standBeside(room, point(200, 150), size)).toMatchObject({ x: 216, y: 150 });

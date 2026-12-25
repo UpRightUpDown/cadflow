@@ -88,9 +88,8 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
     const { element, beside } = host;
     if (beside === undefined) return;
     const room = { width: slots.view.clientWidth, height: slots.view.clientHeight };
-    const middle = { left: room.width / 2, top: room.height / 2, right: room.width / 2, bottom: room.height / 2 };
     const size = { width: element.offsetWidth, height: element.offsetHeight };
-    const { x, y, side } = standBeside(room, beside ?? middle, size, host.side);
+    const { x, y, side } = standBeside(room, beside, size, host.side);
     if (size.height > 0) host.side = side;
     Object.assign(element.style, { left: `${x}px`, top: `${y}px` });
   }

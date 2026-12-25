@@ -32,7 +32,7 @@ const invalid = (message: string) => coded('invalid-args', message);
 function makeScreen(raw: ScreenRaw) {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`${css}\n${propertyDefaults(css)}\n${shadowTokens(tokens)}`);
-  const roots = new Set<{ root: Root; id: string }>();
+  const roots = new Set<{ root: Root; id: string; shadow: ShadowRoot }>();
   let off: Error | null = null;
 
   // A component that throws turns off this package's whole interface in this tab, once.
@@ -62,6 +62,8 @@ function makeScreen(raw: ScreenRaw) {
   // `close` is what the person closing a panel or a box does.
   function mount(spec: PlaceSpec, draw: (host: HTMLElement, id: string) => Node, through = false, close?: () => void) {
     if (off) throw off;
+    // What of this package's own had the focus, which only this world sees: a box gives it back as it goes.
+    const before = spec.place === 'beside' ? [...roots].map((shown) => shown.shadow.activeElement).find((element) => element !== null) : undefined;
     const id = unwrap<string>(raw.place(spec, close));
     const host = document.querySelector<HTMLElement>(`[data-cadflow-screen="${id}"]`);
     if (!host) throw coded('failed', 'cadflow could not find the place it made for this interface.');
@@ -80,7 +82,7 @@ function makeScreen(raw: ScreenRaw) {
         if (typesText(event.target)) event.stopPropagation();
       });
     }
-    const entry = { root: createRoot(container), id };
+    const entry = { root: createRoot(container), id, shadow };
     roots.add(entry);
     const render = () => entry.root.render(<Guard>{draw(host, id)}</Guard>);
     render();
@@ -92,7 +94,9 @@ function makeScreen(raw: ScreenRaw) {
         if (!open) return;
         open = false;
         // The host goes first, while a text box in it still holds the focus, which then goes back.
+        const focused = shadow.activeElement !== null;
         raw.remove(id);
+        if (focused && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
         if (roots.delete(entry)) entry.root.unmount();
       },
     };
@@ -266,11 +270,34 @@ function makeScreen(raw: ScreenRaw) {
     );
   }
 
+  // What had the focus may go as a package draws its box again, such as a button that did its work. The
+  // page would take the focus then, and Esc with it, so the frame takes it instead.
+  function keepFocus(frame: HTMLElement): () => void {
+    const shadowRoot = frame.getRootNode() as ShadowRoot;
+    // autoFocus has put the focus in already.
+    let last = shadowRoot.activeElement;
+    const check = () => {
+      if (!last || shadowRoot.activeElement === last) return;
+      const gone = !last.isConnected;
+      last = shadowRoot.activeElement;
+      if (gone && !last) frame.focus({ preventScroll: true });
+    };
+    frame.addEventListener('focusin', (event) => (last = event.target as Element));
+    // Only once it is known whether it left the box or the box lost it.
+    frame.addEventListener('focusout', () => queueMicrotask(check));
+    const changes = new MutationObserver(check);
+    changes.observe(frame, { childList: true, subtree: true });
+    return () => changes.disconnect();
+  }
+
   // A box beside something: the package's own content in cadflow's frame. Esc pressed in it closes it,
   // unless something inside kept the key. It appears at once, as a key opens it more often than not.
   function Beside({ label, onEsc, children }: { label: string; onEsc: () => void; children: Node }) {
+    const frame = React.useRef<HTMLDivElement>(null);
+    React.useEffect(() => keepFocus(frame.current!), []);
     return (
       <div
+        ref={frame}
         role="dialog"
         aria-label={label}
         tabIndex={-1}
