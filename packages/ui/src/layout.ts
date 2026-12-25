@@ -9,6 +9,8 @@ export interface Box {
 
 interface PageLayout {
   left: number;
+  /** Where the panes go, all together. */
+  area: Box;
   panes: { tab: number; id: number; bounds: Box }[];
   seams: { id: number; axis: Split['axis']; bounds: Box; parent: Box; ratio: number }[];
 }
@@ -27,7 +29,8 @@ export function pageLayout(layout: Layout, area: { width: number; height: number
   const space = currentSpace(layout);
   const root = viewedRoot(space);
   const left = sidebarWidth(layout, area.width, area.hidden);
-  const result: PageLayout = { left, panes: [], seams: [] };
+  const pages = { x: left, y: area.top, width: Math.max(0, area.width - left), height: Math.max(0, area.height - area.top) };
+  const result: PageLayout = { left, area: pages, panes: [], seams: [] };
 
   // Keep a model beside its references even when the column of references gets crowded.
   // Reserve room for all the descendants that fit and fold the innermost splits first.
@@ -73,7 +76,7 @@ export function pageLayout(layout: Layout, area: { width: number; height: number
 
   if (root) {
     measure(root);
-    place(root, { x: left, y: area.top, width: Math.max(0, area.width - left), height: Math.max(0, area.height - area.top) });
+    place(root, pages);
   }
   return result;
 }

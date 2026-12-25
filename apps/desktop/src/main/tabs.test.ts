@@ -831,6 +831,56 @@ describe('Tabs.pageOf and tabOf', () => {
     await expect(strip.loadedPageOf(strip.list().at(-1)!.id)).rejects.toMatchObject({ code: 'not-available' });
   });
 
+  it('waits for the load under way of a page a call needs, and loads it again for a call after it failed out of sight', async () => {
+    const strip = tabs();
+    strip.restore([
+      { url: 'https://example.com/', title: '' },
+      { url: 'https://example.org/', title: '' },
+    ]);
+    const { id } = strip.list()[1]!;
+    const offline = Object.assign(new Error('ERR_INTERNET_DISCONNECTED (-106)'), { errno: -106, code: 'ERR_INTERNET_DISCONNECTED' });
+    const before = made.length;
+    let fail!: (error: Error) => void;
+    firstLoad = () => new Promise((_resolve, reject) => (fail = reject));
+    // Two calls made at once share one load, and hear of its failure.
+    const calls = [strip.loadedPageOf(id), strip.loadedPageOf(id)].map((call) => call.catch((error: unknown) => error));
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    fail(offline);
+    for (const call of calls) expect(await call).toMatchObject({ code: 'not-available', message: 'The page of that tab failed to load.' });
+    expect(made).toHaveLength(before + 1);
+    expect(strip.list()[1]).toMatchObject({ id, url: 'https://example.org/' });
+    // The next one loads it again, once more for both.
+    let land!: () => void;
+    firstLoad = () => new Promise((resolve) => (land = resolve));
+    const again = [strip.loadedPageOf(id), strip.loadedPageOf(id)];
+    let answered = false;
+    void Promise.race(again).then(() => (answered = true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(answered).toBe(false);
+    land();
+    const [one, other] = await Promise.all(again);
+    expect([one === other, tabOf(one!)]).toEqual([true, id]);
+    expect(made).toHaveLength(before + 2);
+    // A tab a program opened in the background that failed to load is loaded again too.
+    firstLoad = () => Promise.reject(offline);
+    const { tab, loaded } = await strip.load('https://example.net/', true);
+    expect(loaded).toBe(false);
+    expect(tabOf(await strip.loadedPageOf(tab.id))).toBe(tab.id);
+  });
+
+  it("gives a page that loads out of sight the size of the window's page area, though nothing is on screen", async () => {
+    const strip = tabs();
+    strip.restore([
+      { url: 'https://example.com/', title: '' },
+      { url: 'https://example.org/', title: '' },
+    ]);
+    const { bounds } = made.at(-1)!;
+    // A new space shows no page.
+    strip.arrange({ type: 'create' });
+    await strip.loadedPageOf(strip.list()[1]!.id);
+    expect(made.at(-1)).toMatchObject({ url: 'https://example.org/', visible: false, bounds });
+  });
+
   it("keeps a closed tab's id for its page until the page is gone, so what it says as it closes is still its tab's", async () => {
     const strip = tabs();
     const tab = await strip.open('https://example.com/');
