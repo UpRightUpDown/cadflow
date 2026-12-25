@@ -100,6 +100,16 @@ export enum Side { annotation { "Name" : "Left side" } LEFT, RIGHT }`);
     expect(parse(text).program.declarations).toMatchObject([{ name: { text: 'x' } }]);
   });
 
+  it('reads what follows a version line or an import that lacks something', () => {
+    const text = 'FeatureScript\nimport(path : "onshape/std/common.fs", version : "2960.0");\nimport(version : "1");\nconst x = 2;';
+    expect(problems(text)).toEqual([expect.stringMatching(/^1:1 Write the version/), expect.stringMatching(/^3:1 An import needs a path/)]);
+    expect(parse(text).program.declarations).toMatchObject([{ kind: 'import' }, { name: { text: 'x' } }]);
+  });
+
+  it('reads a variable that is called let', () => {
+    expect(problems(inBody('var let = 0; let = 1; for (let = 0; let < 3; let += 1) {} for (let in [1]) {}'))).toEqual([]);
+  });
+
   it('says which { never closes, and still reads what follows', () => {
     const text = 'function f()\n{\n    if (true) {\n        g();\n}\n\nannotation { "Feature Type Name" : "A" }\nexport const a = 1;';
     expect(problems(text)).toEqual(['2:1 This { never closes. Add the } that ends it.']);

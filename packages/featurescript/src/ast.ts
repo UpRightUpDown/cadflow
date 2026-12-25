@@ -111,7 +111,7 @@ export type Declaration = FunctionDeclaration | ConstantDeclaration | EnumDeclar
 
 export interface Program {
   /** The `FeatureScript 1234;` line. */
-  version?: Span & { number: string };
+  version?: Span & { number?: string };
   declarations: Declaration[];
 }
 

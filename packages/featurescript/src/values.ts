@@ -5,6 +5,7 @@ import type { Enumeration, Names, Predicate } from './studio.ts';
 
 /** What cannot be worked out without running the code. */
 const unknown: unique symbol = Symbol('unknown');
+export const isUnknown = (value: Value) => value === unknown;
 
 /** The definition map, or an item of an array parameter. `path` is what its parameters' ids start with. */
 export class Definition {
@@ -28,18 +29,25 @@ export type MapValue = Map<string, Value>;
 export type Value = string | number | boolean | undefined | EnumValue | Definition | MapValue | Value[] | typeof unknown;
 
 /**
- * How much work one reading may still do, and the constants it has worked out. Constants and predicates
+ * How much work a reading may still do, and the constants it has worked out. All features of a file share one. Constants and predicates
  * that each use the next one twice would otherwise double the work at every step, and a long chain of them
  * would fill the stack.
  */
 export class Work {
   left = 500_000;
+  /** How much text dialogs may still hold. Constants can repeat a long one without end. */
+  letters = 20_000_000;
   readonly constants = new Map<Expression, Value>();
   private depth = 0;
+  /** Whether anything was left unread for want of work or levels. */
+  gaveUp = false;
 
   /** Runs `read` one level down, or gives `otherwise` when there is no work or no level left. */
   deeper<T>(read: () => T, otherwise: () => T): T {
-    if (this.left-- <= 0 || this.depth >= 500) return otherwise();
+    if (this.left-- <= 0 || this.depth >= 500) {
+      this.gaveUp = true;
+      return otherwise();
+    }
     this.depth++;
     const result = read();
     this.depth--;
@@ -54,7 +62,7 @@ export interface Scope {
   work: Work;
 }
 
-const units = new Set('unitless meter centimeter millimeter inch foot yard degree radian'.split(' '));
+export const units = new Set('unitless meter centimeter millimeter inch foot yard degree radian'.split(' '));
 
 const longestText = 10_000;
 
@@ -191,7 +199,7 @@ export function callScope(predicate: Predicate, args: Expression[], scope: Scope
 export function enumOptions(type: Enumeration, scope: Scope): { value: string; label: string; hidden: boolean }[] {
   if ('members' in type) return type.members.map(({ name, label, hidden }) => ({ value: name, label: label ?? name, hidden: hidden === true }));
   return type.node.members.map(({ name, annotation }) => {
-    const values = annotation && mapValue(annotation, { ...scope, locals: new Map() });
+    const values = annotation && mapValue(annotation, { ...scope, locals: new Map(), names: type.names });
     const label = values?.get('Name');
     return { value: name.text, label: typeof label === 'string' ? label : name.text, hidden: values?.get('Hidden') === true };
   });

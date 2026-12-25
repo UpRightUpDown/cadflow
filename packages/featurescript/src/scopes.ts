@@ -40,12 +40,23 @@ export interface Scopes {
 
 type Names = Map<string, Local>;
 
+/** What an expression was set to: itself, or the value of a local that nothing changes. */
+export function settled(node: Expression, scopes: Scopes): Expression {
+  let at = node;
+  // Code people write passes a value on a few times. Text made to be slow may do so thousands of times.
+  for (let step = 0; step < 50; step++) {
+    const local = at.kind === 'reference' ? scopes.meaning.get(at) : undefined;
+    if (at.kind === 'as') at = at.value;
+    else if (local?.value !== undefined && !local.changed) at = local.value;
+    else break;
+  }
+  return at;
+}
+
 /** The map a call is given, written in the call or in a constant nothing changes. */
 export function mapGiven(node: Expression, scopes: Scopes): MapLiteral | undefined {
-  if (node.kind === 'map') return node;
-  if (node.kind === 'as') return mapGiven(node.value, scopes);
-  const local = node.kind === 'reference' ? scopes.meaning.get(node) : undefined;
-  return local?.value?.kind === 'map' && !local.changed ? local.value : undefined;
+  const value = settled(node, scopes);
+  return value.kind === 'map' ? value : undefined;
 }
 
 export function resolve(declarations: readonly Declaration[]): Scopes {

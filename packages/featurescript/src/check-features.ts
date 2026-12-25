@@ -15,6 +15,7 @@ import type { Report } from './report.ts';
 import { keywords } from './scanner.ts';
 import type { Local } from './scopes.ts';
 import type { Found } from './studio.ts';
+import { Work } from './values.ts';
 
 /** The annotation keys Onshape knows. It ignores any other. */
 const annotationKeys = new Set([
@@ -87,6 +88,7 @@ interface Shared {
   given: Map<Local, Given>;
   /** The first predicate that each predicate calls, if it calls one. */
   calls: Map<FunctionDeclaration, string | undefined>;
+  work: Work;
 }
 
 /** The keys that give something with a dialog its title. */
@@ -98,11 +100,12 @@ export function checkFeatures(report: Report): void {
   const { studio } = report;
   /** Keys this file gives to maps, which may be how a definition gets a key that is not a parameter. */
   const set = new Set<string>();
-  const shared: Shared = { seen: new Set(), given: new Map(), calls: new Map() };
+  const shared: Shared = { seen: new Set(), given: new Map(), calls: new Map(), work: new Work() };
   for (const declaration of studio.source.program.declarations) {
     annotations(report, declaration);
     walk(declaration, (node) => {
       if (node.kind === 'assign' && node.target.kind === 'member') set.add(node.target.name.text);
+      if (node.kind === 'assign' && node.target.kind === 'index') set.add(textKey(node.target.index) ?? '');
       if (node.kind === 'map') for (const { key } of node.entries) set.add(textKey(key) ?? '');
     });
   }
@@ -171,7 +174,7 @@ function annotations(report: Report, declaration: Declaration): void {
 function checkFeature(report: Report, feature: Feature, shared: Shared): void {
   const { seen, given } = shared;
   const { studio } = report;
-  const reader = new Reader(studio);
+  const reader = new Reader(studio, shared.work);
   reader.read(feature);
   const { parameters } = reader;
   // Without a title no dialog shows, and a precondition may then hold any check.
@@ -354,10 +357,16 @@ function definitionKeys(report: Report, definition: Local, { callable, declared,
   /** Keys the code itself knows may be missing: it compares them with undefined, or with true, which undefined is not. */
   const optional = new Set<string>();
   const targets = new Set<Expression>();
+  /** Whether it is given a key worked out as the code runs, which may be any. */
+  let anyKey = false;
   walk(callable.body as Block, (node) => {
     if (node.kind === 'assign' && node.target.kind === 'member') {
       targets.add(node.target);
       if (isUndefined(node.value)) cleared.add(node.target.name.text);
+    }
+    if (node.kind === 'assign' && node.target.kind === 'index') {
+      const { target, index } = node.target;
+      anyKey ||= target.kind === 'reference' && report.local(target) === definition && textKey(index) === undefined;
     }
     if (node.kind === 'binary' && ['==', '!=', '??'].includes(node.op)) {
       for (const [side, other] of [
@@ -381,7 +390,7 @@ function definitionKeys(report: Report, definition: Local, { callable, declared,
       );
       return;
     }
-    if (set.has(name.text) || node.safe || keywords.has(name.text)) return;
+    if (anyKey || set.has(name.text) || node.safe || keywords.has(name.text)) return;
     report.add(
       'unknown-key',
       name,

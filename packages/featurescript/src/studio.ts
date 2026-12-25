@@ -89,6 +89,7 @@ export class Studio {
     }
     if (seen.has(other)) return;
     seen.add(other);
+    if (other.source.lost !== undefined) into.complete = false;
     for (const [name, declarations] of other.own) {
       const offered = declarations.filter(({ exported }) => exported).map((declaration) => ({ studio: other, declaration }));
       if (offered.length > 0) into.names.set(name, [...(into.names.get(name) ?? []), ...offered]);
@@ -155,14 +156,14 @@ export class Studio {
   enumeration(name: string): Enumeration | undefined {
     for (const found of this.find(name)) {
       if ('std' in found) return stdNames.enumeration(name);
-      if (found.declaration.kind === 'enum') return { name, node: found.declaration };
+      if (found.declaration.kind === 'enum') return { name, node: found.declaration, names: found.studio };
     }
     return undefined;
   }
 }
 
 /** An enum, from a studio or from std, which lists its values with their labels. */
-export type Enumeration = { name: string } & ({ node: EnumDeclaration } | { members: NonNullable<StdSymbol['members']> });
+export type Enumeration = { name: string } & ({ node: EnumDeclaration; names: Names } | { members: NonNullable<StdSymbol['members']> });
 
 export interface Predicate {
   node: FunctionDeclaration;

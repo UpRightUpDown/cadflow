@@ -30,6 +30,8 @@ export interface Source {
   comments: Comment[];
   /** What is not FeatureScript, or reads other than it looks. */
   problems: Problem[];
+  /** The first mistake that could not be read past, so the program lacks what it is in. */
+  lost?: Span;
   position(offset: number): Position;
 }
 
@@ -62,14 +64,18 @@ export function parse(text: string): Source {
   const { tokens, comments, unclosed } = scan(text);
   const parser = new Parser(tokens, comments, text, new Set(unclosed.map(({ start }) => start)));
   for (const { kind, start, end } of unclosed) {
+    // It took what stood after it.
+    parser.lose({ start, end });
     parser.report({ start, end: Math.min(end, start + 1) }, `This ${kind} never closes. Add ${kind === 'comment' ? '*/' : 'the closing quote'}.`);
   }
   const program = parser.program();
-  return { text, program, comments, problems: parser.problems.toSorted((a, b) => a.start - b.start), position: positions(text) };
+  const { problems, lost } = parser;
+  return { text, program, comments, problems: problems.toSorted((a, b) => a.start - b.start), ...(lost && { lost }), position: positions(text) };
 }
 
 class Parser {
   problems: Problem[] = [];
+  lost: Span | undefined;
   private index = 0;
   private depth = 0;
   /** How deep the tree under each node goes. */
@@ -141,8 +147,14 @@ class Parser {
     if (!this.unclosed.has(this.previous.start)) this.report(span, message, rule);
   }
 
+  /** Notes that part of the text is not in the program. */
+  lose(span: Span): void {
+    if (this.lost === undefined || span.start < this.lost.start) this.lost = { start: span.start, end: span.end };
+  }
+
   private fail(message: string, span: Span = this.token): never {
     this.problem(span, message);
+    this.lose(span);
     throw new GiveUp();
   }
 
@@ -282,11 +294,11 @@ class Parser {
     let version: Program['version'];
     const { start } = this.token;
     if (this.accept('FeatureScript')) {
-      const number = this.next();
-      if (number.kind === 'number') version = { number: number.text, start, end: number.end };
-      else this.problem(number, 'Write the version of FeatureScript as a number, such as FeatureScript 1234;');
+      const number = this.token.kind === 'number' ? this.next() : undefined;
+      version = { ...(number && { number: number.text }), start, end: this.previous.end };
+      if (number === undefined) this.problem(version, 'Write the version of FeatureScript as a number, such as FeatureScript 1234;');
       // Whatever follows, the declarations after it are still read.
-      if (!this.accept(';')) this.problem({ start: this.previous.end, end: this.previous.end }, 'Add ; after the version line.');
+      if (!this.accept(';') && number !== undefined) this.problem({ start: this.previous.end, end: this.previous.end }, 'Add ; after the version line.');
     }
     const declarations: Declaration[] = [];
     while (this.token.kind !== 'end') {
@@ -299,6 +311,8 @@ class Parser {
   private declaration(): Declaration | undefined {
     if (this.accept(';')) return undefined;
     if (this.is('}')) {
+      // What stands before it may belong in what it closed too soon.
+      this.lose(this.token);
       this.problem(this.next(), 'This } closes nothing. Remove it, or check the { above it.');
       return undefined;
     }
@@ -355,7 +369,7 @@ class Parser {
     return this.fail(`Expected a declaration (import, const, function, predicate, enum or type), but ${this.found}.`);
   }
 
-  private importDeclaration(start: number, common: { exported: boolean; namespace?: Name }): ImportDeclaration {
+  private importDeclaration(start: number, common: { exported: boolean; namespace?: Name }): ImportDeclaration | undefined {
     this.index++;
     this.expect('(', 'after import');
     const fields = new Map<string, string>();
@@ -367,7 +381,12 @@ class Parser {
     });
     this.semicolon('the import');
     const path = fields.get('path');
-    if (path === undefined) this.fail('An import needs a path: import(path : "onshape/std/common.fs", version : "1234.0");', { start, end: this.previous.end });
+    if (path === undefined) {
+      const at = { start, end: this.previous.end };
+      this.lose(at);
+      this.problem(at, 'An import needs a path: import(path : "onshape/std/common.fs", version : "1234.0");');
+      return undefined;
+    }
     const version = fields.get('version');
     return this.node(start, { kind: 'import', path, ...(version !== undefined && { version }), ...common });
   }
@@ -450,21 +469,25 @@ class Parser {
       const statements: Statement[] = [];
       while (!this.is('}')) {
         if (this.token.kind === 'end' || this.startsDeclaration()) {
-          this.problem(open, 'This { never closes. Add the } that ends it.');
-          return this.node<Block>(start, { kind: 'block', statements });
+          return this.unclosedBlock(open, statements);
         }
         const before = this.index;
         const statement = this.recovering(() => this.statement(), true);
         if (statement !== undefined) statements.push(statement);
         // A declaration's annotation, met inside a block that never closed, is the declaration's to read.
         else if (this.index === before && this.is('annotation')) {
-          this.problem(open, 'This { never closes. Add the } that ends it.');
-          return this.node<Block>(start, { kind: 'block', statements });
+          return this.unclosedBlock(open, statements);
         }
       }
       this.index++;
       return this.node<Block>(start, { kind: 'block', statements });
     });
+  }
+
+  private unclosedBlock(open: Token, statements: Statement[]): Block {
+    this.lose(open);
+    this.problem(open, 'This { never closes. Add the } that ends it.');
+    return this.node<Block>(open.start, { kind: 'block', statements });
   }
 
   /** The statement an `if`, a loop or a `try` runs. */
@@ -558,7 +581,7 @@ class Parser {
         // Any other keyword starts an expression, or is a mistake that `expression` reports.
       }
     }
-    if (this.is('let') && this.peek().kind === 'name') {
+    if (this.isLet()) {
       this.noLet();
       const variable = this.variableStatement();
       this.semicolon(`var ${variable.name.text}`);
@@ -567,6 +590,11 @@ class Parser {
     const statement = this.simpleStatement();
     this.semicolon('this statement');
     return statement;
+  }
+
+  /** Whether another language's `let` starts a variable here. It is also a name a variable may have. */
+  private isLet(): boolean {
+    return this.is('let') && this.peek().kind === 'name';
   }
 
   private noLet(): void {
@@ -614,8 +642,9 @@ class Parser {
     const { start } = this.next();
     this.expect('(', 'after for');
     const from = this.index;
-    if (this.is('let')) this.noLet();
-    const declared = this.accept('var') || this.accept('const') || this.accept('let');
+    const isLet = this.isLet();
+    if (isLet) this.noLet();
+    const declared = this.accept('var') || this.accept('const') || (isLet && this.accept('let'));
     if (this.token.kind === 'name' || this.token.kind === 'keyword') {
       const first = this.newName('a name');
       const second = this.accept(',') ? this.newName('a name for the value') : undefined;
@@ -630,7 +659,7 @@ class Parser {
     }
     this.index = from;
     let init: Statement | undefined;
-    if (!this.is(';')) init = this.is('var') || this.is('const') || this.is('let') ? this.variableStatement() : this.simpleStatement();
+    if (!this.is(';')) init = this.is('var') || this.is('const') || isLet ? this.variableStatement() : this.simpleStatement();
     this.expect(';', "after the loop's start");
     const condition = this.is(';') ? undefined : this.expression();
     this.expect(';', "after the loop's condition");

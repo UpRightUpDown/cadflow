@@ -3,7 +3,7 @@
 import type { Declaration, Expression, FunctionDeclaration, Lambda, MapLiteral, Name, Statement, TypeName } from './ast.ts';
 import type { Span } from './scanner.ts';
 import { Studio, type Studios } from './studio.ts';
-import { callScope, Definition, enumOptions, EnumValue, evaluate, type MapValue, mapValue, type Scope, type Value, Work } from './values.ts';
+import { callScope, Definition, enumOptions, EnumValue, evaluate, isUnknown, type MapValue, mapValue, type Scope, units, type Value, Work } from './values.ts';
 
 /** When an item shows. Ids are of parameters; one inside an array item is `array.name`, and means the item it is in. */
 export type Condition =
@@ -131,6 +131,11 @@ const typeText = ({ namespace, name }: TypeName) => (namespace === undefined ? n
 
 const plainText = (value: Value) => (typeof value === 'string' ? value : undefined);
 
+const annotationOf = ({ annotation }: Feature, scope: Scope): MapValue => (annotation ? mapValue(annotation, scope) : new Map<string, Value>());
+
+const titleOf = ({ name }: Feature, annotation: MapValue): string =>
+  plainText(annotation.get('Feature Type Name') ?? annotation.get('Table Type Name') ?? annotation.get('Property Function Name')) ?? name.text;
+
 /** A description may hold simple HTML, such as <b>. Only its words are kept. */
 const withoutMarkup = (html: string) =>
   html
@@ -164,56 +169,67 @@ export class Reader {
   readonly predicates = new Set<FunctionDeclaration>();
   /** False when a predicate is not at hand, so there may be more parameters. */
   complete = true;
-  private readonly work = new Work();
+  private readonly work: Work;
   private readonly studio: Studio;
   /** Each array parameter: where the fields of its rows go, and what must hold for it to show, as text. */
   private readonly arrays = new Map<string, { items: Item[]; conditions: Set<string> }>();
   /** Predicates being read, so one that calls itself ends. */
   private readonly inside = new Set<unknown>();
-  /** How many letters of labels and choices may still be read. Constants can repeat a long one without end. */
-  private letters = 20_000_000;
 
-  constructor(studio: Studio) {
+  constructor(studio: Studio, work = new Work()) {
     this.studio = studio;
+    this.work = work;
   }
 
   read(feature: Feature): Dialog {
     const { text } = this.studio.source;
     const scope: Scope = { locals: new Map([[feature.definition, new Definition('')]]), names: this.studio, work: this.work };
     const constants: Scope = { ...scope, locals: new Map() };
-    const annotation = feature.annotation ? mapValue(feature.annotation, constants) : new Map<string, Value>();
+    const annotation = annotationOf(feature, constants);
 
     const items: Item[] = [];
     if (feature.callable.precondition) this.statement(feature.callable.precondition, { scope, conditions: [], outer: [], into: items, text });
 
     const logic = plainText(annotation.get('Editing Logic Function'));
     if (logic !== undefined) this.notes.add(`${logic} runs in Onshape as the dialog changes, and can set values. It does not run here.`);
-    if (this.work.left <= 0 || this.letters <= 0) this.leftOut();
+    this.damaged(this.studio, 'This text');
+    if (this.work.gaveUp || this.work.letters <= 0) {
+      this.complete = false;
+      this.notes.add('This precondition takes too much work to read, so some of it may be missing or wrong.');
+    }
     const description = plainText(annotation.get('Feature Type Description'));
     return {
       feature: feature.name.text,
-      title:
-        plainText(annotation.get('Feature Type Name') ?? annotation.get('Table Type Name') ?? annotation.get('Property Function Name')) ?? feature.name.text,
+      title: titleOf(feature, annotation),
       ...(description && { description: withoutMarkup(description) }),
       items,
       notes: [...this.notes],
     };
   }
 
-  private leftOut(): void {
+  private damaged({ source }: Studio, what: string): void {
+    if (source.lost === undefined) return;
     this.complete = false;
-    this.notes.add('This precondition takes too much work to read, so some of it is left out.');
+    this.notes.add(`${what} has a mistake on line ${source.position(source.lost.start).line}, so part of the dialog may be missing.`);
   }
 
-  /** The part of a list whose texts still fit. */
-  private fitting<T>(list: T[], textOf: (item: T) => string): T[] {
-    return list.filter((item) => (this.letters -= textOf(item).length + 1) > 0);
+  /** Takes what a value adds to the dialog off what it may still hold, and says whether it fits. */
+  private affords(value: unknown): boolean {
+    if (this.work.letters <= 0) return false;
+    this.work.letters -= typeof value === 'string' ? value.length + 8 : 8;
+    if (typeof value === 'object' && value !== null) for (const part of Object.values(value)) if (!this.affords(part)) return false;
+    return this.work.letters > 0;
+  }
+
+  private note(text: string): void {
+    if (this.affords(text)) this.notes.add(text);
   }
 
   private statement(node: Statement, place: Place): void {
+    if (this.work.letters <= 0) return;
     this.work.deeper(
       () => this.readStatement(node, place),
-      () => this.leftOut(),
+      () => {},
     );
   }
 
@@ -234,6 +250,7 @@ export class Reader {
             ...shownWhen(place.conditions),
             items: [],
           };
+          if (!this.affords(group)) return;
           place.into.push(group);
           inner = { ...place, conditions: [], outer: [...place.outer, ...place.conditions], into: group.items };
         }
@@ -242,6 +259,7 @@ export class Reader {
       }
       case 'if': {
         const condition = this.condition(node.condition, place);
+        if (!this.affords(condition)) return;
         if (condition !== false)
           this.statement(node.whenTrue, { ...place, conditions: condition === true ? place.conditions : [...place.conditions, condition] });
         if (node.whenFalse !== undefined && condition !== true) {
@@ -254,12 +272,13 @@ export class Reader {
         const array = id === undefined ? undefined : this.arrays.get(id);
         if (array === undefined) {
           this.complete = false;
-          this.notes.add(`cadflow cannot tell which array this loop is about, so what it adds is missing: ${written(node.of, place)}`);
+          this.note(`cadflow cannot tell which array this loop is about, so what it adds is missing: ${written(node.of, place)}`);
           return;
         }
         const locals = new Map(scope.locals).set(node.name.text, new Definition(`${id}.`));
         // The loop may stand under conditions that the array itself does not.
         const outer = [...place.outer, ...place.conditions];
+        if (!this.affords(outer)) return;
         const conditions = outer.filter((each) => !array.conditions.has(JSON.stringify(each)));
         this.statement(node.body, { ...place, scope: { ...scope, locals }, conditions, outer, into: array.items });
         return;
@@ -293,11 +312,12 @@ export class Reader {
     const predicate = namespace === undefined ? place.scope.names.predicate(name, node.args.length) : undefined;
     if (predicate === undefined) {
       this.complete = false;
-      this.notes.add(`${name} is not in this file or in what cadflow was given, so what it adds to the dialog is missing.`);
+      this.note(`${name} is not in this file or in what cadflow was given, so what it adds to the dialog is missing.`);
       return;
     }
     if (this.inside.has(predicate.node)) return;
     this.enter(predicate.node);
+    if (predicate.names instanceof Studio && predicate.names !== this.studio) this.damaged(predicate.names, 'A studio this file imports');
     const scope = callScope(predicate, node.args, place.scope);
     this.statement(predicate.node.body, { ...place, scope, at, text: predicate.text });
     this.inside.delete(predicate.node);
@@ -308,14 +328,13 @@ export class Reader {
     if (id === undefined) {
       if (node.kind === 'index' && evaluate(node.target, place.scope) instanceof Definition) {
         this.complete = false;
-        this.notes.add(`cadflow cannot work out the name of a parameter, so it is missing: ${written(node, place)}`);
+        this.note(`cadflow cannot work out the name of a parameter, so it is missing: ${written(node, place)}`);
       }
       return;
     }
     this.parameters.push({ id, type, at });
-    if (this.letters <= 0) return;
     if (this.parameters.length > mostFields) {
-      this.notes.add(`Only the first ${mostFields} parameters are shown.`);
+      this.note(`Only the first ${mostFields} parameters are shown.`);
       return;
     }
     const { scope } = place;
@@ -331,13 +350,19 @@ export class Reader {
       hints,
       ...shownWhen(place.conditions),
     };
-    this.letters -= base.label.length + (description?.length ?? 0);
     const bounds = boundsNode === undefined ? {} : boundsOf(evaluate(boundsNode, scope));
     if (boundsNode !== undefined && Object.keys(bounds).length === 0) {
-      this.notes.add(`cadflow cannot work out the bounds of ${base.label}, so it starts empty: ${written(boundsNode, place)}`);
+      this.note(`cadflow cannot work out the bounds of ${base.label}, so it starts empty: ${written(boundsNode, place)}`);
     }
-    const field = { ...base, ...this.control(type, annotated, annotation, bounds, place) } as Field;
+    const { table, options, ...control } = this.control(type, annotated, annotation, bounds, place);
+    // Those two are weighed as they are made.
+    if (!this.affords({ ...base, ...control })) return;
+    const takesDefault = 'default' in control || options !== undefined;
+    if (takesDefault && isUnknown(annotation.get('Default')))
+      this.note(`cadflow cannot work out the default of ${base.label}, so it starts as if it had none.`);
+    const field = { ...base, ...control, ...(table !== undefined && { table }), ...(options !== undefined && { options }) } as Field;
     if (field.kind === 'array') {
+      if (!this.affords(place.outer)) return;
       this.arrays.set(id, { items: field.items, conditions: new Set([...place.outer, ...place.conditions].map((each) => JSON.stringify(each))) });
     }
     place.into.push(field);
@@ -377,11 +402,11 @@ export class Reader {
     const enumeration = scope.names.enumeration(type);
     if (enumeration === undefined) {
       if ((scope.names instanceof Studio && !scope.names.complete) || type.includes('::'))
-        this.notes.add(`${type} is not in what cadflow was given, so its choices are missing.`);
+        this.note(`${type} is not in what cadflow was given, so its choices are missing.`);
       return { kind: 'other', type };
     }
     const shown = enumOptions(enumeration, scope).filter(({ hidden }) => !hidden);
-    const options = this.fitting(shown, ({ label }) => label).map(({ value, label }) => ({ value, label }));
+    const options = shown.map(({ value, label }) => ({ value, label })).filter((option) => this.affords(option));
     const chosen = fallback instanceof EnumValue ? fallback.name : options[0]?.value;
     return { kind: 'choice', type, options, ...(chosen !== undefined && { default: chosen }) };
   }
@@ -390,17 +415,18 @@ export class Reader {
     if (!(value instanceof Map)) return undefined;
     const entries = value.get('entries');
     if (!(entries instanceof Map)) return undefined;
+    const chosen = plainText(value.get('default'));
+    const label = plainText(value.get('displayName')) ?? plainText(value.get('name')) ?? '';
+    if (!this.affords([label, chosen])) return undefined;
     const options: LookupLevel['options'] = [];
-    for (const [name, inner] of this.fitting([...entries], ([key]) => key)) {
+    for (const [name, inner] of entries) {
+      if (!this.affords(name)) break;
       const next = this.work.deeper(
         () => this.lookupLevel(inner),
         () => undefined,
       );
       options.push({ value: name, ...(next && { next }) });
     }
-    const chosen = plainText(value.get('default'));
-    const label = plainText(value.get('displayName')) ?? plainText(value.get('name')) ?? '';
-    this.letters -= label.length;
     return { label, ...(chosen !== undefined && { default: chosen }), options };
   }
 
@@ -422,10 +448,7 @@ export class Reader {
   private condition(node: Expression, place: Place): Condition | boolean {
     return this.work.deeper(
       () => this.conditionOf(node, place),
-      () => {
-        this.leftOut();
-        return { is: 'unknown', text: '' };
-      },
+      () => ({ is: 'unknown', text: '' }),
     );
   }
 
@@ -475,7 +498,7 @@ export class Reader {
 
   private undecided(node: Expression, place: Place): Condition {
     const text = written(node, place);
-    this.notes.add(`cadflow cannot tell when this holds, so what depends on it always shows: ${text}`);
+    this.note(`cadflow cannot tell when this holds, so what depends on it always shows: ${text}`);
     return { is: 'unknown', text };
   }
 }
@@ -503,6 +526,7 @@ function boundsOf(value: Value): Bounds {
   if (!(value instanceof Map)) return {};
   return Object.fromEntries(
     [...value].flatMap(([unit, bound]) => {
+      if (!units.has(unit)) return [];
       if (typeof bound === 'number') return [[unit, { default: bound }]];
       if (!Array.isArray(bound) || typeof bound[1] !== 'number') return [];
       return [[unit, { default: bound[1], ...limit('min', bound[0]), ...limit('max', bound[2]) }]];
@@ -517,14 +541,21 @@ function boundsOf(value: Value): Bounds {
 export function dialog(text: string, feature?: string, studios?: Studios): Dialog {
   const studio = Studio.open(text, studios);
   const features = studio.source.program.declarations.flatMap((node) => featureOf(node) ?? []);
-  const dialogs = features.map((each) => ({ each, read: () => new Reader(studio).read(each) }));
+  const { lost, position } = studio.source;
+  const mistake = lost === undefined ? '' : ` The text has a mistake on line ${position(lost.start).line}, which may hide it.`;
+  if (features.length === 0 && mistake !== '') throw new Error(`No feature can be read from this text.${mistake}`);
   if (features.length === 0)
     throw new Error('This text holds no feature. A feature is a constant set to defineFeature(function(...) precondition { ... } { ... }).');
-  if (feature === undefined && features.length === 1) return dialogs[0]!.read();
-  const found = dialogs.find(({ each }) => each.name.text === feature)?.read() ?? dialogs.map(({ read }) => read()).find(({ title }) => title === feature);
-  if (found !== undefined) return found;
+  const constants: Scope = { locals: new Map(), names: studio, work: new Work() };
+  const found =
+    feature === undefined && features.length === 1
+      ? features[0]
+      : (features.find(({ name }) => name.text === feature) ?? features.find((each) => titleOf(each, annotationOf(each, constants)) === feature));
+  if (found !== undefined) return new Reader(studio).read(found);
   const names = features.map(({ name }) => name.text).join(', ');
   throw new Error(
-    feature === undefined ? `This text holds several features. Name one: ${names}.` : `This text holds no feature called ${feature}. It has ${names}.`,
+    feature === undefined
+      ? `This text holds several features. Name one: ${names}.`
+      : `This text holds no feature called ${feature}. It has ${names}.${mistake}`,
   );
 }

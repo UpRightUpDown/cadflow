@@ -10,16 +10,18 @@ import { Studio, type Studios } from './studio.ts';
 
 /**
  * The mistakes in a Feature Studio's text, in order. Without `studios`, what other studios bring is
- * unknown, so checks that depend on it stay silent.
+ * unknown, so checks that depend on it stay silent. After a syntax error that hides part of the text, only
+ * syntax is checked: what the rest seems to lack may be in that part.
  */
 export function check(text: string, studios?: Studios): Finding[] {
   const studio = Studio.open(text, studios);
   const report = new Report(studio);
-  const { problems, program } = studio.source;
+  const { problems, program, lost } = studio.source;
   for (const { rule, message, start, end } of problems) report.add(rule, { start, end }, message, rule === 'syntax' ? 'error' : 'warning');
   if (program.version === undefined) {
     report.add('version-line', { start: 0, end: 0 }, `Start the file with the version of std it is for, such as: FeatureScript ${stdVersion};`);
   }
+  if (lost !== undefined) return report.findings;
   checkNames(report);
   checkCalls(report);
   checkIds(report);

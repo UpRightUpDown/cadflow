@@ -3,7 +3,7 @@
 // only what happens on every way to a place, so a branch that may not run raises no false alarm.
 import { children, type Block, type Call, type Expression, type Lambda, type Parameter, type Statement, walk } from './ast.ts';
 import type { Report } from './report.ts';
-import type { Local } from './scopes.ts';
+import { type Local, settled } from './scopes.ts';
 
 /** An id: the parameter it starts from, the texts added to it, and whether something unknown follows. */
 interface Id {
@@ -48,6 +48,8 @@ function either(a: State, b: State): State {
 const text = ({ parts }: Id) => (parts.length === 0 ? 'id' : `id + ${parts.map((part) => JSON.stringify(part)).join(' + ')}`);
 const modelOf = (id: Id) => `[${id.context?.name.start},`;
 const keyOf = (id: Id, length = id.parts.length) => modelOf(id) + JSON.stringify([id.root.name.start, ...id.parts.slice(0, length)]);
+/** What the key of every id below another starts with. */
+const below = (id: Id, length?: number) => `${keyOf(id, length).slice(0, -1)},`;
 
 /** How many ids one function's branches may copy before the reading of it stops. */
 const mostCopied = 1_000_000;
@@ -150,7 +152,7 @@ class Path {
         // Twice, as the second time round meets the ids of the first. Loops inside then go round once: twice
         // at every level would double the work at every level.
         this.statement(node.body);
-        const once = leaves(node.body) || (node.kind === 'forIn' && node.of.kind === 'array' && node.of.items.length < 2);
+        const once = leaves(node.body) || (node.kind === 'forIn' && this.holdsOne(node.of));
         if (!this.secondRound && !once) {
           this.secondRound = true;
           this.statement(node.body);
@@ -183,7 +185,16 @@ class Path {
     }
   }
 
+  /** Whether a loop over this goes round once at most. */
+  private holdsOne(node: Expression): boolean {
+    const local = settled(node, this.report.scopes);
+    const [found] = this.report.global(local);
+    const value = found !== undefined && 'studio' in found && found.declaration.kind === 'constant' ? found.declaration.value : local;
+    return value.kind === 'array' && value.items.length < 2;
+  }
+
   private expression(node: Expression): void {
+    if (this.gaveUp) return;
     switch (node.kind) {
       // What a function inside this one does, it does when it is called.
       case 'lambda':
@@ -258,9 +269,10 @@ class Path {
         break;
       }
     }
+    // An id with something unknown in it may be below any that starts with what is known of it.
+    const comesBetween = (parent: string) => parent.startsWith(below(id, 0)) && !(id.dynamic && parent.startsWith(below(id)));
     const mine = new Set(lengths.map((length) => keyOf(id, length)));
-    for (const parent of state.parents)
-      if (parent.startsWith(modelOf(id)) && !mine.has(parent) && !state.interrupted.has(parent)) state.interrupted.set(parent, node);
+    for (const parent of state.parents) if (comesBetween(parent) && !mine.has(parent) && !state.interrupted.has(parent)) state.interrupted.set(parent, node);
     for (const parent of mine) {
       state.parents.add(parent);
       state.interrupted.delete(parent);
@@ -271,7 +283,7 @@ class Path {
   }
 
   private say(rule: string, at: Expression, message: string): void {
-    if (this.tell) this.report.add(rule, at, message);
+    if (this.tell && !this.gaveUp) this.report.add(rule, at, message);
   }
 
   /** The id an expression makes, when it starts from one this function was given. */

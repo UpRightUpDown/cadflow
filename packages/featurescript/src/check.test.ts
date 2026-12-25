@@ -224,6 +224,13 @@ export const plate = defineFeature(function(context is Context, id is Id, defini
     feature({ before: 'function make(a is Context, b is Context, id is Id) { opPoint(a, id + "p", {}); opPoint(b, id + "p", {}); }' }),
   ],
   ['a loop over one thing', body('for (var i in [1]) { opPoint(context, id + "a", {}); println(i); }')],
+  ['a loop over a constant that holds one thing', body('const items = [1]; for (var i in items) { opPoint(context, id + "a", {}); println(i); }')],
+  [
+    'an id that may be below the one around it',
+    body('const x = "a"; opPoint(context, id + "a" + "1", {}); opPoint(context, id + x + "2", {}); opPoint(context, id + "a" + "3", {});'),
+  ],
+  ['a key set in brackets', body('definition["extra"] = 5; println(definition.extra);')],
+  ['keys worked out as the code runs', body('for (var key in ["a", "b"]) { definition[key] = 1; } println(definition.a);')],
   ['a definition set to something else', body('definition = mergeMaps(definition, { "x" ~ 1 : 1 }); println(definition.extra);')],
   ['a variable that a loop sets', body('var x = 0; for (x in [1 * inch]) { println(x + 1 * inch); }')],
   ['a key named like the value it is given', feature({ before: 'const width = 1;', body: 'println({ width : width });' })],
@@ -243,6 +250,23 @@ export const plate = defineFeature(function(context is Context, id is Id, defini
   ['editing logic that takes the key off again', logic('definition.dept = 1; println(definition.dept); definition.dept = undefined;')],
 ])('stays silent about %s', (_, text) => {
   expect(found(text)).toEqual([]);
+});
+
+// What a mistake hides may hold what the rest of the text seems to lack.
+test.each([
+  ['a constant', body('const width = max(1 2) * inch; println(width);').replace('1 2', '1 {'), 'this has {'],
+  ['an import', feature().replace('path :', 'path ='), 'Expected : after path'],
+  ['what a stray } cuts off', body('const width = 1; } println(width);'), 'closes nothing'],
+  ['what follows a comment that never closes', `${body('println(late);')} /* const late = 1;`, 'Add */'],
+])('a mistake in %s brings no false ones after it', (_, text, message) => {
+  const findings = check(text);
+  expect(findings.map(({ rule }) => rule)).toEqual(findings.map(() => 'syntax'));
+  expect(findings.map((each) => each.message)).toContainEqual(expect.stringContaining(message));
+});
+
+test('a studio with a mistake may bring any name', () => {
+  const text = body('println(wall);').replace(head, `${head}import(path : "wall", version : "1");\n`);
+  expect(found(text, new Map([['wall', `${head}export const wall = 1 * ;`]]))).toEqual([]);
 });
 
 test("a constant from another studio is measured with that studio's names", () => {
@@ -281,11 +305,23 @@ const lines = (count: number, line: (index: number) => string) => Array.from({ l
 
 // Read plainly, each of these takes from half a minute to longer than anyone would wait.
 test.each([
-  ['loops in loops', body(`${'for (var a in [1]) {'.repeat(300)} opPoint(context, id + "a", {}); ${'}'.repeat(300)}`)],
+  ['loops in loops', body(`${'for (var a in [1, 2]) {'.repeat(90)} opPoint(context, id + "a", {}); ${'}'.repeat(90)}`), 'repeated-id'],
   ['branches', body(lines(3000, () => 'if (definition.depth > 1 * inch) { opPoint(context, id + "x", {}); } opPoint(context, id + "p", {});'))],
   [
     'constants made from each other',
     feature({ before: lines(20_000, (i) => `const c${i} = c${i + 1} + c${i + 1};`), precondition: 'isLength(definition.width, c0);' }),
+  ],
+  [
+    'many features that share slow predicates',
+    `${head}${lines(60, (i) => `predicate p${i}(d is map) { p${i + 1}(d); p${i + 1}(d); }`)}\npredicate p60(d is map) { d.x is boolean; }\n${lines(
+      200,
+      (i) =>
+        `annotation { "Feature Type Name" : "F" }\nexport const f${i} = defineFeature(function(context is Context, id is Id, d is map) precondition { p0(d); } {});`,
+    )}`,
+  ],
+  [
+    'many ids and many expressions with branches',
+    body(`${lines(1000, (i) => `opPoint(context, id + "p${i}", {});`)} println([${'try(1), true ? 1 : 2, '.repeat(4000)}]);`),
   ],
   ['many ids and many branches', body(lines(990, (i) => `opPoint(context, id + "p${i}", {});`) + lines(3000, () => 'if (definition.depth > 1 * inch) { }'))],
   ['misspelled names', body(lines(4000, (i) => `opExtrud${i}();`))],
@@ -296,8 +332,10 @@ test.each([
       precondition: lines(3000, () => 'if (p(definition)) { }'),
     }),
   ],
-])('hostile text is checked in reasonable time: %s', (_, text) => {
+])('hostile text is checked in reasonable time: %s', (_, text, rule?: string) => {
   const start = performance.now();
-  check(text);
+  const rules = check(text).map((finding) => finding.rule);
   expect(performance.now() - start).toBeLessThan(4000);
+  expect(rules).not.toContain('syntax');
+  if (rule !== undefined) expect(rules).toContain(rule);
 });

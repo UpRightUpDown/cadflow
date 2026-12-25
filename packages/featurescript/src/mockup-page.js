@@ -500,10 +500,11 @@ class Page {
     input.addEventListener('change', check);
     place.values.set(field.id, input.value);
     this.watch(place, () => {
+      const changed = checkedIn !== this.length;
+      checkedIn = this.length;
       if (touched) {
         // A number without a unit, and the limits in a message, follow the unit shown.
-        if (checkedIn !== this.length) check();
-        checkedIn = this.length;
+        if (changed) check();
         return;
       }
       input.value = startOf(field, this.length).start;
