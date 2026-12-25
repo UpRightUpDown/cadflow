@@ -239,6 +239,7 @@ try {
   await works('close');
   assert.deepEqual(await documentTabs(), []);
   assert.match((await ask('open', { url: `https://cad.onshape.com/documents/${'0'.repeat(24)}` })).text, /^not-found: Onshape could not open/);
+  assert.match((await ask('open', { url: app.document.replace(/\/e\/\w+/, `/e/${'0'.repeat(24)}`) })).text, /^not-found: The tab the link names did not open/);
   assert.deepEqual(await documentTabs(), []);
   await undisturbed('A saved version and closing');
   saw('With another page on screen, the agent opened the document, changed it, pictured it, undid it, read a saved version and closed its tabs.');

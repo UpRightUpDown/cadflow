@@ -694,11 +694,13 @@ export class Tabs {
     const view = new WebContentsView({ webPreferences: this.#webPreferences(entry.url, background) });
     entry.packaged = isPackageTab(entry.url);
     this.#attach(entry, view);
-    const loading = view.webContents
+    // Held, as the view has no page any more once it closed.
+    const contents = view.webContents;
+    const loading = contents
       .loadURL(entry.url)
       .then(
         () => true,
-        (error: { errno?: number }) => (error.errno === aborted ? replaced(view.webContents) : false),
+        (error: { errno?: number }) => (error.errno === aborted ? replaced(contents) : false),
       )
       .then((loaded) => {
         // Closing a tab or the window ends the load of a page that is gone by now.

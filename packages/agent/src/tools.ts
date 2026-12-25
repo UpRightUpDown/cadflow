@@ -247,7 +247,7 @@ export const tools: Record<string, Tool> = {
   ),
 
   open: tool(
-    "Opens an Onshape document by a link the person gives you, and works in it from now on, in the tab the link names. A link to a saved version works too, to read only. It leaves the person's tabs and screen as they are, also when they have the document open: it opens in a tab of your own that waits in the tab strip, or goes on in the one you opened for it before, unless the person looks at that one.",
+    "Opens an Onshape document by a link the person gives you, and works in it from now on, in the tab the link names. A link to a saved version works too, to read only. It leaves the person's tabs and screen as they are, also when they have the document open: it opens in a tab of your own that waits in the tab strip, or goes on in one you opened before that shows it already, unless the person looks at that one. For another tab of a document you are in, give your other calls tab instead.",
     { url: z.url().describe('Such as https://cad.onshape.com/documents/…/w/…/e/…, with /v/… for a saved version, or with the document alone') },
     async (hands, { url }) => {
       const { session } = hands;
@@ -263,26 +263,21 @@ export const tools: Record<string, Tool> = {
         const opened = kind === 'v' ? info.versionId : info.versionId === null ? info.workspaceId : null;
         if (info.documentId !== documentId || (kind && opened !== where))
           throw new ToolError('not-found', `The document has no such ${kind === 'v' ? 'saved version' : 'workspace'}. Ask the person for another link.`);
+        if (element !== undefined && info.elementId !== element)
+          throw new ToolError(
+            'not-found',
+            `The tab the link names did not open: the document shows ${info.elementName} in its place. Call open with the link up to /e/, then outline lists the tabs there are.`,
+          );
       };
       const { tabs } = await session.run(tabsList, {});
-      const mine = (await ownTabs(hands)).flatMap(({ id, url: shown }) => {
+      // Only a tab that shows it already: the person may come to a tab while it goes elsewhere.
+      const reused = (await ownTabs(hands)).find(({ url: shown }) => {
         const at = addressOf(shown);
-        const same = at?.hostname === to.hostname && at.documentId === documentId && at.kind === kind && at.where === where;
-        return at && kind && same ? [{ id, ...at }] : [];
+        if (!kind || at?.hostname !== to.hostname || at.documentId !== documentId || at.kind !== kind || at.where !== where) return false;
+        return element === undefined ? configuration === null : at.element === element && at.configuration === configuration;
       });
-      // Only the whole link shows a configuration at an element the tab is not at.
-      const reused =
-        mine.find((at) => at.element === element && at.configuration === configuration) ?? mine.find((at) => at.element !== element && configuration === null);
       const info = await inTime(async (late) => {
-        const work = (id: number) => {
-          // Its page can take long to answer, and the person may come to the tab meanwhile.
-          const mayMove = async () => {
-            if (!(await ownTabs(hands)).some((each) => each.id === id))
-              throw new ToolError('moved', 'The person came to the tab you were opening it in, so it was left as it is. Call open again, which opens another.');
-          };
-          return session.work(id, { check: itself, mayMove, element, late });
-        };
-        if (reused) return work(reused.id);
+        if (reused) return session.work(reused.id, itself, late);
 
         const { tab: made, place } = await session.run(tabsOpen, { url, background: true });
         session.opened.set(made.id, documentId);
@@ -298,7 +293,7 @@ export const tools: Record<string, Tool> = {
         try {
           late.throwIfAborted();
           if (place === undefined) throw new ToolError('failed', 'The page did not load. Ask the person whether they are online, then call open again.');
-          return await work(made.id);
+          return await session.work(made.id, itself, late);
         } catch (error) {
           const code = error instanceof ToolError ? error.code : '';
           // The person signs in there, so one such tab stays.
