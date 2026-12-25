@@ -467,6 +467,17 @@ describe('onshapePage', () => {
     }
   });
 
+  it('answers no features of another workspace that opened while it waited, though its Part Studio has the same id', async () => {
+    const { root, model } = page();
+    const sets: Record<string, unknown> = {};
+    const instance = { partStudioElementIdToFeatureSpecSet: sets, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true };
+    const loading = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance } } } } };
+    const answer = onshapePage(loading).call('partStudio.featureTypes', {});
+    model.attributes.workspaceId = 'w2';
+    sets.e1 = { specs: [{ gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: '', parameters: [] } }] };
+    expect(await answer).toMatchObject({ error: { code: 'wrong-place' } });
+  });
+
   it('reads the folders of the feature list and what each holds', () => {
     const { root, element } = page();
     const folder = (nodeId: string, name: string, isStartFolder: boolean) => ({

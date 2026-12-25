@@ -2837,7 +2837,7 @@ export interface PartStudioTools {
    * the kind of value each takes in a change: Onshape's own, and the custom features of the Feature
    * Studios of this document and of those its toolbar was given.
    * @places partStudio
-   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws wrong-place The tab on screen is not a Part Studio, or changed before Onshape had loaded what it offers.
    * @throws not-available Onshape's page has changed and cadflow cannot find what the Part Studio offers.
    * @throws failed Onshape is still loading what the Part Studio offers, or refused the call. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.

@@ -42,7 +42,7 @@ export const drawnNeeds = ['activeElement', 'modelVersion', 'viewEvents', 'tabCh
 
 export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage; drawn: WaitDrawn } {
   type Any = Record<string, unknown> & ((...args: unknown[]) => unknown);
-  const { root: any, use, btTs, place } = world;
+  const { root: any, use, btTs, place, staying } = world;
 
   // Each piece is one thing found in Onshape's page, with the shape it must have. A piece that is
   // not there, or not in that shape, is never guessed at.
@@ -1139,29 +1139,34 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
           };
         };
         type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; parameters: Spec[] } }[];
-        // The spec set of the Part Studio the call started on, so a wait never reads another tab's.
+        // Another workspace has its tabs by the same ids, so the wait ends when the tab on screen changes.
+        const here = staying();
         const elementId = String(get(use('activeElement'), 'elementId'));
         const specs = () =>
           (use('featureSpecSets') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: Specs } | undefined> })
             .partStudioElementIdToFeatureSpecSet[elementId]?.specs;
         // Onshape loads the specs a while after the Part Studio shows.
-        return settle(() => Array.isArray(specs()), null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(
-          () => {
-            const names = tabNamesOf(use('documentModel'));
-            return (
-              specs()!
-                .map((s) => s.gbtSpec!)
-                .filter((g) => typeof g?.namespace === 'string')
-                // A custom feature's namespace names its Feature Studio; Onshape's own has none.
-                .map((g) => ({
-                  type: g.featureType,
-                  name: g.featureTypeName,
-                  from: g.namespace === '' ? null : studioOf(g.namespace, names),
-                  parameters: g.parameters.map(parameter),
-                }))
-            );
-          },
-        );
+        return settle(
+          () => !here() || Array.isArray(specs()),
+          null,
+          'Onshape did not load what this Part Studio offers in time. Try again in a moment.',
+          15_000,
+        ).then(() => {
+          if (!here()) throw fail('wrong-place', 'The tab on screen changed before Onshape had loaded what the Part Studio offers.');
+          const names = tabNamesOf(use('documentModel'));
+          return (
+            specs()!
+              .map((s) => s.gbtSpec!)
+              .filter((g) => typeof g?.namespace === 'string')
+              // A custom feature's namespace names its Feature Studio; Onshape's own has none.
+              .map((g) => ({
+                type: g.featureType,
+                name: g.featureTypeName,
+                from: g.namespace === '' ? null : studioOf(g.namespace, names),
+                parameters: g.parameters.map(parameter),
+              }))
+          );
+        });
       },
     },
     'partStudio.parts': {

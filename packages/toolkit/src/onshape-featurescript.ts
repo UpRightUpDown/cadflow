@@ -77,7 +77,7 @@ export function noticesIn({ use }: PageWorld) {
 
 export function featureScriptKit(world: PageWorld, { documentController, elementConnection, until, bounded, ask }: DocumentReach): void {
   type Model = { get(key: string): unknown; getActiveElement(): unknown; getElements(): { get(key: string): unknown }[] };
-  const { use, btTs, messageClass } = world;
+  const { use, btTs, messageClass, staying } = world;
   // How long Onshape may take to show a tab, load a studio's text or push what it was asked for.
   const showsWithin = 10_000;
   // How long Onshape may take to compile a studio, or to work out a table over a large model.
@@ -188,19 +188,6 @@ export function featureScriptKit(world: PageWorld, { documentController, element
   const model = () => use('documentModel') as Model;
   const active = () => use('activeElement') as { get(key: string): unknown };
   const tabId = () => String(active().get('elementId'));
-  /** Answers whether the tab on screen, and the workspace it is of, are still the ones it was called in. */
-  const staying = () => {
-    const now = () => `${String(model().get('workspaceId'))} ${tabId()}`;
-    const from = now();
-    return () => {
-      try {
-        return now() === from;
-      } catch {
-        // While Onshape closes a workspace, no tab is on screen.
-        return false;
-      }
-    };
-  };
 
   // The workspace a call was asked for in must still be the one open, as the page runtime gives it.
   const sameWorkspace = (asked: unknown, nothing: string) => {
@@ -223,6 +210,8 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     if (typeof waitingPromises !== 'object' || waitingPromises === null) throw shapeless();
     return Object.keys(waitingPromises);
   };
+  // Whether the tab on screen is still the one showTab last saw loaded: any other may not have asked for its contents yet.
+  let loaded = () => false;
   // Onshape sends no text for a Feature Studio opened before it has answered for the tab before it,
   // so a tab is left, and counts as shown, only once no call waits.
   async function showTab(args: Any): Promise<unknown> {
@@ -251,7 +240,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       )
         throw fail('busy', 'A feature, sketch or mate is open for editing in Onshape. Close it, then try again.');
     };
-    let opening = unanswered() === null;
+    let opening = unanswered() === null || !loaded();
     if (!shows()) {
       notWhileEditing();
       const here = staying();
@@ -275,6 +264,8 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     }
     if (!(await until(() => !shows() || unanswered()?.length === 0, worksWithin))) throw fail('busy', late);
     if (!shows()) throw fail('wrong-place', `Another tab was opened while Onshape showed ${name}.`);
+    const [here, connection] = [staying(), documentController().elementConnection];
+    loaded = () => here() && documentController().elementConnection === connection;
     return { elementId: id, name, type };
   }
 

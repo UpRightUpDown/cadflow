@@ -303,6 +303,22 @@ describe('featureScriptKit', () => {
     expect(await settled(on.call('document.showTab', { tab: 'Gears', workspaceId: 'w1', elementId: ps }))).toMatchObject({ value: { elementId: gears } });
   });
 
+  it('waits for the contents of a tab that was on screen and connected already, but had asked for nothing yet', async () => {
+    const on = page();
+    setTimeout(() => (on.waiting.loads = {}), 40);
+    setTimeout(() => delete on.waiting.loads, 340);
+    const shown = on.showTab(ps) as Promise<unknown>;
+    let done = false;
+    void shown.then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(330);
+    expect(done).toBe(false);
+    expect(await settled(shown)).toMatchObject({ value: { elementId: ps } });
+    // Asked for again, it is ready to work in, and nothing is waited for.
+    void (on.showTab(ps) as Promise<unknown>).then(() => (done = false));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(done).toBe(false);
+  });
+
   it('leaves a tab only once Onshape has answered what the page asked for it, and else says it is busy', async () => {
     const on = page();
     on.waiting.build = {};

@@ -198,6 +198,20 @@ export function pageWorld(root: unknown = globalThis) {
     }
   }
 
+  /** Answers whether the tab on screen, and the workspace it is of, are still the ones it was called in. */
+  const staying = () => {
+    const now = () => `${String(get(use('documentModel'), 'workspaceId'))} ${String(get(use('activeElement'), 'elementId'))}`;
+    const from = now();
+    return () => {
+      try {
+        return now() === from;
+      } catch {
+        // While Onshape closes a workspace, no tab is on screen.
+        return false;
+      }
+    };
+  };
+
   const btTs = () => any.btTs as Any | undefined;
   // Webpack's own require, the way in to Onshape's modules, whose source can be read before one is required.
   type Require = ((id: string) => Record<string, unknown>) & { m: Record<string, unknown> };
@@ -416,6 +430,7 @@ export function pageWorld(root: unknown = globalThis) {
     add,
     endsEffects,
     use,
+    staying,
     found,
     btTs,
     findRequire,
