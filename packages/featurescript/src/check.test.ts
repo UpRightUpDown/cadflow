@@ -145,6 +145,7 @@ test.each([
   [body('opPoint(context, id + "a", {}); opPlane(context, id + "a", { "plane" : XY_PLANE });'), 'repeated-id: id + "a"'],
   [body('opPoint(context, id, {}); opPoint(context, id, {});'), 'repeated-id: id'],
   [body('for (var i = 0; i < 3; i += 1) { opPoint(context, id + "a", {}); }'), 'repeated-id: id + "a"'],
+  [body('for (var i in [1, 2]) { for (var j in [i]) { if (j == 1) break; } opPoint(context, id + "a", {}); }'), 'repeated-id: id + "a"'],
   [
     feature({
       before: 'function make(context is Context, id is Id) { opPoint(context, id + "p", {}); }',
@@ -229,6 +230,8 @@ export const plate = defineFeature(function(context is Context, id is Id, defini
     'a loop over a constant set to another',
     feature({ before: 'const FIRST = [1];\nconst ALL = FIRST;', body: 'for (var i in ALL) { opPoint(context, id + "a", {}); println(i); }' }),
   ],
+  ['a loop that may skip its operation', body('for (var i in [1, 2]) { if (i == 1) continue; opPoint(context, id + "a", {}); }')],
+  ['a loop that counts to one', body('for (var i = 0; i < 1; i += 1) { opPoint(context, id + "a", {}); }')],
   ['a loop over a constant that holds one thing', body('const items = [1]; for (var i in items) { opPoint(context, id + "a", {}); println(i); }')],
   [
     'an id that may be below the one around it',
@@ -253,6 +256,8 @@ export const plate = defineFeature(function(context is Context, id is Id, defini
   ],
   ['a description on two lines', feature({ annotation: ', "Feature Type Description" : "One\ntwo"' })],
   ['editing logic that takes the key off again', logic('definition.dept = 1; println(definition.dept); definition.dept = undefined;')],
+  ['a key whose type is asked first', body('if (definition.dept is number) println(definition.dept);')],
+  ['a key that brackets take off again', logic('definition.dept = 1; definition["dept"] = undefined;')],
 ])('stays silent about %s', (_, text) => {
   expect(found(text)).toEqual([]);
 });

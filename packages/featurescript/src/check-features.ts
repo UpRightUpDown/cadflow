@@ -355,7 +355,7 @@ function definitionKeys(report: Report, definition: Local, { callable, declared,
     return true;
   });
   const cleared = new Set<string>();
-  /** Keys the code itself knows may be missing: it compares them with undefined, or with true, which undefined is not. */
+  /** Keys the code itself knows may be missing: it compares them with undefined or true, or asks their type. */
   const optional = new Set<string>();
   const targets = new Set<Expression>();
   /** Whether it is given a key worked out as the code runs, which may be any. */
@@ -367,8 +367,10 @@ function definitionKeys(report: Report, definition: Local, { callable, declared,
     }
     if (node.kind === 'assign' && node.target.kind === 'index') {
       const { target, index } = node.target;
+      if (isUndefined(node.value)) cleared.add(textKey(index) ?? '');
       anyKey ||= target.kind === 'reference' && report.local(target) === definition && textKey(index) === undefined;
     }
+    if (node.kind === 'is' && node.value.kind === 'member') optional.add(node.value.name.text);
     if (node.kind === 'binary' && ['==', '!=', '??'].includes(node.op)) {
       for (const [side, other] of [
         [node.left, node.right],

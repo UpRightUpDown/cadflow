@@ -36,11 +36,14 @@ export class Studio {
   /** The declarations here that have a name of their own, by it. Operators have none. */
   readonly own = new Map<string, NamedDeclaration[]>();
   readonly imports: ImportDeclaration[] = [];
+  /** The other studios read so far, for this one or for one it imports, by path. */
+  readonly opened: ReadonlyMap<string, Studio>;
   private readonly others: (path: string) => Studio | undefined;
   private visible: Offer | undefined;
   private readonly found = new Map<string, Found[]>();
 
-  private constructor(text: string, others: (path: string) => Studio | undefined) {
+  private constructor(text: string, opened: ReadonlyMap<string, Studio>, others: (path: string) => Studio | undefined) {
+    this.opened = opened;
     this.source = parse(text);
     this.others = others;
     for (const node of this.source.program.declarations) {
@@ -59,11 +62,11 @@ export class Studio {
       const known = opened.get(path);
       const other = studios.get(path);
       if (known !== undefined || other === undefined) return known;
-      const studio = new Studio(other, open);
+      const studio = new Studio(other, opened, open);
       opened.set(path, studio);
       return studio;
     };
-    return new Studio(text, open);
+    return new Studio(text, opened, open);
   }
 
   /** Everything its imports bring, before its own names. */

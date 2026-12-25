@@ -187,6 +187,9 @@ export function slot(context is Context, id is Id, value is map) precondition { 
     const sizes = `${std}export predicate sizes(definition is map) { ${wrong} }`;
     const given = dialog(feature('sizes(definition);', 'import(path : "sizes", version : "1");'), 'slot', new Map([['sizes', sizes]]));
     expect(given.notes).toEqual([expect.stringContaining('A studio this file imports has a mistake on line 3')]);
+    const sides = 'const LABEL = ;\nexport enum Side { annotation { "Name" : LABEL } LEFT }';
+    const labeled = dialog(feature('definition.side is Side;', 'import(path : "sides", version : "1");'), 'slot', new Map([['sides', sides]]));
+    expect(labeled.notes).toEqual([expect.stringContaining('A studio this file imports has a mistake on line 1')]);
     expect(() => dialog(`${std}export const a = defineFeature(;`)).toThrow('mistake on line 3');
   });
 

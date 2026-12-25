@@ -61,6 +61,9 @@ test('a length starts at the default for the unit shown, with limits given in an
 
 test('a value outside the limits says what fits, and an expression is let through', () => {
   expect(problemWith(length, '10 in', 'inch')).toBeUndefined();
+  // A tenth of a millimeter, whose inches are rounded as they are written.
+  const small: typeof length = { ...length, bounds: { meter: { default: 0.0001, min: 0.0001 } } };
+  expect(problemWith(small, startOf(small, 'inch').start, 'inch')).toBeUndefined();
   expect(problemWith(length, '11', 'inch')).toBe('Enter 10 in or less.');
   expect(problemWith(length, '-1 mm', 'inch')).toBe('Enter 0 in or more.');
   expect(problemWith(length, '#width / 2', 'inch')).toBeUndefined();

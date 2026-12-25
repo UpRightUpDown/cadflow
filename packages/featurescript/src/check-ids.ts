@@ -152,7 +152,8 @@ class Path {
         // Twice, as the second time round meets the ids of the first. Loops inside then go round once: twice
         // at every level would double the work at every level.
         this.statement(node.body);
-        const once = leaves(node.body) || (node.kind === 'forIn' && this.holdsOne(node.of));
+        const once =
+          leaves(node.body) || mayLeave(node.body) || (node.kind === 'forIn' && this.holdsOne(node.of)) || (node.kind === 'for' && this.countsOnce(node));
         if (!this.secondRound && !once) {
           this.secondRound = true;
           this.statement(node.body);
@@ -183,6 +184,20 @@ class Path {
       default:
         for (const child of children(node)) if (child !== node.annotation) this.expression(child as Expression);
     }
+  }
+
+  /** Whether a loop such as `for (var i = 0; i < 1; i += 1)` goes round once at most. */
+  private countsOnce({ init, condition, update }: Statement & { kind: 'for' }): boolean {
+    const number = (node: Expression | undefined) => {
+      const value = node && settled(node, this.report.scopes);
+      return value?.kind === 'literal' && typeof value.value === 'number' ? value.value : Number.NaN;
+    };
+    if (init?.kind !== 'variable' || condition?.kind !== 'binary' || update?.kind !== 'assign' || update.op !== '+=') return false;
+    const isCounter = (node: Expression) => node.kind === 'reference' && node.name === init.name.text;
+    if (!isCounter(condition.left) || !isCounter(update.target)) return false;
+    const second = number(init.value) + number(update.value);
+    const end = number(condition.right);
+    return (condition.op === '<' && second >= end) || (condition.op === '<=' && second > end);
   }
 
   /** Whether a loop over this goes round once at most. */
@@ -309,6 +324,27 @@ class Path {
 /** Whether a loop's body always leaves the loop, so it runs once at most. */
 function leaves(node: Statement): boolean {
   return node.kind === 'block' ? node.statements.some(leaves) : node.kind === 'return' || node.kind === 'throw' || node.kind === 'break';
+}
+
+/** Whether some round of a loop may stop before its end, so what the loop makes may be made once. */
+function mayLeave(node: Statement, inner = false): boolean {
+  switch (node.kind) {
+    case 'block':
+      return node.statements.some((each) => mayLeave(each, inner));
+    case 'if':
+      return mayLeave(node.whenTrue, inner) || (node.whenFalse !== undefined && mayLeave(node.whenFalse, inner));
+    case 'try':
+      return mayLeave(node.body, inner) || (node.handler !== undefined && mayLeave(node.handler, inner));
+    case 'for':
+    case 'forIn':
+    case 'while':
+      return mayLeave(node.body, true);
+    case 'break':
+    case 'continue':
+      return !inner;
+    default:
+      return node.kind === 'return';
+  }
 }
 
 /** Whether code takes operations back, after which their ids are free again. */

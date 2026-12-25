@@ -196,6 +196,7 @@ export class Reader {
     const logic = plainText(annotation.get('Editing Logic Function'));
     if (logic !== undefined) this.notes.add(`${logic} runs in Onshape as the dialog changes, and can set values. It does not run here.`);
     this.damaged(this.studio, 'This text');
+    for (const each of this.studio.opened.values()) this.damaged(each, 'A studio this file imports');
     if (this.work.gaveUp || this.work.letters <= 0) {
       this.complete = false;
       this.notes.add('This precondition takes too much work to read, so some of it may be missing or wrong.');
@@ -291,10 +292,9 @@ export class Reader {
     }
   }
 
-  private enter({ node, names }: Predicate): void {
+  private enter({ node }: Predicate): void {
     this.inside.add(node);
     this.predicates.add(node);
-    if (names instanceof Studio && names !== this.studio) this.damaged(names, 'A studio this file imports');
   }
 
   /** A line of a precondition that declares a parameter, or calls a predicate that does. */

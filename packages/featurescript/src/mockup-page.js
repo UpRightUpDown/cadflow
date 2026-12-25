@@ -79,8 +79,8 @@ export function holds(condition, place) {
  */
 const unitOf = ({ quantity }, length) => (quantity === 'length' ? length : quantity === 'angle' ? 'degree' : 'unitless');
 
-/** @param {number} value @param {string} name */
-const written = (value, name) => `${Number(value.toFixed(4))} ${unit(name).short}`.trim();
+/** Four decimals, and as many digits for a value that would lose them. @param {number} value @param {string} name */
+const written = (value, name) => `${Number(Math.abs(value) < 0.1 ? value.toPrecision(4) : value.toFixed(4))} ${unit(name).short}`.trim();
 
 /**
  * What a quantity starts at and its limits, in the unit it is shown in. FeatureScript may give the
@@ -124,10 +124,10 @@ export function problemWith(field, text, length) {
   const value = (Number(number) * typed.size) / unit(shown).size;
   const { min = -Infinity, max = Infinity } = startOf(field, length);
   if (field.quantity === 'integer' && !Number.isInteger(value)) return 'Enter a whole number.';
-  // Changing a unit may move a value by a hair.
-  const hair = 1e-9 * Math.max(1, Math.abs(value));
-  if (value < min - hair) return `Enter ${written(min, shown)} or more.`;
-  return value > max + hair ? `Enter ${written(max, shown)} or less.` : undefined;
+  // A limit may be typed as it is written, which rounds it.
+  const rounding = (/** @type {number} */ limit) => 1e-9 * Math.abs(value) + Math.min(0.00005, 0.0005 * Math.abs(limit)) + 1e-12;
+  if (value < min - rounding(min)) return `Enter ${written(min, shown)} or more.`;
+  return value > max + rounding(max) ? `Enter ${written(max, shown)} or less.` : undefined;
 }
 
 /**
