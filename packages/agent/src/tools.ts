@@ -8,6 +8,7 @@ import {
   type Body,
   chosen,
   featureNames,
+  featuresOf,
   type Hands,
   itemLine,
   itemsOf,
@@ -119,8 +120,7 @@ export const tools: Record<string, Tool> = {
         `Tabs: ${(await session.call('cadflow.document.tabs', {})).map(({ name, type }) => `${name} (${type})`).join(', ')}`,
       ];
       if (info.place === 'partStudio') {
-        const features = await session.call('cadflow.partStudio.features', {});
-        for (const { id, name } of features) hands.features.set(id, name);
+        const features = await featuresOf(hands);
         const parts = await session.call('cadflow.partStudio.parts', {});
         const all = await bodies(hands, info);
         lines.push(
@@ -195,7 +195,7 @@ export const tools: Record<string, Tool> = {
     async (hands, { feature, tab: named }) => {
       const info = await hands.session.at(named);
       mustBe(info, 'partStudio');
-      const rows = (await hands.session.call('cadflow.partStudio.features', {})).filter(({ id, name }) => id === feature || name === feature);
+      const rows = (await featuresOf(hands)).filter(({ id, name }) => id === feature || name === feature);
       if (rows.length !== 1)
         throw new ToolError(
           'not-found',

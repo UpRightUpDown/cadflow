@@ -1,4 +1,4 @@
-import type { DocumentInfo, FunctionMap, Instance, Item, Mate, PartGeometry, Point, ScriptProblem, Selected } from '@cadflow/api/cadflow.d.ts';
+import type { DocumentInfo, Feature, FunctionMap, Instance, Item, Mate, PartGeometry, Point, ScriptProblem, Selected } from '@cadflow/api/cadflow.d.ts';
 import { type Refs, round, shapeOf } from './refs.ts';
 import { ToolError, type Session } from './session.ts';
 
@@ -108,10 +108,17 @@ export function itemsOf({ session, refs }: Hands, info: DocumentInfo, names: str
   );
 }
 
+/** The features of the Part Studio on screen. Their names are kept, to say later what made a face. */
+export async function featuresOf({ session, features }: Hands): Promise<Feature[]> {
+  const all = await session.call('cadflow.partStudio.features', {});
+  for (const { id, name } of all) features.set(id, name);
+  return all;
+}
+
 /** The name of each feature by its id, to say what made a face. */
-export async function featureNames({ session, features }: Hands, info: DocumentInfo): Promise<Map<string, string>> {
-  if (info.place === 'partStudio') for (const { id, name } of await session.call('cadflow.partStudio.features', {})) features.set(id, name);
-  return features;
+export async function featureNames(hands: Hands, info: DocumentInfo): Promise<Map<string, string>> {
+  if (info.place === 'partStudio') await featuresOf(hands);
+  return hands.features;
 }
 
 /** One item as a line: its name, then what it is. */
@@ -169,7 +176,7 @@ interface State {
 export async function stateOf(hands: Hands, info: DocumentInfo): Promise<State> {
   const { session } = hands;
   if (info.place === 'partStudio') {
-    const features = await session.call('cadflow.partStudio.features', {});
+    const features = await featuresOf(hands);
     const all = await bodies(hands, info);
     const { problems } = await session.call('cadflow.partStudio.problems', {});
     return {
