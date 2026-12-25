@@ -16,6 +16,7 @@
     "@cadflow/agent": "*",
     "@cadflow/api": "*",
     "@cadflow/contracts": "*",
+    "@cadflow/featurescript": "*",
     "@cadflow/runtime": "*"
   },
   "devDependencies": {

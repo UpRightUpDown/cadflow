@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -22,7 +22,8 @@ import { type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-dev';
 import { packagesDev, packagesInstall } from '@cadflow/contracts/package-install';
 import { windowScreenshot } from '@cadflow/contracts/shell';
-import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
+import type { Finding } from '@cadflow/featurescript/report';
+import { samePath, userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
 import { BuildError, buildPackage, createProject, isSourceProject, notSource, packProblem, sourceState, type Built } from './build.ts';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { readControlFile } from './control-file.ts';
@@ -82,6 +83,11 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
                                           your own changes. It changes nothing
   merge <copy> --apply <review>           Take the changes that review showed, keeping yours. A file you
         [--resolved <file>]...           both changed in the same lines stays yours until named resolved
+  featurescript check <file>...           Find mistakes in FeatureScript files. An error fails it,
+                                          and a warning does not. cadflow need not be running
+  featurescript mockup <file>             Write the dialog of a file's feature as a page to open in
+         --out <file.html>                a browser. --name says which feature, by its constant or
+         [--name <feature>]               its Feature Type Name, when the file has several
   call <operation> [<json arguments>]     Run any operation by name
   mcp [--name <name>]                     Give an AI agent tools for CAD over MCP, on its standard
                                           input and output. The agent's own settings run this. It
@@ -268,6 +274,48 @@ function merged(answer: MergeAnswer, copy: string): string {
   ].join('\n');
 }
 
+// Text quoted from a file, on one line, so a line break in it cannot start a line that looks like cadflow's.
+const oneLine = (text: string) => printable(text).replaceAll('\n', String.raw`\n`);
+
+// The place comes first, as compilers print it, so editors and agents can go to it.
+const findingLine = (file: string, { line, column, level, rule, message }: Finding) => `${oneLine(`${file}:${line}:${column} ${level} ${rule}  ${message}`)}\n`;
+
+const count = (many: number, what: string) => `${many} ${what}${many === 1 ? '' : 's'}`;
+
+function fileProblem(what: string, error: unknown): Error {
+  const { code = '', message } = error as NodeJS.ErrnoException;
+  const plain: Record<string, string> = {
+    ENOENT: 'there is no such file',
+    EISDIR: 'it is a folder',
+    EEXIST: 'a file is where its folder would go',
+    ENOTDIR: 'a file is where its folder would go',
+  };
+  return new Error(`${what}: ${plain[code] ?? message}.`, { cause: error });
+}
+
+function readText(file: string): string {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (error) {
+    throw fileProblem(`Cannot read ${file}`, error);
+  }
+}
+
+function writePage(file: string, page: string): void {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, page);
+  } catch (error) {
+    throw fileProblem(`Cannot write ${file}`, error);
+  }
+}
+
+/** The files a name stands for: PowerShell and cmd hand on `*.fs` as it is, where other shells give the files. */
+function filesNamed(name: string): string[] {
+  const found = existsSync(name) ? [] : globSync(name).sort();
+  return found.length > 0 ? found : [name];
+}
+
 function index(text: string | undefined): number {
   const value = Number(text);
   if (!text?.trim() || !Number.isInteger(value) || value < 0) throw new UsageError(`"${text ?? ''}" is not a place in the tab list: count from 0.`);
@@ -375,7 +423,8 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
     const defaultFolder = defaultUserFolder({}, home);
     const named = values['user-folder'];
     const folder = defaultUserFolder(named ? { CADFLOW_USER_FOLDER: named } : process.env, home);
-    const print = (answer: unknown, text: string) => io.out(json ? `${JSON.stringify(answer)}\n` : text);
+    // The escapes printable writes are JSON's own, so the answer reads the same.
+    const print = (answer: unknown, text: string) => io.out(json ? `${printable(JSON.stringify(answer))}\n` : text);
     const connect = async () => {
       try {
         // A paired program's token, when given, stands in for the control file's.
@@ -545,6 +594,30 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
         const answer = applyMerge(sub, values.apply, { ...from, userFolder: folder, resolved: values.resolved ?? [] });
         print(answer, printable(merged(answer, sub)));
       }
+    } else if (command === 'featurescript' && sub === 'check' && arg) {
+      // Loaded only here and for the mockup: the index of Onshape's standard library is large.
+      const { check } = await import('@cadflow/featurescript/check');
+      const texts = positionals
+        .slice(2)
+        .flatMap(filesNamed)
+        .map((file) => ({ file, text: readText(file) }));
+      const files = texts.map(({ file, text }) => ({ file, findings: check(text) }));
+      const all = files.flatMap(({ findings }) => findings);
+      const errors = all.filter(({ level }) => level === 'error').length;
+      const warnings = all.length - errors;
+      const lines = files.flatMap(({ file, findings }) => findings.map((finding) => findingLine(file, finding)));
+      const total = `${count(errors, 'error')} and ${count(warnings, 'warning')} in ${count(files.length, 'file')}.\n`;
+      print({ errors, warnings, files }, `${lines.join('')}${total}`);
+      return errors > 0 ? 1 : 0;
+    } else if (command === 'featurescript' && sub === 'mockup' && arg) {
+      if (positionals.length > 3) throw new UsageError('Name one file: a page shows the dialog of one feature.');
+      if (!values.out) throw new UsageError('Say where to write the page with --out <file.html>.');
+      const [{ dialog }, { mockup }] = await Promise.all([import('@cadflow/featurescript/dialog'), import('@cadflow/featurescript/mockup')]);
+      const read = dialog(readText(arg), values.name);
+      const out = resolve(values.out);
+      if (samePath(out, resolve(arg))) throw new UsageError('--out names the FeatureScript file itself. Give the page another name.');
+      writePage(out, mockup(read));
+      print({ out, feature: read.feature, notes: read.notes }, `${out}\n${read.notes.map((note) => `Note: ${oneLine(note)}\n`).join('')}`);
     } else if (command === 'call' && sub) {
       let args: unknown = {};
       try {
@@ -572,8 +645,8 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
     const message = error instanceof Error ? error.message : String(error);
     if (code === 'closed' && argv.includes('--follow')) return 0;
     const fields = error instanceof ControlError ? error.fields : undefined;
-    // A message can quote a source's package.json, so the terminal gets it escaped.
-    io.err(json ? `${JSON.stringify({ error: { code, message, ...(fields ? { fields } : {}) } })}\n` : `${printable(message)}\n`);
+    // A message can quote a source's package.json or FeatureScript, so the terminal gets it escaped.
+    io.err(`${printable(json ? JSON.stringify({ error: { code, message, ...(fields ? { fields } : {}) } }) : message)}\n`);
     return 1;
   } finally {
     await (client as ControlClient | null)?.close();

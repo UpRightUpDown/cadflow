@@ -13,6 +13,7 @@ describe('importProblem', () => {
     expect(importProblem(file('apps/desktop'), '@cadflow/runtime/commands')).toBeNull();
     expect(importProblem(file('apps/desktop'), '@cadflow/control/server')).toBeNull();
     expect(importProblem(file('packages/control'), '@cadflow/runtime/commands')).toBeNull();
+    expect(importProblem(file('packages/control'), '@cadflow/featurescript/check')).toBeNull();
     expect(importProblem(file('packages/testing'), '@cadflow/control/client')).toBeNull();
     expect(importProblem(file('packages/testing'), '@cadflow/api/acme.ts')).toBeNull();
   });
@@ -50,6 +51,7 @@ describe('importProblem', () => {
     expect(importProblem(file('packages/contracts'), '@cadflow/ui/window')).toMatch(/contracts may not/);
     expect(importProblem(file('packages/ui'), '@cadflow/runtime/commands')).toMatch(/ui may not/);
     expect(importProblem(file('packages/api'), '@cadflow/contracts/package')).toMatch(/api may not/);
+    expect(importProblem(file('packages/featurescript'), '@cadflow/control/client')).toMatch(/featurescript may not/);
   });
 
   it('stops a relative path into another package', () => {
