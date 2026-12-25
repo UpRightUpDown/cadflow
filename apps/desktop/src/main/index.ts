@@ -411,9 +411,13 @@ const keys = new KeyInput({
 let listed: Tab[] = [];
 
 const workAreas = () => screen.getAllDisplays().map((display) => display.workArea);
+const offScreen = () =>
+  offScreenBounds(
+    { width: 1280, height: 800 },
+    screen.getAllDisplays().map((display) => display.bounds),
+  );
 
 function openWindow(): ShellWindow {
-  const screens = screen.getAllDisplays().map((display) => display.bounds);
   const saved = readSessionFile(sessionFile);
   const { window: place, places } = reachable({ window: saved?.window, places: saved?.places ?? [] }, workAreas());
   placeAtStart = saved?.window;
@@ -422,7 +426,7 @@ function openWindow(): ShellWindow {
     bounds: unseen ? undefined : place?.bounds,
     maximized: unseen ? undefined : place?.maximized,
     // A run an agent starts works off screen, so it never covers or takes the focus from a person.
-    ...(unseen ? { unseen: offScreenBounds({ width: 1280, height: 800 }, screens) } : {}),
+    ...(unseen ? { unseen: offScreen() } : {}),
     hidden: settings.get('shell.hidden') === true,
     onContents: (contents) => {
       keys.attach(contents);
@@ -642,6 +646,11 @@ void app.whenReady().then(async () => {
   started = true;
   if (inBackground) {
     background = new Background(() => app.quit());
+    // A monitor plugged in later could reach where an unseen window stands.
+    const away = () => void (unseen && shell?.moveUnseen(offScreen()));
+    screen.on('display-added', away);
+    screen.on('display-removed', away);
+    screen.on('display-metrics-changed', away);
     if (mac) app.dock?.hide();
   } else if (firstRun) tour.start();
   if (wanted) bringForward();

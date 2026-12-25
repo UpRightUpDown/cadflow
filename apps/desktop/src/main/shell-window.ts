@@ -188,6 +188,14 @@ export class ShellWindow {
     return window;
   }
 
+  /** The screens changed, as when a laptop is docked: an unseen run's windows go where none of them reaches. */
+  moveUnseen(place: Rectangle): void {
+    if (!this.#unseen || this.window.isDestroyed()) return;
+    this.#unseen = place;
+    this.window.setBounds(place);
+    for (const window of this.#packageWindows) window.setPosition(place.x, place.y);
+  }
+
   /** A person took over this unseen run: its windows come on screen, each where the person last had it. */
   takeOver(place: { bounds: Rectangle; maximized: boolean } | undefined, places: ReadonlyMap<string, Rectangle | undefined>): void {
     this.#unseen = undefined;
