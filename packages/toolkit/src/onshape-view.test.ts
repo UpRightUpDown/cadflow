@@ -967,10 +967,18 @@ describe('the view without btTs', () => {
 function picturePage(elementType = 0) {
   const visibility: Record<string, number> =
     elementType === 1
-      ? { M1: 1, M2: 1, 'M2.I1': 1, 'M2.I2': 1 }
+      ? { M1: 1, M2: 1, 'M2.I1': 1, 'M2.I2': 1, Origin: 1, 'Mate 1': 1, 'Connector 1': 0 }
       : { JHD: 1, JID: 1, JKD: 0, 'Sketch 1': 1, 'Sketch 2': 0, Top: 1, Front: 0, 'Mate connector 1': 1, 'Mate connector 2': 0 };
   const occurrence = (part: string) =>
     part in visibility ? { getVisibility: () => visibility[part]!, setVisibility: (v: number) => (visibility[part] = v) } : null;
+  // What an Assembly draws beside its instances.
+  const mark = (id: string) => ({
+    get isHidden() {
+      return visibility[id] === 0;
+    },
+    hide: () => (visibility[id] = 0),
+    show: () => (visibility[id] = 1),
+  });
   type Cam = { eye: number[]; direction: number[]; up: number[]; top: number; bottom: number };
   const makeCamera = (from: Partial<Cam> = {}): Cam & Record<string, unknown> => {
     const c = {
@@ -1022,7 +1030,17 @@ function picturePage(elementType = 0) {
     getModelViewManagers: () => ({
       getManager: () =>
         elementType === 1
-          ? { displayedElementId: 'e1', assemblies: { e1: { occurrences: Object.fromEntries(['', ...Object.keys(visibility)].map((path) => [path, {}])) } } }
+          ? {
+              displayedElementId: 'e1',
+              assemblies: {
+                e1: {
+                  occurrences: Object.fromEntries(['', 'M1', 'M2', 'M2.I1', 'M2.I2'].map((path) => [path, {}])),
+                  originGraphics: mark('Origin'),
+                  mateIndicatorGraphics: { m1: mark('Mate 1') },
+                  mateConnectorGraphics: { c1: mark('Connector 1') },
+                },
+              },
+            }
           : { displayedPartStudio: studio, getDisplayedPartStudio: () => studio },
     }),
     // The view keeps an Assembly's occurrences by number, given for each path.
@@ -1088,12 +1106,12 @@ describe('pictures of the view', () => {
     expect(p.draws.at(-1)).toEqual({ camera: null, shown: ['JHD', 'JID', 'Sketch 1', 'Top', 'Mate connector 1'], cube: true });
   });
 
-  it('shows every instance of a subassembly it is given, and leaves the other instances out', async () => {
+  it('shows every instance of a subassembly it is given, and leaves the other instances, the origin and the mates out', async () => {
     const p = picturePage(1);
     const view = onshapeView(p.root);
     const answer = (await view.call('view.picture', { items: ['M2'] })) as { value: { data: string } };
     expect(p.drawn(answer.value.data).shown).toEqual(['M2', 'M2.I1', 'M2.I2']);
-    expect(p.visibility).toEqual({ M1: 1, M2: 1, 'M2.I1': 1, 'M2.I2': 1 });
+    expect(p.visibility).toEqual({ M1: 1, M2: 1, 'M2.I1': 1, 'M2.I2': 1, Origin: 1, 'Mate 1': 1, 'Connector 1': 0 });
     expect(await view.call('view.picture', { items: ['M2.I3'] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 

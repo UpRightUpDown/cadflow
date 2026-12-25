@@ -55,9 +55,9 @@ export interface PictureOptions {
   camera?: { eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number };
   /**
    * The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as
-   * `view.highlight` takes items. A face or edge of an instance shows the whole instance. The
-   * sketches, planes and mate connectors of a Part Studio stay out too. Left out, everything the
-   * view shows.
+   * `view.highlight` takes items. A face or edge of an instance shows the whole instance. A
+   * Part Studio's sketches and planes, an Assembly's origin, and mates and mate connectors stay out
+   * too. Left out, everything the view shows.
    */
   items?: ViewItem[];
   /** Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. */
@@ -1034,7 +1034,7 @@ export interface MassProperties {
   centroid: Point;
   /** The inertia tensor about the centroid, in kg·mm², as three rows, or null when `mass` is null. */
   inertia: [Point, Point, Point] | null;
-  /** The parts, or in an Assembly the instances, that have no material. */
+  /** The parts, or in an Assembly the instances, that have no material. One inside a sub-assembly is its path, joined with dots. */
   withoutMaterial: string[];
 }
 

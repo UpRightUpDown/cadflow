@@ -945,10 +945,23 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
       .flatMap((part) => parts.getBodyOccurrenceData(part, 0) ?? []);
   }
 
-  // The sketches, planes and mate connectors a Part Studio shows beside its parts, each with how the
-  // view hides it and shows it again. This is the drawing only: the person's own choice stays.
+  // What a Part Studio shows beside its parts, its sketches, planes and mate connectors, and an
+  // Assembly beside its instances, its origin, mate connectors and mates, each with how the view
+  // hides it and shows it again. This is the drawing only: the person's own choice stays.
   function besideParts(kit: PictureKit): { hide(): void; show(): void }[] {
-    const studio = (kit.viewer.getModelViewManagers as () => { getManager(): Any | null })().getManager()?.displayedPartStudio;
+    const manager = (kit.viewer.getModelViewManagers as () => { getManager(): Any | null })().getManager();
+    if (place() === 'assembly') {
+      const { originGraphics, mateConnectorGraphics, mateIndicatorGraphics } =
+        (manager?.assemblies as Record<string, Any> | undefined)?.[String(manager?.displayedElementId)] ?? {};
+      const marks = [originGraphics, ...Object.values((mateConnectorGraphics ?? {}) as Any), ...Object.values((mateIndicatorGraphics ?? {}) as Any)];
+      return marks
+        .filter((mark) => mark != null)
+        .flatMap((mark) => {
+          if (!has(mark, 'hide', 'show')) throw shapeless();
+          return (mark as Any).isHidden ? [] : [{ hide: () => call(mark, 'hide'), show: () => call(mark, 'show') }];
+        });
+    }
+    const studio = manager?.displayedPartStudio;
     return (
       [
         ['sketchComponent', 'hideSketch', 'showSketch'],
@@ -986,7 +999,7 @@ export function viewKit(world: PageWorld, untilDrawn: WaitDrawn): void {
     const kit = use('picture') as PictureKit;
     const { viewer, canvas } = kit;
     const hidden = (only ? leftOut(kit, only) : []).map((shown) => ({ shown, was: shown.getVisibility() })).filter(({ was }) => was !== 0);
-    const beside = only && place() === 'partStudio' ? besideParts(kit) : [];
+    const beside = only ? besideParts(kit) : [];
     const shot = viewer.getCamera().clone();
     if (turn) shot.setViewPositionAndOrientation(new Float32Array(eye ?? Array.from(shot.eye)), new Float32Array(turn.direction), new Float32Array(turn.up));
     if (typeof camera?.height === 'number') {

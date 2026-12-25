@@ -1089,10 +1089,10 @@ export function documentKit(world: PageWorld) {
   }
 
   const functions: Record<string, ToolkitFunction> = {
-    'documents.find': { needs: ['documentServices'], run: findDocuments },
-    'documents.versions': { needs: ['documentServices'], run: versionsOf },
-    'documents.contents': { needs: ['insertables'], run: contentsOf },
-    'document.name': { needs: ['documentModel', 'documentProperties'], run: documentName },
+    'documents.find': { anyTab: true, needs: ['documentServices'], run: findDocuments },
+    'documents.versions': { anyTab: true, needs: ['documentServices'], run: versionsOf },
+    'documents.contents': { anyTab: true, needs: ['insertables'], run: contentsOf },
+    'document.name': { anyTab: true, needs: ['documentModel', 'documentProperties'], run: documentName },
     'partStudio.measure': { needs: ['documentModel', 'measure'], run: measurePartStudio },
     'assembly.measure': { needs: ['documentModel', 'measure'], run: measureAssembly },
     'model.observation': { places: ['partStudio', 'assembly'], needs: ['documentModel', 'activeElement', 'configurations'], run: observe },
@@ -1111,8 +1111,9 @@ export function documentKit(world: PageWorld) {
     },
     'partStudio.massProperties': { needs: ['documentModel', 'massProperties'], run: partStudioMass },
     'assembly.massProperties': { needs: ['documentModel', 'massProperties'], run: assemblyMass },
-    'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
+    'document.units': { anyTab: true, needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.workspaces': {
+      anyTab: true,
       needs: ['documentModel', 'workspaceList'],
       run: async () => (await workspacesOf((use('documentModel') as Model).get('documentId'), 'document.workspaces')).map(({ id, name }) => ({ id, name })),
     },

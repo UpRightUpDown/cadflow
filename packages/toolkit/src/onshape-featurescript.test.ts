@@ -293,6 +293,8 @@ describe('featureScriptKit', () => {
     expect([on.waiting, done]).toEqual([{ loads: {} }, false]);
     expect(await settled(shown)).toEqual({ value: { elementId: gears, name: 'Gears', type: 'featureStudio' } });
     expect(on.waiting).toEqual({});
+    // Another caller asked for the same tab before it showed.
+    expect(await settled(on.call('document.showTab', { tab: 'Gears', workspaceId: 'w1', elementId: ps }))).toMatchObject({ value: { elementId: gears } });
   });
 
   it('leaves a tab only once Onshape has answered what the page asked for it, and else says it is busy', async () => {

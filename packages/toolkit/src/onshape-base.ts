@@ -148,8 +148,8 @@ export type CallFlags =
    * `inTurn`: it waits for the changes before it in the tab, and the next one waits for it.
    */
   | (Omit<NoFlags, 'bound' | 'inTurn'> & { bound: 'workspace' | 'tab' | 'from' | 'pin'; inTurn?: true });
-/** How the page runtime sends a call: its flags, and `document` for one it holds until Onshape opens the document. */
-export type SentFlags = CallFlags & { document?: true };
+/** How the page runtime sends a call: its flags, `document` for one it holds until Onshape opens the document, and `anyTab`. */
+export type SentFlags = CallFlags & { document?: true; anyTab?: true };
 /**
  * A function a package calls by name. `needs` are the pieces it cannot work without, worked out
  * from its arguments when they decide it. Without `places` it works anywhere, or says itself where not.
@@ -158,6 +158,8 @@ export type ToolkitFunction = CallFlags & {
   places?: Place[];
   /** It needs the document open with its tab on screen, though its `places` and `needs` do not say so. */
   document?: true;
+  /** It reads the document itself, so it answers whichever tab is open by then. Any other call that waits is for the tab, or the workspace it is `bound` to, shown when it was asked. */
+  anyTab?: true;
   needs: string[] | ((args: Any) => string[]);
   run: (args: Any) => unknown;
 };
@@ -422,7 +424,7 @@ export function pageWorld(root: unknown = globalThis) {
       // Only an entry's own flags count, whatever the page has added to every object.
       for (const [name, fn] of Object.entries(functions)) {
         const flags: Record<string, unknown> = Object.fromEntries(
-          (['own', 'owner', 'bound', 'inTurn'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]),
+          (['own', 'owner', 'bound', 'inTurn', 'anyTab'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]),
         );
         if (held(fn)) flags.document = true;
         if (Object.keys(flags).length > 0) flagged[name] = flags as SentFlags;

@@ -866,6 +866,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
 
   const functions: Record<string, ToolkitFunction> = {
     'document.info': {
+      anyTab: true,
       places: inDocument,
       needs: ['documentModel', 'activeElement'],
       run: () => {
@@ -884,6 +885,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       },
     },
     'document.tabs': {
+      anyTab: true,
       places: inDocument,
       needs: ['documentModel'],
       run: () => tabsOf(use('documentModel')),

@@ -1069,6 +1069,17 @@ export function startPage(host: PageHost): void {
     if (!opening) retest = setTimeout(check, readyEvery);
   }
 
+  // Checks the place where a call waits for its answer: what goes wrong is thrown on its own, so the call still gets it.
+  const look = () => {
+    try {
+      check();
+    } catch (error) {
+      queueMicrotask(() => {
+        throw error;
+      });
+    }
+  };
+
   // The document is open once its tab is on screen and the self-test has looked at that kind of
   // tab, which waits for the pieces Onshape mounts after it, such as the 3D view.
   const isOpen = () => toolkit !== null && toolkit.ready() && tested.has(toolkit.place());
@@ -1089,14 +1100,7 @@ export function startPage(host: PageHost): void {
     const tick = () => {
       if (opening !== now) return;
       // Before Onshape has a tab on screen there is no place to read, unless a test is under way.
-      try {
-        if (toolkit?.ready() || testUntil.has(place)) check();
-      } catch (error) {
-        // Thrown on its own, so the call that started the wait still gets its answer.
-        queueMicrotask(() => {
-          throw error;
-        });
-      }
+      if (toolkit?.ready() || testUntil.has(place)) look();
       if (isOpen()) {
         end();
         open();
@@ -1266,7 +1270,7 @@ export function startPage(host: PageHost): void {
     // workspace alone for a call bound to no tab, and neither for a read of the document itself.
     if (flags.document && !isOpen()) {
       const ofWorkspace = flags.bound === 'workspace' || flags.bound === 'from';
-      const ofTab = !ofWorkspace && !(name.startsWith('document') && !flags.bound);
+      const ofTab = !ofWorkspace && !flags.anyTab;
       const workspace = ofWorkspace || ofTab ? toolkit.workspace() : null;
       const element = ofTab ? toolkit.element() : null;
       return opened().then(
@@ -1369,7 +1373,7 @@ export function startPage(host: PageHost): void {
         const answer = toolkit!.call(name, given);
         if (!(answer instanceof Promise)) return answer;
         // A call that moved the tab answers once cadflow knows the new place, so what the caller asks next works there.
-        return answer.then((done) => (check(), done));
+        return answer.then((done) => (look(), done));
       };
       // A call that does not wait its turn, as an import that can take minutes, holds up nothing after it.
       return flags.inTurn ? gatedTurn(given, send, what) : gated(asking, what, send);

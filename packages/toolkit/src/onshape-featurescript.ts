@@ -228,12 +228,12 @@ export function featureScriptKit(world: PageWorld, { documentController, element
   async function showTab(args: Any): Promise<unknown> {
     if (typeof args.tab !== 'string' || !args.tab) throw new RangeError("Give showTab a tab's name or id, as document.tabs answers them.");
     sameWorkspace(args.workspaceId, 'no tab was shown');
-    if (tabId() !== args.elementId) throw fail('wrong-place', `Another tab was opened before Onshape could show ${args.tab}, so it was not shown.`);
     const tabs = model()
       .getElements()
       .map((tab) => ({ id: String(tab.get('elementId')), name: String(tab.get('name')), type: tabKind(tab) }));
     const id = oneNamed(args.tab, tabs, ['tab', 'tabs'], 'This document');
     const { name, type } = tabs.find((tab) => tab.id === id)!;
+    if (![args.elementId, id].includes(tabId())) throw fail('wrong-place', `Another tab was opened before Onshape could show ${name}, so it was not shown.`);
     const shows = () => {
       try {
         return tabId() === id && model().get('workspaceId') === args.workspaceId;
@@ -679,6 +679,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     };
   }
 
+  const writeNeeds = ['documentModel', 'activeElement', 'studioEditor', 'studioCommits', 'notices'];
   const functions: Record<string, ToolkitFunction> = {
     'document.showTab': {
       bound: 'tab',
@@ -696,12 +697,12 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     },
     'featureStudio.read': { places: ['featureStudio'], needs: ['documentModel', 'activeElement', 'studioEditor', 'studioCommits', 'notices'], run: readStudio },
     // The runtime's look at where a write goes, before anyone is asked.
-    'featureStudio.aim': { own: true, places: ['featureStudio'], needs: ['documentModel', 'activeElement'], run: aimWrite },
+    'featureStudio.aim': { own: true, places: ['featureStudio'], needs: writeNeeds, run: aimWrite },
     'featureStudio.write': {
       bound: 'tab',
       inTurn: true,
       places: ['featureStudio'],
-      needs: ['documentModel', 'activeElement', 'studioEditor', 'studioCommits', 'notices'],
+      needs: writeNeeds,
       run: writeStudio,
     },
     'partStudio.source': { places: ['partStudio'], needs: ['documentModel', 'activeElement', 'sourceCode'], run: alone(sourceOf, codeMoved) },
