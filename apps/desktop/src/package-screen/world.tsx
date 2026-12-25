@@ -73,13 +73,15 @@ function makeScreen(raw: ScreenRaw) {
     const container = document.createElement('div');
     container.className = 'contents';
     shadow.append(container);
-    // Keys pressed in a text box or a list of the package's own stay there: cadflow's bindings and Onshape's
-    // shortcuts leave them alone. Only this world sees inside the closed root, so it says so.
-    shadow.addEventListener('focusin', (event) => raw.typing(typesText(event.target)));
+    // Keys pressed in a text box or a list of the package's own stay there, and so do all keys in a box:
+    // cadflow's bindings and Onshape's shortcuts leave them alone. Only this world sees inside the closed
+    // root, so it says so.
+    const staysHere = (target: EventTarget | null) => spec.place === 'beside' || typesText(target);
+    shadow.addEventListener('focusin', (event) => raw.typing(staysHere(event.target)));
     shadow.addEventListener('focusout', () => raw.typing(false));
     for (const type of ['keydown', 'keyup', 'keypress']) {
       shadow.addEventListener(type, (event) => {
-        if (typesText(event.target)) event.stopPropagation();
+        if (staysHere(event.target)) event.stopPropagation();
       });
     }
     const entry = { root: createRoot(container), id, shadow };
@@ -303,9 +305,7 @@ function makeScreen(raw: ScreenRaw) {
         tabIndex={-1}
         className="min-h-0 overflow-auto rounded-lg raised p-3 outline-none"
         onKeyDown={(event) => {
-          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
-          event.stopPropagation();
-          if (!event.defaultPrevented) onEsc();
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing && !event.defaultPrevented) onEsc();
         }}
       >
         {children}

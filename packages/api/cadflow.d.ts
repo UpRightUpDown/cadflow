@@ -3872,9 +3872,10 @@ export interface Beside {
    * Runs when the person closes the box with Esc, or it goes because another tab of the document
    * shows. It does not run when your own code closes it. Esc closes the box while the focus is in
    * it, unless something inside it kept the key with `event.preventDefault()`; pressed anywhere
-   * else, Esc is Onshape's. The box takes the focus only when something in it has `autoFocus` or the
-   * person clicks in it, and keeps it as you draw it again. As it goes, the focus returns to
-   * where it was, except to another package's text box.
+   * else, Esc is Onshape's. Every key pressed in the box is its own, on a button too: Onshape does
+   * not hear it, and no binding of a key that types runs. The box takes the focus only when
+   * something in it has `autoFocus` or the person clicks in it, and keeps it as you draw it again.
+   * As it goes, the focus returns to where it was, except to another package's text box.
    */
   onClose?: () => void;
 }

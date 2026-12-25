@@ -76,10 +76,10 @@ cadflow.commands.handle('acme.notes.here', async () => {
   const at = first?.from ?? first?.center ?? first?.point ?? (await cadflow.selection.pointer()).at;
   box?.close();
   const keep = (text) => {
-    draft = '';
     box.close();
-    if (at) cadflow.screen.show({ place: 'point', at }, h(Kept, { text }));
-    else cadflow.notify('Kept nothing: point at the model, so the note has a place.');
+    if (!at) return cadflow.notify('The note has no place yet, so its words are kept. Point at the model, then press the key again.');
+    draft = '';
+    cadflow.screen.show({ place: 'point', at }, h(Kept, { text }));
   };
   box = cadflow.screen.show({ place: 'beside', at: items, label: 'Note' }, h(NoteBox, { keep }));
 });

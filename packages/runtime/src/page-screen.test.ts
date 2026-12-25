@@ -578,7 +578,11 @@ describe('PageScreen, a box beside something', () => {
       [150, 250, 0],
       [860, 220, 0],
     ];
-    const away: Extent[] = [[[0, 0, -1]], [[1200, 250, 0]], [[400, -300, 0]], [[400, 900, 0]], edge];
+    const halfBehind: Extent = [
+      [400, 250, 0],
+      [460, 220, -1],
+    ];
+    const away: Extent[] = [[[0, 0, -1]], halfBehind, [[1200, 250, 0]], [[400, -300, 0]], [[400, 900, 0]], edge];
     for (const points of away) expect(boxes.get(id(a.place({ place: 'beside', at: [points] })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
     // A line past the corner of the view, which its bounds reach into, and one the view shows a part of.
     const [past, across] = [

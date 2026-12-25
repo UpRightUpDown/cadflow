@@ -134,7 +134,21 @@ try {
     await gone();
   }
   assert.deepEqual(await selected(), [edge.id], 'An Esc in the box reached Onshape.');
-  await showChoices();
+  // Space presses the button. In Onshape it clears the selection, which the package is about to read.
+  await evaluate(
+    `const { React, ui } = cadflow.screen; globalThis.pressed = 0;
+    globalThis.choices = cadflow.screen.show({ place: 'beside', at: 'pointer', label: 'Choices', onClose: () => globalThis.closes++ },
+      React.createElement(ui.Button, { autoFocus: true, onClick: () => globalThis.pressed++ }, 'Thicken')); return null;`,
+  );
+  await drawn();
+  await key(page, ' ');
+  await drawn();
+  assert.deepEqual(
+    [await evaluate('return globalThis.pressed;'), await selected()],
+    [1, [edge.id]],
+    'Space on a button in the box pressed it, and stayed in the box.',
+  );
+  saw('Space on a button in the box pressed it, and the edge stayed selected');
   await evaluate('globalThis.choices.close(); return null;');
   await gone();
   assert.equal(await evaluate('return globalThis.closes;'), 3, 'onClose runs once each time the person closes the box, and never for close().');

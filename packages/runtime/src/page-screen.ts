@@ -559,8 +559,15 @@ export class PageScreen {
     let next = 0;
     // Each on its own: two things off opposite edges bound a view that shows neither.
     const shown = things.flatMap((points) => {
-      const ends = projected.slice(next, (next += points.length)).flatMap((at) => (at ? [{ x: at.x - left, y: at.y - top }] : []));
-      return inView(ends, { width, height }) ?? [];
+      const ends = projected.slice(next, (next += points.length));
+      // An end behind the camera leaves nothing to say how much of the line shows.
+      if (!ends.every((at) => at !== null)) return [];
+      return (
+        inView(
+          ends.map((at) => ({ x: at.x - left, y: at.y - top })),
+          { width, height },
+        ) ?? []
+      );
     });
     const what = around(shown);
     if (what && sideOf(what, sideWidth, width) !== undefined) return what;
