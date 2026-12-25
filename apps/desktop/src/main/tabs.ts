@@ -438,26 +438,38 @@ export class Tabs {
     if (live) void live.loadURL(url).catch(() => {});
     else void this.#createView(entry);
     this.layout();
-    // After Enter in the address bar the page has the keys, as in other browsers. A window in the
-    // background stays there: focusing its page would bring it forward.
-    if (entry.id === this.activeId && this.#window.isFocused()) this.#live(entry)?.focus();
+    this.#giveKeys(entry);
     this.#options.onChange();
     return this.#describe(entry.id);
   }
 
+  // After Enter in the address bar, Back, Forward or Reload the page has the keys, as in other
+  // browsers. A window in the background stays there: focusing its page would bring it forward.
+  #giveKeys(entry: Entry): void {
+    if (entry.id === this.activeId && this.#window.isFocused()) this.#live(entry)?.focus();
+  }
+
   // Each acts on the tab given, or the focused one.
   back(id?: number): void {
-    const history = this.contentsOf(id)?.navigationHistory;
-    if (history?.canGoBack()) history.goBack();
+    const entry = this.#target(id);
+    const history = this.#live(entry)?.navigationHistory;
+    if (!history?.canGoBack()) return;
+    history.goBack();
+    this.#giveKeys(entry);
   }
 
   forward(id?: number): void {
-    const history = this.contentsOf(id)?.navigationHistory;
-    if (history?.canGoForward()) history.goForward();
+    const entry = this.#target(id);
+    const history = this.#live(entry)?.navigationHistory;
+    if (!history?.canGoForward()) return;
+    history.goForward();
+    this.#giveKeys(entry);
   }
 
   reload(id?: number): void {
-    this.contentsOf(id)?.reload();
+    const entry = this.#target(id);
+    this.#live(entry)?.reload();
+    this.#giveKeys(entry);
   }
 
   stop(id?: number): void {

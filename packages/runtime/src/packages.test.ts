@@ -296,42 +296,39 @@ describe('Packages', () => {
     expect(tab.last('packages')).toMatchObject({ packages: [], onshape: false });
   });
 
-  it('says how far the step running in the tab on screen has got, and stops it there', () => {
-    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+  it('says how far the step running in the tab on screen has got, and stops it there', async () => {
+    const { packages, commands } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const one = page(packages, 1);
     const two = page(packages, 2);
     let active = 1;
     packages.pages.setActive(() => active);
     packages.pages.receive(1, { type: 'hello' });
     packages.pages.receive(2, { type: 'hello' });
-    expect(packages.pages.step()).toBeNull();
-    expect(packages.pages.stopStep()).toBe(false);
+    expect(packages.progress()).toBeNull();
+    expect(commands.available('app.stop')).toBe(false);
     packages.pages.receive(1, { type: 'step', step: { package: 'acme.views', place: 'partStudio', done: 3, of: 12 } });
-    expect(packages.pages.step()).toEqual({ text: 'Acme views is changing the Part Studio: 3 of 12', done: 0.25 });
+    expect(packages.progress()).toEqual({ text: 'Acme views is changing the Part Studio: 3 of 12', done: 0.25 });
     packages.pages.receive(2, { type: 'step', step: { package: 'outside', place: 'assembly', done: 0, of: 4 } });
     active = 2;
-    expect(packages.pages.step()).toEqual({ text: 'An outside program is changing the Assembly: 0 of 4', done: 0 });
-    expect(packages.pages.stopStep()).toBe(true);
+    expect(packages.progress()).toEqual({ text: 'An outside program is changing the Assembly: 0 of 4', done: 0 });
+    await commands.run('app.stop', { source: 'shell' });
     expect(two.last('stopStep')).toEqual({ type: 'stopStep' });
     expect(one.last('stopStep')).toBeUndefined();
-    // A stop asked for in a tab goes to that tab, though another is on screen by the time it runs.
-    active = 1;
-    expect(packages.pages.stopStep(2)).toBe(true);
-    expect(one.last('stopStep')).toBeUndefined();
     // A program changes a tab out of sight, so the person hears of it and can stop it from any tab.
+    active = 1;
     packages.pages.receive(1, { type: 'step', step: null });
-    expect(packages.pages.step()).toEqual({ text: 'An outside program is changing the Assembly in another tab: 0 of 4', done: 0 });
-    expect(packages.pages.stopStep()).toBe(true);
-    expect(two.sent.filter(({ type }) => type === 'stopStep')).toHaveLength(3);
+    expect(packages.progress()).toEqual({ text: 'An outside program is changing the Assembly in another tab: 0 of 4', done: 0 });
+    await commands.run('app.stop', { source: 'shell' });
+    expect(two.sent.filter(({ type }) => type === 'stopStep')).toHaveLength(2);
     // The person's own step elsewhere is not stopped by surprise.
     packages.pages.receive(1, { type: 'step', step: { package: 'acme.views', place: 'partStudio', done: 3, of: 12 } });
     active = 2;
     packages.pages.receive(2, { type: 'step', step: null });
-    expect(packages.pages.step()).toBeNull();
+    expect(packages.progress()).toBeNull();
     // A tab that loads again has no step running.
     active = 1;
     packages.pages.receive(1, { type: 'hello' });
-    expect(packages.pages.step()).toBeNull();
+    expect(packages.progress()).toBeNull();
   });
 
   it('turning a package off stops it in place in every page, and loads no page again', () => {
@@ -2085,10 +2082,10 @@ describe('Packages with hosts', () => {
     const call = packages.pages.callFunction('cadflow.document.info', {}).catch((error: unknown) => error);
     const counting = packages.callFunction('acme.parts.read', { file: 'count' });
     // Both can be stopped before the first Stop.
-    await vi.waitUntil(() => packages.hosts.tasks().length === 1 && packages.pages.newestCall() !== null, { timeout: 3000 });
+    await vi.waitUntil(() => packages.hosts.tasks().length === 1 && packages.pages.newestCall(false) !== null, { timeout: 3000 });
     await commands.run('app.stop', { source: 'shell' });
     expect(await counting).toEqual({ result: 'canceled' });
-    expect(packages.pages.newestCall()).not.toBeNull();
+    expect(packages.pages.newestCall(false)).not.toBeNull();
     await commands.run('app.stop', { source: 'shell' });
     expect(await call).toMatchObject({ code: 'canceled' });
   });
@@ -2558,6 +2555,23 @@ describe('how long a call into a tab runs', () => {
     expect(tab.awake.at(-1)).toBe(false);
     packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: 'late' });
     expect(await settled(elsewhere)).toBe(false);
+  });
+
+  it("stops a program's change in a tab out of sight only after a call that hangs in the tab on screen, and shows only what it stops", async () => {
+    const { packages, commands } = setUp();
+    ready(packages);
+    const other = page(packages, 2);
+    packages.pages.receive(2, { type: 'hello' });
+    const here = failure(packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(1)));
+    await vi.advanceTimersByTimeAsync(1000);
+    packages.pages.receive(2, { type: 'step', step: { package: 'outside', place: 'partStudio', done: 1, of: 2 } });
+    expect(packages.progress()).toBeNull();
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await here).toMatchObject({ code: 'canceled' });
+    expect(other.last('stopStep')).toBeUndefined();
+    expect(packages.progress()).toEqual({ text: 'An outside program is changing the Part Studio in another tab: 1 of 2', done: 0.5 });
+    await commands.run('app.stop', { source: 'shell' });
+    expect(other.last('stopStep')).toEqual({ type: 'stopStep' });
   });
 
   it("stops an outside program's call in a tab out of sight, after what runs in the tab on screen", async () => {

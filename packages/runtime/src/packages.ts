@@ -299,24 +299,16 @@ export class Packages {
       notify: (pkg, text) => this.#notify(pkg, text),
       serve: (pkg, request, stopped) => this.#serve(pkg, request, 'host', undefined, stopped),
     });
-    // Stops the step of changes the shell shows, which takes back what it made, or else the newest
-    // task of a package's host that can be canceled, or else ends the newest call running in the tab
-    // on screen, or a paired program's elsewhere. A command has no time limit, so this is how the person
-    // ends one that hangs.
-    // It has no default key.
+    // A command has no time limit, so this is how the person ends one that hangs. It has no default key.
     options.commands.register({
       id: 'app.stop',
       title: 'Stop what is running',
       menu: { in: 'view.stop', onlyWhenAvailable: true },
       // No package's handler can stop or hold the way out of a hung command.
       unchained: true,
-      available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancelable) || this.pages.newestCall() !== null,
+      available: () => this.#toStop() !== null,
       run: () => {
-        const task = this.hosts.tasks().findLast((t) => t.cancelable)?.id;
-        const call = this.pages.newestCall();
-        const stopped =
-          this.pages.step() !== null ? this.pages.stopStep() : task !== undefined ? this.hosts.cancel(task) : call !== null && this.pages.stopCall(call);
-        if (!stopped) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
+        if (!this.#toStop()?.stop()) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
       },
     });
     // Every command runs through its chain in the tab it was asked for in: the tab on screen unless named.
@@ -326,6 +318,28 @@ export class Packages {
       // A host hears its new settings; one whose chosen folder changed starts afresh.
       this.hosts.sync(this.#hostSpecs());
     });
+  }
+
+  // What Stop stops: first what runs in the tab on screen or in a host, then a program's work in a
+  // tab out of sight. A step takes back what it made and a task ends itself, so both go before a
+  // call, whose code runs on.
+  #toStop(): { progress: ReturnType<PackagePages['step']>; stop: () => boolean } | null {
+    const { pages, hosts } = this;
+    const step = (elsewhere: boolean) => {
+      const progress = pages.step(elsewhere);
+      return progress && { progress, stop: () => pages.stopStep(elsewhere) };
+    };
+    const call = (elsewhere: boolean) => {
+      const newest = pages.newestCall(elsewhere);
+      return newest === null ? null : { progress: null, stop: () => pages.stopCall(newest) };
+    };
+    const task = hosts.tasks().findLast(({ cancelable }) => cancelable);
+    return step(false) ?? (task ? { progress: null, stop: () => hosts.cancel(task.id) } : null) ?? call(false) ?? step(true) ?? call(true);
+  }
+
+  /** How far the step of changes has got that Stop would stop now, for the shell to show. */
+  progress(): ReturnType<PackagePages['step']> {
+    return this.#toStop()?.progress ?? null;
   }
 
   // A file the person picked is checked as a chosen folder is: cadflow's own folders stay out of reach.

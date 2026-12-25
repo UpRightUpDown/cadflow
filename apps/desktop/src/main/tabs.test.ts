@@ -616,6 +616,32 @@ describe('Tabs.load', () => {
     expect(keyboard).toBe(first);
   });
 
+  it('gives the keyboard to a page that began in the background as it goes back, forward or loads again, only where an address would', async () => {
+    const strip = tabs();
+    const first = await strip.open('https://example.com/');
+    const { tab } = await strip.load('https://example.org/', true);
+    const view = made.at(-1)!;
+    let went = 0;
+    const go = () => void went++;
+    Object.assign(view.webContents, { reload: go, navigationHistory: { canGoBack: () => true, canGoForward: () => true, goBack: go, goForward: go } });
+    const ways = [() => strip.back(tab.id), () => strip.forward(tab.id), () => strip.reload(tab.id)];
+    // Out of sight, and in a window behind another, it leaves the keyboard alone.
+    mainFocused = true;
+    for (const way of ways) way();
+    strip.switch(tab.id);
+    mainFocused = false;
+    keyboard = null;
+    for (const way of ways) way();
+    expect([went, keyboard]).toEqual([6, null]);
+    mainFocused = true;
+    for (const way of ways) {
+      keyboard = null;
+      way();
+      expect(keyboard).toBe(view);
+    }
+    expect(first.id).not.toBe(tab.id);
+  });
+
   it('shows a tab opened in the background when no page is on screen', async () => {
     const strip = tabs();
     await strip.open('https://example.com/');

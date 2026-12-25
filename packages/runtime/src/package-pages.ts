@@ -1070,41 +1070,43 @@ export class PackagePages {
     });
   }
 
-  // The page whose step the person sees and can stop: the tab on screen, or else one an outside
-  // program changes out of their sight.
-  #stepping(): PageState | undefined {
+  // The page of the tab on screen while a step runs there, or with `elsewhere`, a page out of sight
+  // that an outside program changes.
+  #stepping(elsewhere: boolean): PageState | undefined {
     const shown = this.#activePage();
-    return shown?.step ? shown : [...this.#pages.values()].find(({ step }) => step?.package === 'outside');
+    if (!elsewhere) return shown?.step ? shown : undefined;
+    return [...this.#pages.values()].find((page) => page !== shown && page.step?.package === 'outside');
   }
 
-  /** What the step of changes the person can stop has done, from 0 to 1, said for them. */
-  step(): { text: string; done: number } | null {
-    const page = this.#stepping();
-    const step = page?.step;
+  /** What the step of changes in the tab on screen has done, from 0 to 1, said for the person, or with `elsewhere`, an outside program's in another. */
+  step(elsewhere: boolean): { text: string; done: number } | null {
+    const step = this.#stepping(elsewhere)?.step;
     if (!step) return null;
     const who = step.package === 'outside' ? 'An outside program' : this.#names(step.package);
     const where = { partStudio: 'the Part Studio', assembly: 'the Assembly', variableStudio: 'the Variable Studio' }[step.place];
-    const elsewhere = page === this.#activePage() ? '' : ' in another tab';
-    return { text: `${who} is changing ${where}${elsewhere}: ${step.done} of ${step.of}`, done: step.of === 0 ? 0 : step.done / step.of };
+    return {
+      text: `${who} is changing ${where}${elsewhere ? ' in another tab' : ''}: ${step.done} of ${step.of}`,
+      done: step.of === 0 ? 0 : step.done / step.of,
+    };
   }
 
-  /** Asks the step running in a page, the one the person sees unless named, to stop before its next change, and answers whether one runs. */
-  stopStep(pageId?: number): boolean {
-    const page = pageId === undefined ? this.#stepping() : this.#pages.get(pageId);
-    if (!page?.step) return false;
-    page.link.send({ type: 'stopStep' });
-    return true;
+  /** Asks the step that `step` tells of to stop before its next change, and answers whether one runs. */
+  stopStep(elsewhere: boolean): boolean {
+    const page = this.#stepping(elsewhere);
+    page?.link.send({ type: 'stopStep' });
+    return page !== undefined;
   }
 
   /**
-   * The newest call that has run a second in the tab on screen, or else a paired program's in
-   * another, or null. A shorter one is not counted, as the shell hears of a call only then.
+   * The newest call that has run a second in the tab on screen, or with `elsewhere`, a paired
+   * program's in another, or null. A shorter one is not counted, as the shell hears of a call only then.
    */
-  newestCall(): number | null {
-    const running = [...this.#calls].filter(([, { shown }]) => shown === null);
+  newestCall(elsewhere: boolean): number | null {
     const active = this.activeId();
-    const newest = running.findLast(([, { page }]) => page === active) ?? running.findLast(([, { outside }]) => outside.length > 0);
-    return newest?.[0] ?? null;
+    const found = [...this.#calls].findLast(
+      ([, { page, shown, outside }]) => shown === null && (elsewhere ? page !== active && outside.length > 0 : page === active),
+    );
+    return found?.[0] ?? null;
   }
 
   /**
