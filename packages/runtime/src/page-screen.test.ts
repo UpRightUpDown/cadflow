@@ -581,15 +581,26 @@ describe('PageScreen, a box beside something', () => {
     ];
     const away: [number, number, number][][] = [[[0, 0, -1]], [[1200, 250, 0]], [[400, -300, 0]], [[400, 900, 0]], edge];
     for (const points of away) expect(boxes.get(id(a.place({ place: 'beside', at: [points] })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
+    // A line past the corner of the view, which its bounds reach into, and one the view shows a part of.
+    const [past, across] = [
+      [
+        [-100, 150, 0],
+        [200, -150, 0],
+      ],
+      [
+        [0, 250, 0],
+        [300, -50, 0],
+      ],
+    ] as [number, number, number][][];
+    expect(boxes.get(id(a.place({ place: 'beside', at: [past!] })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
+    expect(boxes.get(id(a.place({ place: 'beside', at: [across!] })))).toEqual({ left: 0, top: 0, right: 100, bottom: 100 });
     // Two points off opposite edges of the view, which shows neither.
     const apart = [[[150, -100, 0]], [[150, 900, 0]]] as [number, number, number][][];
     expect(boxes.get(id(a.place({ place: 'beside', at: apart })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
-    // With no pointer either, it stands where it can: by the points, or in the middle of the view.
+    // With no pointer either, it stands in the middle of the view.
     pointer.at = null;
-    expect(boxes.get(id(a.place({ place: 'beside', at: [edge] })))).toEqual({ left: 50, top: 170, right: 760, bottom: 200 });
-    expect(boxes.get(id(a.place({ place: 'beside', at: [[[0, 0, -1]]] })))).toBeNull();
-    expect(boxes.get(id(a.place({ place: 'beside', at: [[[400, -300, 0]]] })))).toBeNull();
-    expect(boxes.get(id(a.place({ place: 'beside', at: [] })))).toBeNull();
+    for (const things of [[], [edge], [[[0, 0, -1]]], [[[400, -300, 0]]]] as [number, number, number][][][])
+      expect(boxes.get(id(a.place({ place: 'beside', at: things })))).toBeNull();
   });
 
   it('stays where it opened as the view turns, and closes, telling its package, when another tab of the document shows', () => {

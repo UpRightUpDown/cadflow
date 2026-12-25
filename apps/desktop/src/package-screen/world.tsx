@@ -270,15 +270,15 @@ function makeScreen(raw: ScreenRaw) {
     );
   }
 
-  // What had the focus may go as a package draws its box again, such as a button that did its work. The
-  // page would take the focus then, and Esc with it, so the frame takes it instead.
+  // What had the focus may go, or turn gray, as a package draws its box again, such as a button while it
+  // works. The page would take the focus then, and Esc with it, so the frame takes it instead.
   function keepFocus(frame: HTMLElement): () => void {
     const shadowRoot = frame.getRootNode() as ShadowRoot;
     // autoFocus has put the focus in already.
     let last = shadowRoot.activeElement;
     const check = () => {
       if (!last || shadowRoot.activeElement === last) return;
-      const gone = !last.isConnected;
+      const gone = !last.isConnected || last.matches(':disabled') || !last.checkVisibility();
       last = shadowRoot.activeElement;
       if (gone && !last) frame.focus({ preventScroll: true });
     };
@@ -303,9 +303,9 @@ function makeScreen(raw: ScreenRaw) {
         tabIndex={-1}
         className="min-h-0 overflow-auto rounded-lg raised p-3 outline-none"
         onKeyDown={(event) => {
-          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
           event.stopPropagation();
-          onEsc();
+          if (!event.defaultPrevented) onEsc();
         }}
       >
         {children}

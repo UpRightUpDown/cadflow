@@ -3689,8 +3689,8 @@ export interface ElementPointerEvent {
   readonly preventDefault: () => void;
 }
 
-/** What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names; an `option` takes its `value`. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release. */
-export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; value?: string; key?: string | number; role?: string; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+/** What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names; an `option` takes its `value`. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release. `onKeyDown` hears each key pressed in what the element holds. */
+export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; value?: string; key?: string | number; role?: string; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; onKeyDown?: (event: InputKeyEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 
 /**
  * React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every
@@ -3759,7 +3759,7 @@ export interface InputProps {
   autoFocus?: boolean;
 }
 
-/** A key pressed in a text box, as `onKeyDown` of `InputProps` and `TextareaProps` gets it. */
+/** A key pressed in a text box or in an element, as `onKeyDown` gets it. */
 export interface InputKeyEvent {
   /** The key, as the browser names it, such as `a`, `Enter`, `Escape` or `ArrowDown`. */
   key: string;
@@ -3773,7 +3773,7 @@ export interface InputKeyEvent {
   metaKey: boolean;
   /** The browser's own event. While `isComposing`, the key belongs to the person's input method, as an Enter that picks a Japanese word does. */
   nativeEvent: { isComposing: boolean };
-  /** Keeps the key from the box, so an arrow key does not move the cursor and a character key types nothing. */
+  /** Keeps the key from a text box, so an arrow key does not move the cursor and a character key types nothing. */
   preventDefault: () => void;
 }
 
@@ -3873,7 +3873,8 @@ export interface Beside {
    * shows. It does not run when your own code closes it. Esc closes the box while the focus is in
    * it, unless something inside it kept the key with `event.preventDefault()`; pressed anywhere
    * else, Esc is Onshape's. The box takes the focus only when something in it has `autoFocus` or the
-   * person clicks in it, and keeps it as you draw it again. As it goes, the focus returns to where it was.
+   * person clicks in it, and keeps it as you draw it again. As it goes, the focus returns to
+   * where it was, except to another package's text box.
    */
   onClose?: () => void;
 }

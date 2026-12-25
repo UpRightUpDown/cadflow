@@ -99,7 +99,7 @@ try {
   saw("opened from a package's own text box, the box gave the focus back to it");
 
   // What a box may do with Esc, and what it hears: its package keeps the first one, and the second
-  // closes it. Drawn again without what had the focus, it still hears Esc. Closed by code, it says nothing.
+  // closes it. Drawn again with what had the focus gone or grayed out, it still hears Esc. Closed by code, it says nothing.
   const choices = '[role=dialog][aria-label=Choices]';
   const showChoices = () =>
     evaluate(
@@ -114,19 +114,43 @@ try {
   await key(page, 'Escape');
   await drawn();
   assert.ok(await find(page, choices), 'The box closed on an Esc its package kept.');
+  assert.deepEqual(await selected(), [edge.id], 'An Esc the package kept reached Onshape.');
   await key(page, 'Escape');
   await gone();
-  await showChoices();
-  await drawn();
-  await evaluate("globalThis.choices.render('Working…'); return null;");
-  await drawn();
-  await key(page, 'Escape');
-  await gone();
+  for (const working of ["'Working…'", "h(ui.Button, { disabled: true }, 'Thicken')"]) {
+    await showChoices();
+    await drawn();
+    await evaluate(`const { React, ui } = cadflow.screen; const h = React.createElement; globalThis.choices.render(${working}); return null;`);
+    await drawn();
+    await key(page, 'Escape');
+    await gone();
+  }
+  assert.deepEqual(await selected(), [edge.id], 'An Esc in the box reached Onshape.');
   await showChoices();
   await evaluate('globalThis.choices.close(); return null;');
   await gone();
-  assert.equal(await evaluate('return globalThis.closes;'), 2, 'onClose runs once each time the person closes the box, and never for close().');
-  saw('its package kept one Esc and the next closed the box; drawn again without its button it still heard Esc; onClose ran for Esc and not for close()');
+  assert.equal(await evaluate('return globalThis.closes;'), 3, 'onClose runs once each time the person closes the box, and never for close().');
+  saw(
+    'its package kept one Esc and the next closed the box; drawn again with its button gone, then grayed out, it still heard Esc; onClose ran for Esc and not for close()',
+  );
+
+  // While an input method composes, Enter takes its word and Esc drops it: neither is the box's.
+  await open();
+  await page.send('Input.imeSetComposition', { text: 'かべ', selectionStart: 2, selectionEnd: 2 });
+  for (const [name, code] of [
+    ['Enter', 13],
+    ['Escape', 27],
+  ] as const) {
+    // The key alone: an input method keeps what it types.
+    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: name, code: name, windowsVirtualKeyCode: code });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
+    await drawn();
+    assert.ok(await find(page, note), `${name} for the input method closed the box.`);
+  }
+  await page.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+  await key(page, 'Escape');
+  await closed('on Esc with nothing composed');
+  saw('while an input method composed a word, Enter and Esc were its own, and the box stayed open');
 
   // Turned, the view moves under the box, which stays; pressed on its frame, it still hears Esc.
   const again = await open();

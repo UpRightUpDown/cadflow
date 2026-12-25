@@ -73,6 +73,29 @@ const roomFor = (value: number, length: number, limit: number) => value >= viewE
 const sideOf = (what: Bounds, width: number, limit: number) =>
   [what.right + besideGap, what.left - besideGap - width].find((value) => roomFor(value, width, limit));
 
+// What bounds the part of a point, or of the line between two, that a view of `room` shows, or null when it shows none.
+function inView([from, to = from]: { x: number; y: number }[], room: { width: number; height: number }): Bounds | null {
+  if (!from || !to) return null;
+  // How far along the line the view begins and ends to show it.
+  let [first, last] = [0, 1];
+  for (const [at, along, limit] of [
+    [from.x, to.x - from.x, room.width],
+    [from.y, to.y - from.y, room.height],
+  ] as const) {
+    if (along === 0) {
+      if (at < 0 || at > limit) return null;
+      continue;
+    }
+    const [one, other] = [-at / along, (limit - at) / along];
+    first = Math.max(first, Math.min(one, other));
+    last = Math.min(last, Math.max(one, other));
+  }
+  if (first > last) return null;
+  const x = [first, last].map((part) => from.x + (to.x - from.x) * part);
+  const y = [first, last].map((part) => from.y + (to.y - from.y) * part);
+  return { left: Math.min(...x), top: Math.min(...y), right: Math.max(...x), bottom: Math.max(...y) };
+}
+
 /** Where a box stands from what it is beside: at a side of it, below or above it, or over it with no room for any. */
 export type Side = 'beside' | 'below' | 'above' | 'over';
 
@@ -519,7 +542,7 @@ export class PageScreen {
 
   // What a box opens beside, from the view's corner: the things as they show now, or the pointer when
   // the view shows none of them or has no room at their sides, as with an edge that crosses all of it.
-  // Null when there is neither.
+  // Null with no pointer.
   #bounds(things: Point[][]): Bounds | null {
     const kit = this.#kit();
     const { left, top, width, height } = this.#view ?? { left: 0, top: 0, width: Infinity, height: Infinity };
@@ -532,17 +555,17 @@ export class PageScreen {
             right: Math.max(...all.map((b) => b.right)),
             bottom: Math.max(...all.map((b) => b.bottom)),
           };
+    const projected = kit?.project(things.flat()) ?? [];
+    let next = 0;
+    // Each on its own: two things off opposite edges bound a view that shows neither.
     const shown = things.flatMap((points) => {
-      const thing = around(
-        (kit?.project(points) ?? []).flatMap((at) => (at ? [{ left: at.x - left, top: at.y - top, right: at.x - left, bottom: at.y - top }] : [])),
-      );
-      // Each on its own: two things off opposite edges bound a view that shows neither.
-      return thing && thing.right >= 0 && thing.left <= width && thing.bottom >= 0 && thing.top <= height ? [thing] : [];
+      const ends = projected.slice(next, (next += points.length)).flatMap((at) => (at ? [{ x: at.x - left, y: at.y - top }] : []));
+      return inView(ends, { width, height }) ?? [];
     });
     const what = around(shown);
     if (what && sideOf(what, sideWidth, width) !== undefined) return what;
     const pointer = kit?.pointer();
-    return pointer ? { left: pointer.x - left, top: pointer.y - top, right: pointer.x - left, bottom: pointer.y - top } : what;
+    return pointer ? { left: pointer.x - left, top: pointer.y - top, right: pointer.x - left, bottom: pointer.y - top } : null;
   }
 
   // The main process offers a panel's show or close command by whether it is open here.

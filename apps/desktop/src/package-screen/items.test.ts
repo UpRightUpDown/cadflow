@@ -46,13 +46,14 @@ describe('placesOf', () => {
       // An arc and a whole circle read the same.
       { kind: 'edge', id: 'a', curve: 'circle', center: [0, 0, 0], axis: [0, 0, 1], radius: 100 },
       { kind: 'face', id: 'a', surface: 'sphere', origin: [0, 0, 0], axis: [0, 0, 1], radius: 100 },
-      [{ kind: 'part', id: 'a', name: 'Part 1' }],
+      // A box beside the point alone could stand over the part.
+      [[1, 2, 3], { kind: 'part', id: 'a', name: 'Part 1' }],
     ])
       expect(placesOf(at)).toEqual([]);
   });
 
   it('answers null for anything else', () => {
-    for (const at of [undefined, null, 'mouse', 5, [1, 2], [1, 2, Number.NaN], [[1, 2, 3], 'pointer'], { id: 'a' }]) expect(placesOf(at)).toBeNull();
+    for (const at of [undefined, null, 'mouse', 5, [1, 2], [1, 2, Number.NaN], [[1, 2, 3], 'pointer'], [[]], { id: 'a' }]) expect(placesOf(at)).toBeNull();
   });
 });
 

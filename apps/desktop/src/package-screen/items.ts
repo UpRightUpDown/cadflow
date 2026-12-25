@@ -32,20 +32,20 @@ export const isPoint = (at: unknown): at is Point => Array.isArray(at) && at.len
  * The things a box beside `at` stands clear of, each by the points that bound it: `at` is a point, a
  * selected thing or a list of them, or 'pointer'. Only a point, a vertex and a straight edge say where
  * all of them is. A round thing may be a part of its circle, and a flat face's origin may lie off it.
- * Those have no place here, and none at all means the pointer, which is where a person clicked. Null
- * for anything else.
+ * With one of those there are none, which means the pointer, where a person clicked. Null for
+ * anything else.
  */
 export function placesOf(at: unknown): Point[][] | null {
   if (at === 'pointer') return [];
-  if (isPoint(at)) return [[at]];
-  if (Array.isArray(at)) {
-    const places = at.map((one) => (Array.isArray(one) || typeof one === 'object' ? placesOf(one) : null));
-    return places.includes(null) ? null : (places as Point[][][]).flat();
-  }
-  if (typeof at !== 'object' || at === null || typeof (at as { kind?: unknown }).kind !== 'string') return null;
-  const { point, from, to } = at as { point?: unknown; from?: unknown; to?: unknown };
-  const ends = [point, from, to].filter(isPoint);
-  return ends.length > 0 ? [ends] : [];
+  const places = (Array.isArray(at) && !isPoint(at) ? at : [at]).map(placeOf);
+  if (!places.every((place) => place !== null)) return null;
+  return places.every((place) => place.length > 0) ? places : [];
+}
+function placeOf(one: unknown): Point[] | null {
+  if (isPoint(one)) return [one];
+  if (typeof one !== 'object' || one === null || typeof (one as { kind?: unknown }).kind !== 'string') return null;
+  const { point, from, to } = one as { point?: unknown; from?: unknown; to?: unknown };
+  return [point, from, to].filter(isPoint);
 }
 
 /** Whether two items are the same: one id can be on several instances of a part in an Assembly. */
