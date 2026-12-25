@@ -53,6 +53,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       find: () => {
         const specs = use('featureSpecs') as { partStudioElementIdToFeatureSpecSet?: unknown };
         if (typeof specs.partStudioElementIdToFeatureSpecSet !== 'object' || specs.partStudioElementIdToFeatureSpecSet === null) throw shapeless();
+        if (!has(specs, 'getAreFeatureSpecsLoadedForCurrentElement')) throw shapeless();
         return specs;
       },
     },
@@ -1147,7 +1148,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
             .partStudioElementIdToFeatureSpecSet[elementId]?.specs;
         // Onshape loads the specs a while after the Part Studio shows.
         return settle(
-          () => !here() || Array.isArray(specs()),
+          () => !here() || (call(use('featureSpecs'), 'getAreFeatureSpecsLoadedForCurrentElement') === true && Array.isArray(specs())),
           null,
           'Onshape did not load what this Part Studio offers in time. Try again in a moment.',
           15_000,

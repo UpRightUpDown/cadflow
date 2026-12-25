@@ -210,8 +210,6 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     if (typeof waitingPromises !== 'object' || waitingPromises === null) throw shapeless();
     return Object.keys(waitingPromises);
   };
-  // Whether the tab on screen is still the one showTab last saw loaded: any other may not have asked for its contents yet.
-  let loaded = () => false;
   // Onshape sends no text for a Feature Studio opened before it has answered for the tab before it,
   // so a tab is left, and counts as shown, only once no call waits.
   async function showTab(args: Any): Promise<unknown> {
@@ -240,7 +238,6 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       )
         throw fail('busy', 'A feature, sketch or mate is open for editing in Onshape. Close it, then try again.');
     };
-    let opening = unanswered() === null || !loaded();
     if (!shows()) {
       notWhileEditing();
       const here = staying();
@@ -254,18 +251,14 @@ export function featureScriptKit(world: PageWorld, { documentController, element
         Promise.resolve(call(use('tabNavigation'), 'goToElement', id)).catch(() => {});
         if (!(await until(shows, showsWithin))) throw fail('failed', `Onshape did not show ${name} in time.`);
       }
-      opening = true;
     }
     const late = `Onshape shows ${name} but has not finished loading it. Try again in a moment.`;
-    if (opening) {
-      if (!(await until(() => !shows() || unanswered() !== null, worksWithin))) throw fail('busy', late);
-      // Onshape asks for the tab's contents a moment after it shows the tab.
-      await until(() => !shows() || unanswered()?.length !== 0, 300);
-    }
+    if (!(await until(() => !shows() || unanswered() !== null, worksWithin))) throw fail('busy', late);
+    // Onshape asks for the tab's contents a moment after it shows and connects the tab, also one that
+    // is on screen already. shortcut: any call that waits counts as that, as calls do not say what for.
+    await until(() => !shows() || unanswered()?.length !== 0, 300);
     if (!(await until(() => !shows() || unanswered()?.length === 0, worksWithin))) throw fail('busy', late);
     if (!shows()) throw fail('wrong-place', `Another tab was opened while Onshape showed ${name}.`);
-    const [here, connection] = [staying(), documentController().elementConnection];
-    loaded = () => here() && documentController().elementConnection === connection;
     return { elementId: id, name, type };
   }
 

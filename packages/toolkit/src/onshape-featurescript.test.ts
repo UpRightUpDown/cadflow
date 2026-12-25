@@ -313,10 +313,6 @@ describe('featureScriptKit', () => {
     await vi.advanceTimersByTimeAsync(330);
     expect(done).toBe(false);
     expect(await settled(shown)).toMatchObject({ value: { elementId: ps } });
-    // Asked for again, it is ready to work in, and nothing is waited for.
-    void (on.showTab(ps) as Promise<unknown>).then(() => (done = false));
-    await vi.advanceTimersByTimeAsync(20);
-    expect(done).toBe(false);
   });
 
   it('leaves a tab only once Onshape has answered what the page asked for it, and else says it is busy', async () => {
