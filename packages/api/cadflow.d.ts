@@ -4272,14 +4272,20 @@ export type Item = (
 /**
  * Every face, edge and vertex of one part, each an `Item`, with how they meet. An edge has the
  * `faces` it bounds and its `vertices`, a line's from its start to its end. A face has its `loops`.
+ *
+ * A `box` is the smallest and the largest x, y and z of what it is on, in millimeters, so a part's
+ * size is one minus the other. It is worked out from the points Onshape draws with, so on a curve
+ * it can fall short by as much as the 3D view does.
  */
 export interface PartGeometry {
   /** The part's faces, each with its loops. */
-  faces: (ItemOf<'face'> & { loops: Loop[] })[];
+  faces: (ItemOf<'face'> & { box?: [Point, Point]; loops: Loop[] })[];
   /** The part's edges, each with the faces it bounds and its vertices. */
-  edges: (ItemOf<'edge'> & { faces: string[]; vertices: string[] })[];
+  edges: (ItemOf<'edge'> & { box?: [Point, Point]; faces: string[]; vertices: string[] })[];
   /** The part's vertices. */
   vertices: ItemOf<'vertex'>[];
+  /** The box round the whole part. */
+  box?: [Point, Point];
 }
 
 /**

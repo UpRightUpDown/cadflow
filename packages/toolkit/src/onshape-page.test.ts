@@ -872,9 +872,13 @@ describe('onshapePage', () => {
     const { studio } = geometry(element, root);
     Object.assign(studio, { bodyComponent: block() });
     const answer = (await onshapePage(root).call('partStudio.partGeometry', { part: 'JID' })) as {
-      value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[]; vertices: unknown[] };
+      value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[]; vertices: unknown[]; box: unknown };
     };
-    const { faces, edges, vertices } = answer.value;
+    const { faces, edges, vertices, box } = answer.value;
+    expect(box).toEqual([
+      [0, 0, 0],
+      [40, 20, 25],
+    ]);
     expect(faces.map((face) => face.id)).toEqual(['top', 'bottom', 'front', 'right', 'back', 'left', 'hole']);
     // The outer loop first, counter-clockwise seen from the side the face faces, then the hole.
     expect(faces[0]).toEqual({
@@ -884,6 +888,10 @@ describe('onshapePage', () => {
       origin: [0, 0, 25],
       normal: [0, 0, 1],
       part: 'JID',
+      box: [
+        [0, 0, 25],
+        [40, 20, 25],
+      ],
       loops: [
         { edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] },
         { edges: ['rimTop'], vertices: [] },
@@ -902,6 +910,10 @@ describe('onshapePage', () => {
       axis: [0, 0, 1],
       radius: 5,
       part: 'JID',
+      box: [
+        [15, 5, 25],
+        [25, 15, 25],
+      ],
       faces: ['top', 'hole'],
       vertices: [],
     });
@@ -964,8 +976,12 @@ describe('onshapePage', () => {
       .getManager()
       .getPartStudioDataFromOccurrence({ path: ['A'] });
     drawn.bodyComponent = block();
-    const answer = (await onshapePage(root).call('assembly.partGeometry', { path: ['S', 'B'] })) as { value: { faces: { id: string }[] } };
-    expect(answer.value.faces[0]).toEqual({
+    const answer = (await onshapePage(root).call('assembly.partGeometry', { path: ['S', 'B'] })) as { value: { faces: { id: string }[]; box: unknown } };
+    expect(answer.value.box).toEqual([
+      [80, 0, 0],
+      [100, 40, 25],
+    ]);
+    expect(answer.value.faces[0]).toMatchObject({
       kind: 'face',
       id: 'top',
       surface: 'plane',

@@ -35,6 +35,10 @@ const block = (holeRadius: number): PartGeometry => ({
       hole: true,
       part: 'P1',
       feature: 'x2',
+      box: [
+        [10 - holeRadius, 10 - holeRadius, 0],
+        [10 + holeRadius, 10 + holeRadius, 10],
+      ],
       loops: [],
     },
   ],
@@ -43,6 +47,10 @@ const block = (holeRadius: number): PartGeometry => ({
     { kind: 'edge', id: 'rim', curve: 'circle', center: [10, 10, 10], axis: [0, 0, 1], radius: holeRadius, part: 'P1', faces: ['top', 'bore'], vertices: [] },
   ],
   vertices: corners,
+  box: [
+    [0, 0, 0],
+    [40, 20, 10],
+  ],
 });
 
 /** The document on screen: what the functions the tools call answer, and every change asked for. */
@@ -151,7 +159,7 @@ test('an agent pairs once, and works again after cadflow restarts without asking
   // Another run of the agent finds the token too.
   expect(await (await agent())('outline')).toContain('Part Studio 1');
   expect(second.asked).toEqual([]);
-  expect(readdirSync(join(folder, 'agents'))).toEqual(['test-agent.token']);
+  expect(readdirSync(join(folder, 'agents'))).toEqual([expect.stringMatching(/^test-agent-\w{8}\.token$/)]);
 });
 
 test('names stand for faces in a change, until the model makes the face something else', async () => {
@@ -159,7 +167,7 @@ test('names stand for faces in a change, until the model makes the face somethin
   runOn((await fakeCadflow({ answer })).port);
   const call = await agent();
   const holes = await call('find', { hole: true });
-  expect(holes).toMatch(/^1 found\.\nF1 \{"surface":"cylinder".*"radius":3,.*"on":"Block","box":\[\[7,7,10\],\[13,13,10\]\],"madeBy":"Hole 1"\}$/);
+  expect(holes).toMatch(/^1 found\.\nF1 \{"surface":"cylinder".*"radius":3,.*"on":"Block","box":\[\[7,7,0\],\[13,13,10\]\],"madeBy":"Hole 1"\}$/);
   expect(await call('find', { facing: '+z', shape: 'plane' })).toContain('F2 {"surface":"plane"');
   expect(await call('find', { kind: 'edge', touching: 'F1' })).toContain('E1 {"curve":"circle"');
   await call('change', { changes: [{ sketch: { on: { id: 'F2' }, entities: [] } }] });

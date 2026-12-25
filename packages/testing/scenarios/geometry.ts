@@ -107,9 +107,13 @@ try {
   // The block's faces by its part's name, and its top: the one flat face facing up at 25 mm.
   const parts = (await call('cadflow.partStudio.parts')) as { id: string; name: string }[];
   const block = parts.find((part) => part.id === hole.part)!;
-  const { faces } = (await call('cadflow.partStudio.partGeometry', { part: block.name })) as { faces: (Item & { loops: unknown[] })[] };
-  const { loops, ...top } = faces.find((face) => face.surface === 'plane' && face.normal?.[2] === 1 && face.origin?.[2] === 25)!;
+  const { faces } = (await call('cadflow.partStudio.partGeometry', { part: block.name })) as { faces: (Item & { loops: unknown[]; box: unknown })[] };
+  const { loops, box, ...top } = faces.find((face) => face.surface === 'plane' && face.normal?.[2] === 1 && face.origin?.[2] === 25)!;
   assert.equal(loops.length, 2, 'The top has its outline and the hole.');
+  assert.deepEqual(box, [
+    [0, 0, 25],
+    [40, 20, 25],
+  ]);
   saw(`${block.name}'s top, by its name: ${JSON.stringify(top)}`);
   // Selected by its id, it reads the same.
   await call('cadflow.selection.set', { ids: [top.id] });

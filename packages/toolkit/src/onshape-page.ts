@@ -806,10 +806,18 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       return finite(normal) ? normal.map((n) => (geometry.flipComputedNormals === true ? -n : n)) : null;
     };
     const item = (id: string) => itemOf(id, meta[id], frame)!;
+    // The box round what is drawn: a curve's own reach, which its ends do not give.
+    const around = (points: Vec[]) => {
+      if (points.length === 0) return {};
+      const reach = (pick: (a: number, b: number) => number) => inMm([0, 1, 2].map((i) => points.reduce((far, p) => pick(far, p[i]!), points[0]![i]!)));
+      return { box: [reach(Math.min), reach(Math.max)] };
+    };
+    const placed = new Map([...ids.face, ...ids.edge].map((id) => [id, drawn(id).map(frame.at)]));
     return {
-      faces: ids.face.map((face) => ({ ...item(face), loops: loopsOf(face, normalOf(face)) })),
-      edges: ids.edge.map((edge) => ({ ...item(edge), ...meets.get(edge)! })),
+      faces: ids.face.map((face) => ({ ...item(face), ...around(placed.get(face)!), loops: loopsOf(face, normalOf(face)) })),
+      edges: ids.edge.map((edge) => ({ ...item(edge), ...around(placed.get(edge)!), ...meets.get(edge)! })),
       vertices: ids.vertex.map(item).filter(Boolean),
+      ...around([...placed.values()].flat()),
     };
   };
   const notDrawn = (where: string[]) =>
@@ -1229,9 +1237,9 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         return drawnAssembly().then((drawn) => {
           const { where, part } = drawnPart(drawn, path);
           if (!part) throw notDrawn([where]);
-          const { faces, edges, vertices } = partOf(part.meta, part.bodies, part.frame);
+          const { faces, edges, vertices, ...box } = partOf(part.meta, part.bodies, part.frame);
           const placed = (item: Record<string, unknown>) => ({ ...item, path });
-          return { faces: faces.map(placed), edges: edges.map(placed), vertices: vertices.map(placed) };
+          return { faces: faces.map(placed), edges: edges.map(placed), vertices: vertices.map(placed), ...box };
         });
       },
     },

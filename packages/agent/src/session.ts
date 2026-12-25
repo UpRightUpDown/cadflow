@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DocumentInfo, FunctionMap } from '@cadflow/api/cadflow.d.ts';
@@ -41,8 +42,10 @@ export class Session {
   }
 
   get #tokenPath(): string {
-    const file = this.#options.name.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-') || 'agent';
-    return join(this.#options.userFolder, 'agents', `${file}.token`);
+    // The readable part of two names can be the same, and each program has a pairing of its own.
+    const readable = this.#options.name.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-');
+    const own = createHash('sha256').update(this.#options.name).digest('hex').slice(0, 8);
+    return join(this.#options.userFolder, 'agents', `${readable}-${own}.token`);
   }
 
   #keptToken(): string | null {

@@ -11,6 +11,7 @@ import {
   type Hands,
   itemLine,
   itemsOf,
+  mateStates,
   mustBe,
   placeOf,
   pointText,
@@ -21,7 +22,7 @@ import {
   stateOf,
   whatChanged,
 } from './reading.ts';
-import { boxOf, Refs, round, withIds } from './refs.ts';
+import { Refs, round, withIds } from './refs.ts';
 import { ToolError } from './session.ts';
 
 export type Answer = string | { text: string; pictures: Picture[] };
@@ -73,19 +74,20 @@ async function withNames(hands: Hands, info: DocumentInfo, value: unknown): Prom
   return swap(value);
 }
 
-/** The part of a geometry around one of its items: what its box is worked out from. */
-function around(item: Item, { edges, vertices }: PartGeometry): PartGeometry {
-  const of = (ids: string[]) => vertices.filter(({ id }) => ids.includes(id));
-  if (item.kind === 'vertex') return { faces: [], edges: [], vertices: [item] };
-  const mine = item.kind === 'edge' ? edges.filter(({ id }) => id === item.id) : edges.filter(({ faces }) => faces.includes(item.id));
-  return { faces: [], edges: mine, vertices: of(mine.flatMap((edge) => edge.vertices)) };
+/** The ids of an item, its edges and its corners: two items touch when they share one. */
+function reachOf(item: Item, { edges }: PartGeometry): Set<string> {
+  const mine = edges.filter(({ id, faces }) => id === item.id || faces.includes(item.id));
+  return new Set([item.id, ...mine.flatMap(({ id, vertices }) => [id, ...vertices])]);
 }
 
 const directions: Record<string, Point> = { '+x': [1, 0, 0], '-x': [-1, 0, 0], '+y': [0, 1, 0], '-y': [0, -1, 0], '+z': [0, 0, 1], '-z': [0, 0, -1] };
 const direction = z.enum(Object.keys(directions) as [string, ...string[]]);
 const along = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const away = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const middle = ({ min, max }: { min: Point; max: Point }) => min.map((low, i) => (low + max[i]!) / 2) as Point;
+/** The box an item fills, as its part's geometry has it. */
+const boxOf = (item: Item, { faces, edges }: PartGeometry): [Point, Point] | undefined =>
+  item.kind === 'vertex' ? item.point && [item.point, item.point] : [...faces, ...edges].find(({ id }) => id === item.id)?.box;
+const middle = ([low, high]: [Point, Point]) => low.map((at, i) => (at + high[i]!) / 2) as Point;
 
 /** The declaration of `name` in the API's types, with its comment. */
 function declarationOf(types: string, name: string): string | null {
@@ -118,6 +120,7 @@ export const tools: Record<string, Tool> = {
       ];
       if (info.place === 'partStudio') {
         const features = await session.call('cadflow.partStudio.features', {});
+        for (const { id, name } of features) hands.features.set(id, name);
         const parts = await session.call('cadflow.partStudio.parts', {});
         const all = await bodies(hands, info);
         lines.push(
@@ -143,6 +146,7 @@ export const tools: Record<string, Tool> = {
         ];
         const rows = instances.flatMap((each) => row(each, 0));
         const nameOf = new Map(instances.map(({ id, name }) => [id, name]));
+        const held = await mateStates(hands, mates);
         lines.push(
           `\nInstances (${rows.length}):`,
           ...some(rows, 200, 'find and measure take any of them by name.'),
@@ -150,7 +154,7 @@ export const tools: Record<string, Tool> = {
           ...some(
             mates.map(
               (mate) =>
-                `${mate.name}: ${mate.type} between ${mate.instances.map((id) => (id === null ? 'the Assembly' : (nameOf.get(id) ?? id))).join(' and ')}${mate.state === 'ok' ? '' : `, ${mate.state}${mate.message ? `: ${mate.message}` : ''}`}`,
+                `${mate.name}: ${mate.type} between ${mate.instances.map((id) => (id === null ? 'the Assembly' : (nameOf.get(id) ?? id))).join(' and ')}: ${held.get(mate.id)}`,
             ),
             200,
             '',
@@ -309,7 +313,7 @@ export const tools: Record<string, Tool> = {
   ),
 
   find: tool(
-    'Finds faces, edges or vertices by what they are, and gives each a name such as F3 that your other calls take. Each comes with its numbers, the part it is on, the feature that made it and the box it fills. Narrow it down rather than list everything.',
+    'Finds faces, edges or vertices of parts by what they are, and gives each a name such as F3 that your other calls take. Each comes with its numbers, the part it is on, the feature that made it and the box it fills. Narrow it down rather than list everything.',
     {
       kind: z.enum(['face', 'edge', 'vertex']).default('face'),
       in: names.optional().describe('Only in these parts, or instances in an Assembly, by name or id'),
@@ -337,9 +341,7 @@ export const tools: Record<string, Tool> = {
         const { faces, edges, vertices } = geometry;
         const list: Item[] = kind === 'face' ? faces : kind === 'edge' ? edges : vertices;
         const same = beside && (beside.path ? list.some(({ path }) => String(path) === String(beside.path)) : beside.part === body.id);
-        const corners = (item: Item) =>
-          new Set([item.id, ...around(item, geometry).edges.map(({ id }) => id), ...around(item, geometry).vertices.map(({ id }) => id)]);
-        const its = beside && same ? corners(beside) : undefined;
+        const its = beside && same ? reachOf(beside, geometry) : undefined;
         for (const item of list) {
           if (shape !== undefined && (item.kind === 'face' ? item.surface : item.kind === 'edge' ? item.curve : undefined) !== shape) continue;
           if (hole !== undefined && (item.kind !== 'face' || item.hole !== hole)) continue;
@@ -354,8 +356,8 @@ export const tools: Record<string, Tool> = {
             const axis = item.kind === 'vertex' ? undefined : (item.axis ?? line);
             if (flat ? along(flat, way) < 0.9999 : !axis || Math.abs(along(axis, way)) < 0.9999) continue;
           }
-          if (beside && (!its || item.id === beside.id || ![...corners(item)].some((id) => its.has(id)))) continue;
-          const box = boxOf(around(item, geometry));
+          if (beside && (!its || item.id === beside.id || ![...reachOf(item, geometry)].some((id) => its.has(id)))) continue;
+          const box = boxOf(item, geometry);
           found.push({ item, on: body.name, box, far: near && box ? away(middle(box), near) : Infinity });
         }
       }
@@ -366,7 +368,7 @@ export const tools: Record<string, Tool> = {
         ...some(found, limit, 'Narrow the search, or raise limit.', ({ item, on, box, far }) =>
           itemLine(hands.refs.name(info.elementId, item), item, features, {
             on,
-            ...(item.kind === 'face' && box ? { box: [box.min, box.max] } : {}),
+            ...(item.kind === 'face' && box ? { box } : {}),
             ...(far < Infinity ? { away: round(far) } : {}),
           }),
         ),
@@ -419,7 +421,7 @@ export const tools: Record<string, Tool> = {
     {
       views: z.array(z.enum(viewNames)).min(1).max(viewNames.length).default(['isometric', 'front', 'top', 'right']),
       parts: names.optional().describe('Show only these parts or instances, by name or id'),
-      sketches: z.boolean().default(false).describe('In a Part Studio, show the sketches and planes too'),
+      sketches: z.boolean().default(false).describe('In a Part Studio, show the sketches, planes and mate connectors too. Not with parts'),
       highlight: names.max(mostHighlights).optional().describe('Names such as F3 to color, each in a color the caption gives'),
       closeUp: z
         .strictObject({
@@ -438,6 +440,7 @@ export const tools: Record<string, Tool> = {
     async (hands, { views, parts, sketches, highlight, closeUp, section, tab: named }) => {
       const info = await hands.session.at(named);
       mustBe(info, 'partStudio', 'assembly');
+      if (parts && sketches) throw new ToolError('invalid-args', 'Give parts or sketches, not both.');
       const all = await bodies(hands, info);
       const items = await itemsOf(hands, info, [...new Set([...(highlight ?? []), ...(closeUp?.on ? [closeUp.on] : [])])]);
       let at = closeUp?.at;
@@ -445,7 +448,7 @@ export const tools: Record<string, Tool> = {
         const item = items.get(closeUp.on)!;
         const on = item.path?.at(-1) ?? item.part;
         const body = all.find(({ id }) => id === on);
-        const box = body && boxOf(around(item, await body.read()));
+        const box = body && boxOf(item, await body.read());
         if (!box) throw new ToolError('not-found', `cadflow does not know where ${closeUp.on} is. Give a point with at.`);
         at = middle(box);
       }
@@ -558,7 +561,7 @@ export const tools: Record<string, Tool> = {
       'Changes the Part Studio, Assembly or Variable Studio as one step: all of it happens, or none does, and one undo takes it back. It answers what is new, the faces it made, and any problem.',
       'Each change is an object with one kind. For a Part Studio: { sketch: { on: { plane: "top" } or { id: "F3" }, name, ref, entities: [{ rectangle: "r", from: [0, 0], to: [40, 20] }, { circle: "c", center: [10, 10], radius: 3 }], constraints: [{ diameter: "c", value: "6 mm" }] } }, { add: { type: "extrude", name, ref, parameters: { entities: [{ sketchRegions: ref }], depth: "10 mm" } } }, { edit: "Extrude 1", parameters }, { rename, name }, { move, after }, { suppress }, { delete }, { part: "Part 1", name, material: { name: "Aluminum - 6061" }, color }.',
       'A cut is an extrude with operationType: "REMOVE", and defaultScope: true for all parts it meets or booleanScope: [{ id: "JHD" }] for some, by the ids outline gives.',
-      'For an Assembly: { insert: { from: "Part Studio 1", part: "Bracket", at: [0, 0, 0], ref } }, { fix: "Bracket <1>" }, { mate: { type: "fastened", name, between: [{ id: "F8", at: "centroid" }, { id: "F7", at: "centroid" }], flip: true } }. The two z axes of a mate point the same way: flip sets two faces against each other.',
+      'For an Assembly: { insert: { from: "Part Studio 1", part: "Bracket", at: [0, 0, 0], ref } }, { fix: "Bracket <1>" }, { mate: { type: "fastened", name, between: [{ id: "F8", at: "centroid" }, { id: "F7", at: "centroid" }], flip: true } }. The two z axes of a mate point the same way: flip sets two faces against each other. A mate that solves can still hold a part the wrong way round: read its angle, and look.',
       'A face or edge goes in as { id: "F3" }, by its name from find. A feature is named by its name, its id, or the ref an earlier change in the step gave it. A length is an expression with its unit, such as "10 mm" or "#width / 2".',
       "feature_types gives a feature's parameters, and reference with Change, or AssemblyChange, gives everything else.",
     ].join('\n'),

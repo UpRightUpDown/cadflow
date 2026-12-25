@@ -1,4 +1,4 @@
-import type { Item, PartGeometry, Point } from '@cadflow/api/cadflow.d.ts';
+import type { Item } from '@cadflow/api/cadflow.d.ts';
 import { ToolError } from './session.ts';
 
 /** Rounds what a kernel leaves of a length, so 24.999999999 reads as 25. */
@@ -13,6 +13,7 @@ const deep = (value: unknown): unknown => {
 export function shapeOf(item: Item): Record<string, unknown> {
   const { id: _id, path: _path, part: _part, feature: _feature, ...rest } = item as Item & Record<string, unknown>;
   delete rest.loops;
+  delete rest.box;
   delete rest.faces;
   delete rest.vertices;
   return deep(rest) as Record<string, unknown>;
@@ -87,25 +88,4 @@ export function withIds(value: unknown, items: Map<string, Item>): unknown {
     ...Object.fromEntries(Object.entries(path ? rest : given).map(([key, each]) => [key, itemOf(key)?.id ?? withIds(each, items)])),
     ...(path ? { path } : {}),
   };
-}
-
-/**
- * The box around a part, from its vertices and circles. `exact` is false when the part has a curve or
- * a surface that can reach past those, such as a spline or a sphere.
- */
-export function boxOf({ faces, edges, vertices }: PartGeometry): { min: Point; max: Point; exact: boolean } | null {
-  const points: Point[] = vertices.flatMap(({ point }) => (point ? [point] : []));
-  for (const edge of edges) {
-    if (edge.curve !== 'circle' || !edge.center || !edge.axis || edge.radius === undefined || edge.vertices.length > 1) continue;
-    // A whole circle reaches its radius times the sine of the angle between its axis and each direction.
-    const reach = edge.axis.map((along) => edge.radius! * Math.sqrt(Math.max(0, 1 - along * along)));
-    for (const side of [-1, 1]) points.push(edge.center.map((at, i) => at + side * reach[i]!) as Point);
-  }
-  if (points.length === 0) return null;
-  const by = (pick: (...values: number[]) => number) =>
-    [0, 1, 2].map((i) => round(points.reduce((far, point) => pick(far, point[i]!), points[0]![i]!))) as Point;
-  const exact =
-    faces.every(({ surface }) => surface === 'plane' || surface === 'cylinder' || surface === 'cone') &&
-    edges.every(({ curve, vertices: ends }) => curve === 'line' || (curve === 'circle' && ends.length <= 1));
-  return { min: by(Math.min), max: by(Math.max), exact };
 }

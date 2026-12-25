@@ -1,5 +1,5 @@
-import type { DocumentInfo, FunctionMap, Instance, Item, PartGeometry, Point, ScriptProblem, Selected } from '@cadflow/api/cadflow.d.ts';
-import { boxOf, type Refs, round, shapeOf } from './refs.ts';
+import type { DocumentInfo, FunctionMap, Instance, Item, Mate, PartGeometry, Point, ScriptProblem, Selected } from '@cadflow/api/cadflow.d.ts';
+import { type Refs, round, shapeOf } from './refs.ts';
 import { ToolError, type Session } from './session.ts';
 
 /** What every tool works with. */
@@ -8,6 +8,8 @@ export interface Hands {
   refs: Refs;
   /** The version of each Feature Studio's text the agent read or wrote last, by its tab's id. */
   versions: Map<string, string>;
+  /** The name of each feature the agent saw in a Part Studio, by its id: an Assembly does not say them. */
+  features: Map<string, string>;
 }
 
 export const pointText = ([x, y, z]: Point) => `[${round(x)}, ${round(y)}, ${round(z)}]`;
@@ -49,6 +51,20 @@ export interface Body {
 /** Where an instance is, and what is set on it. */
 export const placeOf = ({ position, axes, ...is }: Instance) =>
   [`at ${pointText(position)}`, `z along ${pointText(axes.z)}`, ...(['fixed', 'suppressed', 'hidden'] as const).filter((each) => is[each])].join(', ');
+
+// Each mate's values are a question of their own to Onshape.
+const mostMates = 30;
+
+/** Each mate's state by its id, with where it holds its instances: a mate that solves can still have turned a part the wrong way. */
+export async function mateStates({ session }: Hands, mates: Mate[]): Promise<Map<string, string>> {
+  const states = new Map<string, string>();
+  for (const { id, state, message, type } of mates) {
+    const moves = state === 'ok' && mates.length <= mostMates && !['fastened', 'ball', 'tangent', 'width', 'other'].includes(type);
+    const values = moves ? Object.entries(await session.call('cadflow.assembly.mateValues', { mate: id })) : [];
+    states.set(id, [message ? `${state}: ${message}` : state, ...values.map(([move, value]) => `${move} ${round(value as number)}`)].join(', '));
+  }
+  return states;
+}
 
 const leaves = (rows: Instance[]): Instance[] => rows.flatMap((row) => (row.suppressed ? [] : row.instances ? leaves(row.instances) : [row]));
 
@@ -93,8 +109,9 @@ export function itemsOf({ session, refs }: Hands, info: DocumentInfo, names: str
 }
 
 /** The name of each feature by its id, to say what made a face. */
-export async function featureNames({ session }: Hands, info: DocumentInfo): Promise<Map<string, string>> {
-  return new Map(info.place === 'partStudio' ? (await session.call('cadflow.partStudio.features', {})).map(({ id, name }) => [id, name]) : []);
+export async function featureNames({ session, features }: Hands, info: DocumentInfo): Promise<Map<string, string>> {
+  if (info.place === 'partStudio') for (const { id, name } of await session.call('cadflow.partStudio.features', {})) features.set(id, name);
+  return features;
 }
 
 /** One item as a line: its name, then what it is. */
@@ -102,14 +119,14 @@ export function itemLine(name: string, item: Item, features: Map<string, string>
   const { kind: _kind, ...shape } = shapeOf(item);
   // A cylinder's ends are on its axis too, and its origin can be anywhere along it, far outside the part.
   if ('ends' in shape) delete shape.origin;
-  return `${name} ${JSON.stringify({ ...shape, ...more, ...(item.feature ? { madeBy: features.get(item.feature) ?? item.feature } : {}) })}`;
+  return `${name} ${JSON.stringify({ ...shape, ...more, ...(item.feature && features.has(item.feature) ? { madeBy: features.get(item.feature) } : {}) })}`;
 }
 
 /** How large a part is and where. */
 export function sizeOf(geometry: PartGeometry): string {
-  const box = boxOf(geometry);
-  if (!box) return 'size unknown';
-  return `${box.exact ? '' : 'at least (its curved faces may reach further) '}${box.max.map((far, i) => round(far - box.min[i]!)).join(' x ')} mm, from ${pointText(box.min)} to ${pointText(box.max)}`;
+  if (!geometry.box) return 'size unknown';
+  const [low, high] = geometry.box;
+  return `${high.map((far, i) => round(far - low[i]!)).join(' x ')} mm, from ${pointText(low)} to ${pointText(high)}`;
 }
 
 /** The problems a script has, one entry each, with the line of `source` it means. */
@@ -164,8 +181,9 @@ export async function stateOf(hands: Hands, info: DocumentInfo): Promise<State> 
   }
   if (info.place === 'assembly') {
     const { instances, mates, connectors, relations } = await session.call('cadflow.assembly.tree', {});
+    const held = await mateStates(hands, mates);
     const solved = [...mates, ...connectors, ...relations].map(
-      ({ id, name, state, message }) => [id, { name, state: message ? `${state}: ${message}` : state }] as const,
+      ({ id, name, state, message }) => [id, { name, state: held.get(id) ?? (message ? `${state}: ${message}` : state) }] as const,
     );
     return {
       rows: new Map([...instances.map((each) => [each.id, { name: each.name, state: placeOf(each) }] as const), ...solved]),
@@ -191,7 +209,7 @@ export async function whatChanged(hands: Hands, info: DocumentInfo, before: Stat
     else if (was.state !== state || was.name !== name) lines.push(`${was.name}${was.name === name ? '' : ` is now ${name}`}: ${was.state} -> ${state}`);
   }
   for (const [id, { name }] of before.rows) if (!after.rows.has(id)) lines.push(`removed ${name}`);
-  const partNames = (state: State) => state.bodies.map(({ name }) => name).join(', ') || 'none';
+  const partNames = (state: State) => state.bodies.map(({ name, id }) => `${name} (${id})`).join(', ') || 'none';
   if (info.place === 'partStudio') {
     lines.push(partNames(before) === partNames(after) ? `parts: ${partNames(after)}` : `parts: ${partNames(before)} -> ${partNames(after)}`);
     if (before.volume !== null && after.volume !== null) lines.push(`volume of all parts: ${round(before.volume)} -> ${round(after.volume)} mm3`);

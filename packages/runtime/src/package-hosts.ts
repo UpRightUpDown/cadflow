@@ -50,6 +50,7 @@ export function chosenFolderProblem(path: string, guarded: Guarded): string | nu
     const profile = real(guarded.profileFolder);
     if (within(chosen, profile) || within(profile, chosen)) return "It holds cadflow's browser profile, which keeps your Onshape session and package secrets.";
   }
+  if (within(real(join(guarded.userFolder, 'agents')), chosen)) return 'It holds the tokens AI agents work in cadflow with.';
   if (['packages', 'data', '.staging'].some((name) => within(real(join(guarded.userFolder, name)), chosen)))
     return "It is inside cadflow's own packages or their data.";
   return null;

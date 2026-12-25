@@ -84,7 +84,7 @@ export async function serveAgent(transport: Transport, options: AgentOptions): P
     const client = server.getClientVersion();
     // One line of at most 60 characters, as cadflow takes a name.
     const called = (name ?? client?.title ?? client?.name ?? 'An agent').replaceAll(/\s+/g, ' ').trim().slice(0, 60) || 'An agent';
-    return { session: new Session({ userFolder, name: called, ...(token ? { token } : {}) }), refs: new Refs(), versions: new Map() };
+    return { session: new Session({ userFolder, name: called, ...(token ? { token } : {}) }), refs: new Refs(), versions: new Map(), features: new Map() };
   };
 
   const answerOf = async (call: { tool: string; work: Promise<CallToolResult> }): Promise<CallToolResult> => {
