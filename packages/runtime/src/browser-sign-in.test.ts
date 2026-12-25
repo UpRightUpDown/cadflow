@@ -113,6 +113,7 @@ describe('browserSignIn', () => {
     expect((await visit(redirect, { code: 'forged', state: 'é'.repeat(state.length) })).status).toBe(400);
     expect((await visit(redirect, { error: 'access_denied' })).status).toBe(400);
     expect((await visit(redirect, { state })).status).toBe(400);
+    expect((await visit(redirect, { code: 'forged', error: 'access_denied', state })).status).toBe(400);
     expect((await visit(redirect, { code: 'forged', state }, { method: 'POST' })).status).toBe(404);
     expect((await visit(redirect.replace('/callback', '/favicon.ico'), {})).status).toBe(404);
     // Another site's name pointed at this computer reaches the port, but not under its own name.
@@ -144,9 +145,13 @@ describe('browserSignIn', () => {
 
     expect(await codeOf(start({ limit: 20 }).signedIn)).toBe('timed-out');
 
-    const stopped = AbortSignal.abort();
-    const none = browserSignIn(new URL('https://login.acme.example/'), { name: 'Acme', open: async () => {}, signal: stopped });
+    // Before it listens, or as it begins to: then no page opens, whose answer nothing would hear.
+    let pages = 0;
+    const early = new AbortController();
+    const none = browserSignIn(new URL('https://login.acme.example/'), { name: 'Acme', open: async () => void pages++, signal: early.signal });
+    early.abort();
     expect(await codeOf(none)).toBe('canceled');
+    expect(pages).toBe(0);
     const site = new URL('https://login.acme.example/');
     const broken = browserSignIn(site, { name: 'Acme', open: () => Promise.reject(new Error('No browser.')), signal: new AbortController().signal });
     await expect(broken).rejects.toThrow('No browser.');

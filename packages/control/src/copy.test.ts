@@ -346,13 +346,14 @@ describe('merging the original into a copy', () => {
       'src/rules.ts': 'export const strict = "yes"\n',
       'package.json': readFileSync(join(from, 'package.json'), 'utf8')
         .replace('1.0.0', '1.1.0')
+        .replace('"network": [', '"browser": ["login.acme.example"],\n      "network": [')
         .replace('"api.acme.example"', '"api.acme.example",\n        "cdn.acme.example"'),
     });
     const fromBefore = tree(from);
 
     const review = reviewMerge(to, { userFolder });
     expect(review.version).toEqual({ copied: '1.0.0', now: '1.1.0' });
-    expect(review.asks).toEqual({ added: ['network:cdn.acme.example'], removed: [] });
+    expect(review.asks).toEqual({ added: ['network:cdn.acme.example', 'browser:login.acme.example'], removed: [] });
     expect(review.changes.map((c) => [c.path, c.kind])).toEqual([
       ['package.json', 'merge'],
       ['src/index.ts', 'merge'],

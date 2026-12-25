@@ -1430,19 +1430,19 @@ ${code}
         case 'browser.signIn': {
           if (from === 'page' || !stopped) return failure('not-available', `cadflow.${request.name} works in host code, not in page code.`);
           const manifest = this.#find(id)?.entry.manifest;
-          const url = browserAddress(request.url, manifest?.asks?.browser ?? []);
           const desktop = this.#desktop;
           if (!manifest || !desktop) return failure('not-available', 'cadflow cannot open a browser here.');
+          const url = browserAddress(request.url, manifest.asks?.browser ?? []);
           const now = Date.now();
           const recent = (this.#browserOpened.get(id) ?? []).filter((time) => now - time < 60_000);
           if (recent.length >= mostBrowserPages)
             return failure('not-allowed', `${id} opened ${mostBrowserPages} pages in the browser in the last minute. Wait before it opens another.`);
           this.#browserOpened.set(id, [...recent, now]);
-          const open = (address: string) => {
-            this.#log('info', id, `Opened a page of ${url.hostname} in the person's browser.`);
-            return desktop.openBrowser(address).catch((error: unknown) => {
+          const open = async (address: string) => {
+            await desktop.openBrowser(address).catch((error: unknown) => {
               throw new OperationError('failed', `The browser could not open: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
             });
+            this.#log('info', id, `Opened a page of ${url.hostname} in the person's browser.`);
           };
           if (request.name === 'browser.open') {
             await open(url.href);

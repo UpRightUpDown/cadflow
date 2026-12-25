@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { z } from 'zod';
 import { OperationError } from './operations.ts';
 
 // What a package's host may do with the person's own browser: open a page of a site its manifest
@@ -38,6 +39,13 @@ export interface SignedIn {
 
 /** How long a person has to sign in. */
 const signInLimit = 10 * 60_000;
+
+// What a site sends back on the redirect address: a code or an error, never both (RFC 6749, 4.1.2).
+const filled = z.string().min(1).max(4096);
+const answered = z.union([
+  z.object({ state: filled, code: filled, error: z.undefined().optional() }),
+  z.object({ state: filled, error: filled, code: z.undefined().optional() }),
+]);
 
 const secret = () => randomBytes(32).toString('base64url');
 const digest = (text: string) => createHash('sha256').update(text).digest();
@@ -90,6 +98,8 @@ export async function browserSignIn(
   let timer: NodeJS.Timeout | undefined;
   let stop: (() => void) | undefined;
   try {
+    // It may have ended while the server began to listen: then no page opens.
+    if (signal.aborted) throw canceled();
     const answer = new Promise<SignedIn>((resolve, reject) => {
       server.on('request', (request, response) => {
         // Null for a path that cannot be read, which any program here may send: a throw would reach the app.
@@ -97,12 +107,11 @@ export async function browserSignIn(
         // Only the browser's visit to the redirect address, under that name, can be the answer.
         if (!url || request.method !== 'GET' || request.headers.host !== host || url.pathname !== '/callback')
           return void show(response, 404, 'Nothing here', 'This address only takes the answer to a sign-in from cadflow.');
-        const { searchParams } = url;
-        const code = searchParams.get('code');
-        const error = searchParams.get('error');
-        if (!sameText(searchParams.get('state') ?? '', state) || (!code && !error))
+        const given = answered.safeParse(Object.fromEntries(url.searchParams));
+        if (!given.success || !sameText(given.data.state, state))
           return void show(response, 400, 'Not the sign-in cadflow asked for', 'Go back to cadflow and start the sign-in again.');
-        if (error) {
+        const { code, error } = given.data;
+        if (error !== undefined) {
           const declined = error === 'access_denied';
           const why = declined ? 'The person declined the sign-in.' : `The site could not sign the person in: ${error.replace(/[^\w.-]/g, ' ').slice(0, 100)}.`;
           return void show(response, 200, declined ? 'Sign-in declined' : 'Sign-in failed', `${name} is not connected. You can close this page.`).then(() =>
@@ -110,13 +119,11 @@ export async function browserSignIn(
           );
         }
         void show(response, 200, 'Back to cadflow', `${name} has what it needs. You can close this page.`).then(() =>
-          resolve({ code: code!, codeVerifier, redirectUri }),
+          resolve({ code, codeVerifier, redirectUri }),
         );
       });
       stop = () => reject(canceled());
       signal.addEventListener('abort', stop, { once: true });
-      // It may have aborted while the server began to listen.
-      if (signal.aborted) stop();
       timer = setTimeout(() => reject(new OperationError('timed-out', 'The person did not finish the sign-in in time.')), limit);
       timer.unref();
     });

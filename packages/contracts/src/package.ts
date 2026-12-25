@@ -550,14 +550,21 @@ const manifestEvent = z
 // A host name such as api.acme.example: no scheme, port or path, which cadflow would otherwise
 // have to read the same way the host's requests do. Onshape's own sites are the onshape ask, whose
 // review line says page code acts as the person there.
+const hostName = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
+const ofOnshape = (host: string) => host === 'onshape.com' || host.endsWith('.onshape.com');
 const site = z
   .string()
   .max(253)
-  .regex(
-    /^(\*|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$/,
+  .refine(
+    (host) => host === '*' || hostName.test(host),
     'Name a host in lowercase, such as api.acme.example, with no https://, port or path, or * for any site',
   )
-  .refine((host) => host !== 'onshape.com' && !host.endsWith('.onshape.com'), 'Ask for onshape instead of naming its sites');
+  .refine((host) => !ofOnshape(host), 'Ask for onshape instead of naming its sites');
+const browserSite = z
+  .string()
+  .max(253)
+  .regex(hostName, 'Name each site the browser may open by its host in lowercase, such as login.acme.example, with no https://, port or path')
+  .refine((host) => !ofOnshape(host), "The person's browser does not open Onshape for you. cadflow.tabs.open opens a document in a cadflow tab");
 // A program by its name alone, found the way the person's command line finds it.
 const programName = z
   .string()
@@ -567,11 +574,7 @@ const programName = z
 const manifestAsks = z
   .object({
     browser: z
-      .array(
-        site
-          .refine((host) => host !== '*', 'Name each site the browser may open')
-          .describe('A host name, such as login.acme.example, or 127.0.0.1 for a program on this computer'),
-      )
+      .array(browserSite.describe('A host name, such as login.acme.example, or 127.0.0.1 for a program on this computer'))
       .max(20)
       .default([])
       .describe(
