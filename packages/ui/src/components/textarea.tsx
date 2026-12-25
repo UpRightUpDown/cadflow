@@ -1,13 +1,24 @@
-import type { ComponentProps } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, type ComponentProps } from 'react';
 import { cn } from '../cn.ts';
 
-/** A text box for several lines. It grows with its text from `rows` lines, up to about twelve, then scrolls. */
-export function Textarea({ className, rows = 3, style, ...props }: ComponentProps<'textarea'>) {
+/**
+ * A text box for several lines. It grows with its text from `rows` lines, up to about twelve, then
+ * scrolls. With `autoFocus`, the cursor starts after the text it holds, to go on writing.
+ */
+export function Textarea({ className, rows = 3, style, ref, ...props }: ComponentProps<'textarea'>) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(ref, () => box.current!);
+  // The browser would start it before the text.
+  useLayoutEffect(() => {
+    if (props.autoFocus) box.current?.setSelectionRange(box.current.value.length, box.current.value.length);
+    // Once, as the box first shows.
+  }, []);
   // Sized to its content, a text box ignores `rows`, so the lines it starts with set its smallest
   // height: that many lines, with its padding and border.
   const lines = Number.isFinite(rows) && rows > 0 ? rows : 3;
   return (
     <textarea
+      ref={box}
       rows={lines}
       style={{ minHeight: `calc(${lines}lh + 0.75rem + 2px)`, ...style }}
       className={cn(

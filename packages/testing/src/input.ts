@@ -18,23 +18,34 @@ export type Target = Point | string;
 /** An XPath for the button whose text is `text`. */
 export const button = (text: string) => `//button[normalize-space()=${JSON.stringify(text)}]`;
 
+interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The box, borders and all, of the first element a CSS selector or XPath finds as `Target` does, or null while none does. */
+export async function find(page: Page, selector: string): Promise<Rect | null> {
+  await page.send('DOM.getDocument', { depth: -1, pierce: true });
+  const { searchId, resultCount } = (await page.send('DOM.performSearch', { query: selector, includeUserAgentShadowDOM: false })) as {
+    searchId: string;
+    resultCount: number;
+  };
+  const { nodeIds } =
+    resultCount === 0 ? { nodeIds: [] } : ((await page.send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: 1 })) as { nodeIds: number[] });
+  await page.send('DOM.discardSearchResults', { searchId });
+  if (nodeIds.length === 0) return null;
+  const { model } = (await page.send('DOM.getBoxModel', { nodeId: nodeIds[0] })) as { model: { border: number[] } };
+  const [x1, y1, , , x3, y3] = model.border as [number, number, number, number, number, number];
+  return { left: x1, top: y1, width: x3 - x1, height: y3 - y1 };
+}
+
 /** Where `target` is on the page, once it is there. */
-function locate(page: Page, target: Target): Promise<Point> {
-  if (typeof target !== 'string') return Promise.resolve(target);
-  return poll(`${target} on the page`, async () => {
-    await page.send('DOM.getDocument', { depth: -1, pierce: true });
-    const { searchId, resultCount } = (await page.send('DOM.performSearch', { query: target, includeUserAgentShadowDOM: false })) as {
-      searchId: string;
-      resultCount: number;
-    };
-    const { nodeIds } =
-      resultCount === 0 ? { nodeIds: [] } : ((await page.send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: 1 })) as { nodeIds: number[] });
-    await page.send('DOM.discardSearchResults', { searchId });
-    if (nodeIds.length === 0) return null;
-    const { model } = (await page.send('DOM.getBoxModel', { nodeId: nodeIds[0] })) as { model: { content: number[] } };
-    const [x1, y1, , , x3, y3] = model.content as [number, number, number, number, number, number];
-    return { x: (x1 + x3) / 2, y: (y1 + y3) / 2 };
-  });
+async function locate(page: Page, target: Target): Promise<Point> {
+  if (typeof target !== 'string') return target;
+  const { left, top, width, height } = await poll(`${target} on the page`, () => find(page, target));
+  return { x: left + width / 2, y: top + height / 2 };
 }
 
 const mouse = (page: Page, type: string, at: Point, held: boolean, clickCount = 1) =>

@@ -1,0 +1,130 @@
+// Acme notes' box, on the scratch document: its key opens it beside the selected edge, with the
+// cursor in it. Enter pins the note to the edge, Shift+Enter starts a new line, and Esc closes the box
+// and leaves Onshape's selection alone. The box stays where it opened as the view turns, stays inside
+// the view, and goes when another tab of the document shows. The keys and the pointer are real input.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { tabsOpen } from '@cadflow/contracts/operations';
+import { findPage } from '../src/devtools.ts';
+import { saw } from '../src/evidence.ts';
+import { find, key, move, press, typeText } from '../src/input.ts';
+import { keyboard } from '../src/keyboard.ts';
+import { launchOnshape } from '../src/launcher.ts';
+import { poll } from '../src/poll.ts';
+
+type Point = [number, number, number];
+type Edge = { id: string; curve: string; from?: Point; to?: Point };
+
+const keys = keyboard();
+const app = await launchOnshape({ packages: ['acme.notes'], files: { 'packages.json': '{ "on": ["acme.notes"] }\n' }, env: keys.env });
+const { client, document } = app;
+const evaluate = (code: string) => app.evaluate('acme.notes', code);
+const drawn = () => app.drawn('acme.notes');
+
+try {
+  await client.call(tabsOpen, { url: document });
+  const page = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
+  const note = '[role=dialog][aria-label=Note]';
+  const opened = () => poll('the box to open', () => find(page, note), 10_000);
+  const closed = (why: string) => poll(`the box to close ${why}`, async () => (await find(page, note)) === null, 10_000);
+  const open = async () => {
+    await keys.press({ key: 'N', alt: true, shift: true });
+    const box = await opened();
+    await drawn();
+    return box;
+  };
+  const view = (await find(page, 'canvas#canvas'))!;
+
+  await evaluate("await cadflow.view.turnTo('isometric'); await cadflow.view.fit(); return null;");
+  const edges = (await evaluate(
+    'const [part] = await cadflow.partStudio.parts(); return (await cadflow.partStudio.partGeometry(part.name)).edges.map(({ id, curve, from, to }) => ({ id, curve, from, to }));',
+  )) as Edge[];
+  const edge = edges.find((e) => e.curve === 'line' && e.from && e.to)!;
+  await evaluate(`await cadflow.selection.set([${JSON.stringify(edge.id)}]); return null;`);
+  const onScreen = (points: Point[]) =>
+    page.read<{ x: number; y: number }[]>(
+      // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control has no way to say where a point of the model is on screen
+      `(() => { const viewer = btTs.graphics.viewer.getActiveViewer(); const ratio = viewer.getEffectiveDevicePixelRatio(); return ${JSON.stringify(points)}.map((p) => { const at = viewer.getCamera().projectWorldPointToCanvas(p.map((n) => n / 1000)); return { x: ${view.left} + at[0] / ratio, y: ${view.top} + at[1] / ratio }; }); })()`,
+    );
+  const ends = await onScreen([edge.from!, edge.to!]);
+
+  // The key, a note of two lines and Enter, as a person gives them.
+  let box = view;
+  await app.record('write-a-note', async () => {
+    box = await open();
+    await typeText(page, 'Too thin here?');
+    await key(page, 'Enter', { shift: true });
+    await typeText(page, 'Ask about the wall.');
+    await drawn();
+    await app.screenshot('box');
+    await key(page, 'Enter');
+    await closed('on Enter');
+  });
+  const right = Math.max(...ends.map((end) => end.x));
+  assert.ok(Math.abs(box.left - (right + 16)) <= 2, `The box is at ${JSON.stringify(box)}, and the edge's ends at ${JSON.stringify(ends)}.`);
+  await drawn();
+  await app.screenshot('pinned');
+  // Everything on the page, the closed shadow roots too, which only DevTools sees into.
+  const drawnText = JSON.stringify(await page.send('DOM.getDocument', { depth: -1, pierce: true }));
+  for (const line of ['Too thin here?', 'Ask about the wall.'])
+    assert.ok(drawnText.includes(`"nodeValue":"${line}"`), `The pinned note has no line "${line}".`);
+  saw(`the box opened 16 px right of the edge, took "Too thin here?", Shift+Enter and a second line, and Enter pinned the note`);
+
+  // Esc closes the box, keeps the words for the next one, and leaves the edge selected.
+  const selected = () => evaluate('return (await cadflow.selection.items()).map((item) => item.id);');
+  const focused = () => page.read<string>('document.activeElement?.tagName + "#" + document.activeElement?.id');
+  const before = await focused();
+  await open();
+  await typeText(page, 'Half a thought');
+  await key(page, 'Escape');
+  await closed('on Esc');
+  assert.deepEqual(await selected(), [edge.id], 'Esc in the box cleared the selection.');
+  assert.equal(await focused(), before, 'The focus went back to where it was.');
+  saw(`Esc closed the box; the edge is still selected, and the focus is back on ${before}`);
+
+  // Turned, the view moves under the box, which stays; pressed on its frame, it still hears Esc.
+  const again = await open();
+  await evaluate("await cadflow.view.turnTo('front'); return null;");
+  await drawn();
+  assert.deepEqual(await find(page, note), again, 'The box moved as the view turned.');
+  const words = await poll('the words kept from before', () => find(page, 'textarea[aria-label=Note]'), 5_000);
+  await press(page, { x: words.left - 6, y: words.top });
+  await key(page, 'Escape');
+  await closed('on Esc from its frame');
+  assert.deepEqual(await selected(), [edge.id], 'Esc from the frame cleared the selection.');
+  saw('the view turned and the box stayed; Esc after a press on its frame closed it');
+
+  // With nothing selected it opens by the pointer, and stays inside the view in a corner as it grows.
+  await evaluate("await cadflow.selection.set([]); await cadflow.view.turnTo('isometric'); return null;");
+  await move(page, { x: view.left + view.width - 30, y: view.top + view.height - 30 });
+  await open();
+  await typeText(page, ' kept');
+  for (let line = 0; line < 14; line++) await key(page, 'Enter', { shift: true });
+  await drawn();
+  const cornered = await opened();
+  const inBox = JSON.stringify(await page.send('DOM.getDocument', { depth: -1, pierce: true }));
+  assert.ok(inBox.includes('Half a thought kept'), 'The box kept the words, and what was typed next went after them.');
+  await app.screenshot('corner');
+  assert.ok(
+    cornered.left + cornered.width <= view.left + view.width - 7 && cornered.top + cornered.height <= view.top + view.height - 7,
+    `The box, ${JSON.stringify(cornered)}, left the view, ${JSON.stringify(view)}.`,
+  );
+  saw(`by the pointer in the lower right corner, grown by 14 lines, the box stays inside the view`);
+
+  // The other theme, for its picture: this changes only this page, never the account's choice.
+  const theme = await page.read<string>('document.body.dataset.osTheme');
+  await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme === 'dark' ? 'light' : 'dark')}`);
+  await drawn();
+  await app.screenshot('other-theme');
+  await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme)}`);
+
+  // Another tab of the document takes the box away.
+  const tabs = (await evaluate('return await cadflow.document.tabs();')) as { elementId: string; name: string }[];
+  const other = tabs.find((tab) => app.assembly.includes(tab.elementId))!;
+  await press(page, `//*[normalize-space(text())=${JSON.stringify(other.name)}]`);
+  await closed('as another tab of the document shows');
+  saw(`moved to ${other.name}, and the box closed`);
+  page.close();
+} finally {
+  await app.quit();
+}

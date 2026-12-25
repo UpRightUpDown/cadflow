@@ -3791,7 +3791,7 @@ export interface TextareaProps {
   'aria-label'?: string;
   /** Runs on each key that reaches the box, before the box takes it, as `InputProps.onKeyDown` does. To save on Enter and start a new line on Shift+Enter, call `event.preventDefault()` for an Enter without Shift. */
   onKeyDown?: (event: InputKeyEvent) => void;
-  /** Puts the cursor in the box when it first shows, so the person can type at once, as after a key opens a box beside the pointer. */
+  /** Puts the cursor in the box when it first shows, after any text it holds, so the person can type at once, as after a key opens a box beside the pointer. */
   autoFocus?: boolean;
 }
 

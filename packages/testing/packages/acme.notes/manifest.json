@@ -1,15 +1,17 @@
 {
   // An example package with a floating panel the person moves and sizes: a note on the tab, a button
-  // that copies the tab's details, and review marks in two colors. Its code names nothing inside
+  // that copies the tab's details, a note written in a box beside what is selected, and review marks
+  // in two colors. Its code names nothing inside
   // Onshape: it uses only `cadflow`.
   "id": "acme.notes",
   "name": "Acme notes",
   "version": "1.0.0",
   "developer": "Acme",
-  "description": "Keeps a note on the tab in a panel over the model, copies the tab's details, and marks parts for review.",
+  "description": "Keeps a note on the tab in a panel over the model and notes on points of the model, copies the tab's details, and marks parts for review.",
   "page": "page.js",
   "commands": [
     { "id": "acme.notes.copy", "title": "Copy the tab's details and note", "places": ["partStudio", "assembly"] },
+    { "id": "acme.notes.here", "title": "Write a note here", "places": ["partStudio", "assembly"], "keys": ["Alt+Shift+N"] },
     { "id": "acme.notes.mark", "title": "Mark parts for review", "places": ["partStudio", "assembly"] }
   ],
   "panels": [{ "id": "acme.notes.panel", "title": "Notes", "place": "float", "corner": "bottom-right" }]
