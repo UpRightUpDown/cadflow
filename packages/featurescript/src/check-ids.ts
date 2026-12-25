@@ -54,6 +54,9 @@ const below = (id: Id, length?: number) => `${keyOf(id, length).slice(0, -1)},`;
 /** How many ids one function's branches may copy before the reading of it stops. */
 const mostCopied = 100_000;
 
+/** How much of the functions of one file may be read, counted in nodes. The longest file in std takes about 2% of it. */
+const mostRead = 1_000_000;
+
 /** A std function that adds an operation to the model under its id. */
 const isOperation = (name: string) => /^op[A-Z]/.test(name) || name === 'newSketch' || name === 'newSketchOnPlane';
 
@@ -66,14 +69,16 @@ export function checkIds(report: Report): void {
       if ((node.kind === 'function' || node.kind === 'lambda') && !undoes(node.body)) all.push(node);
     });
   }
-  for (const callable of all) new Path(report, certain, false).follow(callable);
-  for (const callable of all) new Path(report, certain, true).follow(callable);
+  const room = { left: mostRead };
+  for (const tell of [false, true]) for (const callable of all) new Path(report, certain, tell, room).follow(callable);
 }
 
 class Path {
   private readonly report: Report;
   private readonly certain: Map<Callable, boolean>;
   private readonly tell: boolean;
+  /** What may still be read, which the functions of the file share. */
+  private readonly room: { left: number };
   private state = start();
   private ids = new Map<Local, Id>();
   /** The models this function was given. Those that code makes itself are not followed. */
@@ -85,10 +90,11 @@ class Path {
   private unsure = false;
   private copied = 0;
 
-  constructor(report: Report, certain: Map<Callable, boolean>, tell: boolean) {
+  constructor(report: Report, certain: Map<Callable, boolean>, tell: boolean, room: { left: number }) {
     this.report = report;
     this.certain = certain;
     this.tell = tell;
+    this.room = room;
   }
 
   follow(callable: Callable): void {
@@ -107,7 +113,7 @@ class Path {
   }
 
   private get gaveUp(): boolean {
-    return this.copied > mostCopied;
+    return this.copied > mostCopied || this.room.left <= 0;
   }
 
   /** Every branch copies what came before it, so many ids and many branches together would take forever. */
@@ -122,6 +128,7 @@ class Path {
 
   private statement(node: Statement): void {
     if (this.state.ended || this.gaveUp) return;
+    this.room.left--;
     switch (node.kind) {
       case 'block':
         for (const each of node.statements) this.statement(each);
@@ -154,8 +161,8 @@ class Path {
         // Twice, as the second time round meets the ids of the first. Loops inside then go round once: twice
         // at every level would double the work at every level.
         this.statement(node.body);
-        const repeats = leaves(node.body) || mayLeave(node.body) ? false : this.repeats(node);
-        if (!this.secondRound && repeats !== false) {
+        const repeats = this.secondRound || leaves(node.body) || mayLeave(node.body) ? false : this.repeats(node);
+        if (repeats !== false) {
           this.secondRound = true;
           this.unsure = repeats === undefined;
           this.statement(node.body);
@@ -194,7 +201,7 @@ class Path {
     if (node.kind === 'while') return undefined;
     if (node.kind === 'forIn') {
       const list = this.constant(node.of);
-      if (this.stdCall(list, 'evaluateQuery') && this.stdCall(list.args[1], 'qNthElement')) return false;
+      if (this.stdCall(list, 'evaluateQuery') && list.args[1] && this.stdCall(this.constant(list.args[1]), 'qNthElement')) return false;
       return list.kind === 'array' ? list.items.length > 1 : list.kind === 'map' ? list.entries.length > 1 : undefined;
     }
     const { init, condition, update, body } = node;
@@ -202,26 +209,20 @@ class Path {
     const isCounter = (each: Expression) => each.kind === 'reference' && each.name === init.name.text;
     let counts = isCounter(condition.left) && isCounter(update.target);
     walk(body, (each) => {
+      this.room.left--;
       if (each.kind === 'assign' && isCounter(each.target)) counts = false;
       return counts;
     });
-    const [first, step, end] = [init.value, update.value, condition.right].map((each) => this.constant(each));
+    // `i = i + 1` counts as `i += 1` does.
+    const written = update.op === '=' && update.value.kind === 'binary' && isCounter(update.value.left) ? update.value : undefined;
+    const op = written === undefined ? update.op : `${written.op}=`;
+    const [first, step, end] = [init.value, written?.right ?? update.value, condition.right].map((each) => this.constant(each));
     if (!counts || first?.kind !== 'literal' || step?.kind !== 'literal' || end?.kind !== 'literal') return undefined;
     if (typeof first.value !== 'number' || typeof step.value !== 'number' || typeof end.value !== 'number') return undefined;
-    if (update.op !== '+=' && update.op !== '-=') return undefined;
-    const second = update.op === '+=' ? first.value + step.value : first.value - step.value;
-    switch (condition.op) {
-      case '<':
-        return second < end.value;
-      case '<=':
-        return second <= end.value;
-      case '>':
-        return second > end.value;
-      case '>=':
-        return second >= end.value;
-      default:
-        return undefined;
-    }
+    if (op !== '+=' && op !== '-=') return undefined;
+    const goesOn = (value: number) => holds(value, condition.op, end.value as number);
+    if (goesOn(first.value) === false) return false;
+    return goesOn(op === '+=' ? first.value + step.value : first.value - step.value);
   }
 
   private stdCall(node: Expression | undefined, name: string): node is Call {
@@ -244,6 +245,7 @@ class Path {
 
   private expression(node: Expression): void {
     if (this.gaveUp) return;
+    this.room.left--;
     switch (node.kind) {
       // What a function inside this one does, it does when it is called.
       case 'lambda':
@@ -349,6 +351,14 @@ class Path {
     if (node.right.kind === 'literal' && typeof node.right.value === 'string') return { ...left, parts: [...left.parts, node.right.value] };
     return { ...left, dynamic: true };
   }
+}
+
+/** Whether a counter at this value goes round, or nothing for an operator that is not one of order. */
+function holds(value: number, op: string, end: number): boolean | undefined {
+  if (op === '<') return value < end;
+  if (op === '<=') return value <= end;
+  if (op === '>') return value > end;
+  return op === '>=' ? value >= end : undefined;
 }
 
 /** Whether a loop's body always leaves the loop, so it runs once at most. */

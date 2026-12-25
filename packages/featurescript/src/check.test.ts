@@ -232,10 +232,16 @@ export const plate = defineFeature(function(context is Context, id is Id, defini
   ],
   ['a loop that may skip its operation', body('for (var i in [1, 2]) { if (i == 1) continue; opPoint(context, id + "a", {}); }')],
   ['a loop that counts to one', feature({ before: 'const ONE = 1;', body: 'for (var i = 0; i < ONE; i += 1) { opPoint(context, id + "a", {}); }' })],
+  ['a loop that counts to one in full', body('for (var i = 0; i < 1; i = i + 1) { opPoint(context, id + "a", {}); }')],
+  ['a loop that never runs', body('for (var i = 5; i < 3; i -= 4) { opPoint(context, id + "a", {}); }')],
   ['a loop that counts down once', body('for (var i = 1; i > 0; i -= 1) { opPoint(context, id + "a", {}); }')],
   [
     'a loop over one entity',
     body('for (var each in evaluateQuery(context, qNthElement(qEverything(), 0))) { println(each); opPoint(context, id + "a", {}); }'),
+  ],
+  [
+    'a loop over one entity of a query with a name',
+    body('const first = qNthElement(qEverything(), 0); for (var each in evaluateQuery(context, first)) { println(each); opPoint(context, id + "a", {}); }'),
   ],
   [
     'sketch geometry left for the solver to place',
@@ -340,6 +346,7 @@ test('a name that an older std may not have had is only a warning', () => {
 test('an id repeated in a loop that may go round once is only a warning', () => {
   const loop = (head: string) => check(body(`${head} { opPoint(context, id + "a", {}); }`)).map(({ rule, level }) => [rule, level]);
   expect(loop('for (var i = 2; i > 0; i -= 1)')).toEqual([['repeated-id', 'error']]);
+  expect(loop('for (var i = 0; i < 3; i = i + 1)')).toEqual([['repeated-id', 'error']]);
   expect(loop('for (var i = 0; i < size(evaluateQuery(context, qEverything())); i += 1)')).toEqual([['repeated-id', 'warning']]);
   expect(loop('while (definition.depth > 1 * inch)')).toEqual([['repeated-id', 'warning']]);
   // The first round alone holds this mistake.
@@ -348,16 +355,24 @@ test('an id repeated in a loop that may go round once is only a warning', () => 
   );
 });
 
-test('studios that pass each other on may be thousands deep', () => {
-  const studios = new Map(Array.from({ length: 5000 }, (_, i) => [`s${i}`, `FeatureScript 2960;\nexport import(path : "s${i + 1}", version : "1");`]));
+test('studios that pass each other on, and set their constants from each other, may be thousands deep', () => {
+  const studio = (i: number) => `FeatureScript 2960;\nexport import(path : "s${i + 1}", version : "1");\nexport const C${i} = C${i + 1};`;
+  const studios = new Map(Array.from({ length: 5000 }, (_, i) => [`s${i}`, studio(i)]));
   studios.set('s5000', 'FeatureScript 2960;\nexport const DEEP = 1;');
-  const text = body('println(DEEP); println(DEEPER);').replace(head, `${head}import(path : "s0", version : "1");\n`);
+  const text = body('println(DEEP); println(DEEPER); println(C0 + 1 * inch);').replace(head, `${head}import(path : "s0", version : "1");\n`);
+  const before = process.memoryUsage().heapUsed;
   expect(found(text, studios)).toEqual(['undefined: DEEPER']);
+  // Read in full from each studio, the constants alone would fill hundreds of megabytes.
+  expect(process.memoryUsage().heapUsed - before).toBeLessThan(200_000_000);
 });
 
 // Read plainly, each of these takes from half a minute to longer than anyone would wait.
 test.each([
   ['loops in loops', body(`${'for (var a in [1, 2]) {'.repeat(90)} opPoint(context, id + "a", {}); ${'}'.repeat(90)}`), 'repeated-id'],
+  [
+    'loops around many statements',
+    body(`${'for (var a = 0; a < 2; a += 1) {'.repeat(180)} opPoint(context, id + "a", {}); ${lines(20_000, () => 'println(1);')} ${'}'.repeat(180)}`),
+  ],
   ['branches', body(lines(3000, () => 'if (definition.depth > 1 * inch) { opPoint(context, id + "x", {}); } opPoint(context, id + "p", {});'))],
   [
     'constants made from each other',

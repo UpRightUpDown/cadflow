@@ -31,6 +31,9 @@ interface Offer {
   complete: boolean;
 }
 
+/** How many names and imports all the studios of one file may take in from others. Real ones take under a thousand. */
+const mostTaken = 200_000;
+
 export class Studio {
   readonly source: Source;
   /** The declarations here that have a name of their own, by it. Operators have none. */
@@ -39,11 +42,14 @@ export class Studio {
   /** The other studios read so far, for this one or for one it imports, by path. */
   readonly opened: ReadonlyMap<string, Studio>;
   private readonly others: (path: string) => Studio | undefined;
+  /** What the file and its studios may still take in, which they share: each asked for a name takes in all it can see. */
+  private readonly room: { left: number };
   private visible: Offer | undefined;
   private readonly found = new Map<string, Found[]>();
 
-  private constructor(text: string, opened: ReadonlyMap<string, Studio>, others: (path: string) => Studio | undefined) {
+  private constructor(text: string, opened: ReadonlyMap<string, Studio>, others: (path: string) => Studio | undefined, room: { left: number }) {
     this.opened = opened;
+    this.room = room;
     this.source = parse(text);
     this.others = others;
     for (const node of this.source.program.declarations) {
@@ -58,15 +64,16 @@ export class Studio {
 
   static open(text: string, studios: Studios = new Map()): Studio {
     const opened = new Map<string, Studio>();
+    const room = { left: mostTaken };
     const open = (path: string): Studio | undefined => {
       const known = opened.get(path);
       const other = studios.get(path);
       if (known !== undefined || other === undefined) return known;
-      const studio = new Studio(other, opened, open);
+      const studio = new Studio(other, opened, open, room);
       opened.set(path, studio);
       return studio;
     };
-    return new Studio(text, opened, open);
+    return new Studio(text, opened, open, room);
   }
 
   /** Everything its imports bring, before its own names. */
@@ -93,7 +100,8 @@ export class Studio {
       if (module !== undefined) {
         // A std file newer than the index may hold anything.
         if (!isStdModule(module)) into.complete = false;
-        for (const name of visibleFrom(module)) into.std.add(name);
+        // One already in sight has brought all it passes on.
+        if (!into.std.has(module)) for (const name of visibleFrom(module)) into.std.add(name);
         continue;
       }
       const other = from.others(node.path);
@@ -103,6 +111,11 @@ export class Studio {
       }
       if (seen.has(other)) continue;
       seen.add(other);
+      this.room.left -= 1 + other.own.size + other.imports.length;
+      if (this.room.left < 0) {
+        into.complete = false;
+        return;
+      }
       if (other.source.lost !== undefined) into.complete = false;
       for (const [name, declarations] of other.own) {
         const offered = declarations.filter(({ exported }) => exported).map((declaration) => ({ studio: other, declaration }));
