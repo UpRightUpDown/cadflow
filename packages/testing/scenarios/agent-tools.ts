@@ -5,7 +5,7 @@
 // what it made, looks at it, and takes it back with one undo. After cadflow starts again, the same
 // agent opens the document and goes on without being paired again.
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -104,6 +104,17 @@ try {
   saw(broken);
   const mended = await works('write_code', { studio: 'Agent features', edits: [{ old: mistake, new: mistake.replace('})', '});') }] });
   assert.match(mended, /and committed\.$/);
+
+  // The same code goes to a file and back, so a repository can keep it.
+  const script = join(app.run, 'Agent features.fs');
+  assert.match(await works('save_code', { tab: 'Agent features', file: script }), /^Saved Agent features, /);
+  const kept = readFileSync(script, 'utf8');
+  assert.match(kept, /^FeatureScript \d+;\n/);
+  writeFileSync(script, `${kept}// Kept in a file.\n`);
+  assert.match(await works('write_code', { studio: 'Agent features', file: script }), /and committed\.$/);
+  const back = await works('read_code', { tab: 'Agent features', find: 'Kept in a file.' });
+  assert.match(back, /\t\/\/ Kept in a file\.$/m);
+  saw(`The code went to a file and came back changed: ${back}`);
 
   // It goes on the block's top, found by what the face is, and the numbers are Onshape's own.
   const top = await works('find', { tab: 'Part Studio 1', madeBy: 'Block', facing: '+z' });

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Change, DocumentInfo, FeatureTypeParameter, Item, PartGeometry, Point } from '@cadflow/api/cadflow.d.ts';
 import { CadflowError } from '@cadflow/client/client';
 import { docsRead, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
+import { codeFile, readCodeFile, writeCodeFile } from './code-file.ts';
 import { mostHighlights, type Picture, pictures, viewNames } from './looking.ts';
 import {
   aKindOf,
@@ -288,6 +289,25 @@ export const tools: Record<string, Tool> = {
     },
   ),
 
+  save_code: tool(
+    "Saves a Feature Studio's whole code in a .fs file on this computer, without the code passing through you. It replaces what the file holds, edits you made there too: to keep those, save to another file and bring the two together. Its folder must be there.",
+    { tab, file: codeFile.describe('The full path of the .fs file') },
+    async ({ session, versions }, { tab: named, file }) => {
+      // Written only once the person is known to have stayed, or the file could get another studio's code.
+      const { info, text, version } = await session.here(async () => {
+        const at = await session.at(named);
+        mustBe(at, 'featureStudio');
+        const read = await session.call('cadflow.featureStudio.read', {});
+        return { info: at, text: read.text.replaceAll('\r\n', '\n'), version: read.version };
+      });
+      writeCodeFile(file, text);
+      // Read only now: write_code goes over code the agent has, and a save that failed gave it none.
+      versions.set(info.elementId, version);
+      return `Saved ${info.elementName}, ${text.split('\n').length} lines, in ${file}.`;
+    },
+    changed,
+  ),
+
   write_code: tool(
     "Writes a Feature Studio's code and answers what Onshape's compiler says of it. Code without an error is committed at once, so its features can be added and those already in Part Studios use it. Code with an error is kept in the studio and not committed: fix it and write again. Change code that is there with edits, after read_code.",
     {
@@ -303,11 +323,13 @@ export const tools: Record<string, Tool> = {
         .min(1)
         .optional()
         .describe('Replacements, in order. Each old text must stand in the code exactly once'),
+      file: codeFile.optional().describe('A .fs file that holds the whole code, by its full path, in place of text'),
     },
-    async (hands, { studio, text: whole, edits }) => {
-      if ((whole === undefined) === (edits === undefined)) throw new ToolError('invalid-args', 'Give text or edits, one of them.');
+    async (hands, { studio, text, edits, file }) => {
+      if ([text, edits, file].filter((each) => each !== undefined).length !== 1) throw new ToolError('invalid-args', 'Give text, edits or file, one of them.');
       const { session, versions } = hands;
       await session.inDocument();
+      const whole = file === undefined ? text : readCodeFile(file);
       const tabs = await session.call('cadflow.document.tabs', {});
       const called = tabs.filter(({ name, elementId }) => name === studio || elementId === studio);
       const studios = called.filter(({ type }) => type === 'featureStudio');
@@ -327,9 +349,11 @@ export const tools: Record<string, Tool> = {
         if (!made && versions.get(info.elementId) !== now.version)
           throw new ToolError(
             'stale',
-            versions.has(info.elementId)
-              ? 'The code changed since you read it. Call read_code, then write again.'
-              : 'Read the code first with read_code, so nothing in it is lost.',
+            file === undefined
+              ? versions.has(info.elementId)
+                ? 'The code changed since you read it. Call read_code, then write again.'
+                : 'Read the code first with read_code, so nothing in it is lost.'
+              : `${versions.has(info.elementId) ? 'The code in Onshape changed since you read it.' : 'You have not read the code in Onshape yet.'} Call save_code with another .fs file, bring what is new there into ${file}, then write again.`,
           );
         let text = whole ?? now.text.replaceAll('\r\n', '\n');
         for (const [i, { old, new: next }] of (edits ?? []).entries()) {
