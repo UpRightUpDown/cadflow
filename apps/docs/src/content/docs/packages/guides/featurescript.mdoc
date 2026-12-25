@@ -1,6 +1,6 @@
 ---
 title: "Work with FeatureScript"
-description: "Read a Part Studio as FeatureScript, write Feature Studios with Onshape's compiler, use custom features and ask the model questions with custom tables."
+description: "Read a Part Studio as FeatureScript, write Feature Studios with Onshape's compiler, use custom features, ask the model questions with custom tables and check FeatureScript files."
 sidebar:
   order: 10
 ---
@@ -76,3 +76,23 @@ A custom feature that throws fails the step, as any feature that cannot be built
 A custom table is FeatureScript that reads the model and answers rows. It changes nothing, so it is the way to work out what no other function answers, such as a distance between two queries or the thinnest wall. Write one with `defineTable` in a Feature Studio, then read it with `cadflow.partStudio.table`, as `acme.post` above does. `cadflow.partStudio.tableTypes()` lists the tables there are and the parameters each takes.
 
 A cell is the text Onshape shows, in the document's units. A table that throws answers no tables, and `problems` says why.
+
+## Check FeatureScript in files
+
+If you keep FeatureScript in files, the command line finds mistakes in them before you paste them into Onshape. It works with cadflow closed and without a network:
+
+```sh
+cadflow featurescript check bracket.fs post.fs
+```
+
+Each line gives the place, whether it is an error or a warning, the rule and what to do about it. The last line counts them. The command exits with code 1 when a file has an error, and 0 when there are only warnings. Add `--json` to get the findings of each file as data.
+
+The check reads the text and never runs it, and it stays silent when it cannot be sure. It does not know what a file imports from other Feature Studios. Onshape's compiler still has the last word.
+
+To see a feature's dialog without Onshape, write it as a page and open that in a browser:
+
+```sh
+cadflow featurescript mockup bracket.fs --out bracket.html
+```
+
+When the file has several features, say which with `--name`. The command prints where the page is, then a note for each thing it could not tell from the text, such as fields that an imported predicate adds.

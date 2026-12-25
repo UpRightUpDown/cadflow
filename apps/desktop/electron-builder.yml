@@ -9,6 +9,9 @@ directories:
 files:
   - out/**
   - package.json
+# The licenses of work by others built into the command line, which must go wherever it goes.
+extraResources:
+  - { from: ../../packages/featurescript/NOTICE.md, to: licenses/featurescript.md }
 # Electron's fuses, every one stated so a default never decides. scripts/check-fuses.ts fails the
 # package and release workflows if any is not as written here.
 # Flipping a fuse breaks the macOS ad-hoc signature, so it is made again.

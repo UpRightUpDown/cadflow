@@ -8,14 +8,15 @@ import { dirname, relative, resolve } from 'node:path';
 // scenarios read for its examples. docs is the site, which only the build scripts read.
 // client is what a paired program uses, and station is one: they reach cadflow only through the
 // wire contracts, never its insides. agent is one too: the CAD tools an AI agent works with, which
-// `cadflow mcp` only starts.
+// `cadflow mcp` only starts. featurescript turns text into data and HTML, which `cadflow featurescript`
+// prints.
 const allowed: Record<string, readonly string[]> = {
   desktop: ['control', 'runtime', 'contracts', 'ui'],
   docs: ['ui'],
   station: ['client', 'contracts', 'ui'],
   agent: ['client', 'contracts', 'api'],
   client: ['contracts'],
-  control: ['agent', 'runtime', 'contracts', 'ui', 'api'],
+  control: ['agent', 'featurescript', 'runtime', 'contracts', 'ui', 'api'],
   runtime: ['toolkit', 'contracts', 'ui'],
   toolkit: ['contracts', 'ui'],
   testing: ['control', 'contracts', 'api'],

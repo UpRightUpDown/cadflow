@@ -534,3 +534,99 @@ describe('copy and merge', () => {
     expect(result.err).toContain('--id');
   });
 });
+
+describe('featurescript', () => {
+  const feature = (name: string, title: string, body: string) => `
+annotation { "Feature Type Name" : "${title}" }
+export const ${name} = defineFeature(function(context is Context, id is Id, definition is map)
+    precondition
+    {
+        annotation { "Name" : "Depth" }
+        isLength(definition.depth, LENGTH_BOUNDS);
+    }
+    {
+        ${body}
+    });
+`;
+  const head = 'FeatureScript 2960;\nimport(path : "onshape/std/common.fs", version : "2960.0");\n';
+  const sound = head + feature('post', 'Post', 'opPoint(context, id + "point", { "point" : WORLD_ORIGIN * definition.depth / meter });');
+  const unused = head + feature('post', 'Post', 'const spare = definition.depth;');
+  const broken = head + feature('post', 'Post', 'println(definition.depth + widht);');
+
+  function studio(text: string): string {
+    const file = join(mkdtempSync(join(tmpdir(), 'cadflow-fs-')), 'post.fs');
+    writeFileSync(file, text);
+    return file;
+  }
+
+  it('finds nothing in a sound file, with no cadflow running', async () => {
+    expect(await cli('featurescript', 'check', studio(sound))).toEqual({ code: 0, out: '0 errors and 0 warnings in 1 file.\n', err: '' });
+  });
+
+  it('prints each mistake at its place, and fails only when one is an error', async () => {
+    const [warned, wrong] = [studio(unused), studio(broken)];
+    const warning = await cli('featurescript', 'check', warned);
+    expect(warning).toMatchObject({ code: 0, err: '' });
+    expect(warning.out).toBe(`${warned}:12:15 warning unused-variable  Nothing uses spare. Take it out, or use it.\n0 errors and 1 warning in 1 file.\n`);
+    const both = await cli('featurescript', 'check', warned, wrong);
+    expect(both).toMatchObject({ code: 1, err: '' });
+    expect(both.out).toContain(`${wrong}:12:36 error undefined  Nothing is called widht here.`);
+    expect(both.out).toMatch(/\n1 error and 1 warning in 2 files\.\n$/);
+  });
+
+  it('answers the findings of each file as one JSON', async () => {
+    const [clean, wrong] = [studio(sound), studio(broken)];
+    const { code, out } = await cli('featurescript', 'check', clean, wrong, '--json');
+    expect(code).toBe(1);
+    expect(JSON.parse(out)).toEqual({
+      errors: 1,
+      warnings: 0,
+      files: [
+        { file: clean, findings: [] },
+        { file: wrong, findings: [expect.objectContaining({ level: 'error', rule: 'undefined', line: 12, column: 36, endLine: 12, endColumn: 41 })] },
+      ],
+    });
+  });
+
+  it('says which file it cannot read', async () => {
+    const missing = join(tmpdir(), 'cadflow-no-such.fs');
+    expect(await cli('featurescript', 'check', studio(broken), missing)).toEqual({ code: 1, out: '', err: `Cannot read ${missing}: there is no such file.\n` });
+    expect(await cli('featurescript', 'check', tmpdir())).toEqual({ code: 1, out: '', err: `Cannot read ${tmpdir()}: it is a folder.\n` });
+    const mockup = await cli('featurescript', 'mockup', missing, '--out', 'never.html', '--json');
+    expect(JSON.parse(mockup.err)).toEqual({ error: { code: 'failed', message: `Cannot read ${missing}: there is no such file.` } });
+  });
+
+  it('prints text from a file with its control characters written out, one finding to a line', async () => {
+    const file = studio(sound.replace('onshape/std/common.fs', 'onshape/std/\u001b[2J\u202e\n0 errors.fs'));
+    const { code, out } = await cli('featurescript', 'check', file);
+    expect(code).toBe(1);
+    expect(out).toContain(String.raw`\u001b[2J\u202e\n0 errors.fs`);
+    expect(['\u001b', '\u202e'].filter((c) => out.includes(c))).toEqual([]);
+    expect(out.split('\n').filter((line) => line.startsWith('0 errors'))).toEqual([]);
+    const json = await cli('featurescript', 'check', file, '--json');
+    expect(['\u001b', '\u202e'].filter((c) => json.out.includes(c))).toEqual([]);
+    expect(JSON.parse(json.out).files[0].findings[0].message).toContain('\u001b[2J\u202e\n0 errors.fs');
+  });
+
+  it("writes a feature's dialog as a page, and says what it could not tell", async () => {
+    const text = sound.replace('"Post" }', '"Post", "Editing Logic Function" : "postLogic" }');
+    const out = join(mkdtempSync(join(tmpdir(), 'cadflow-fs-')), 'pages', 'post.html');
+    const note = 'postLogic runs in Onshape as the dialog changes, and can set values. It does not run here.';
+    expect(await cli('featurescript', 'mockup', studio(text), '--out', out)).toEqual({ code: 0, out: `${out}\nNote: ${note}\n`, err: '' });
+    expect(readFileSync(out, 'utf8')).toContain('"label":"Depth"');
+    expect(JSON.parse((await cli('featurescript', 'mockup', studio(text), '--out', out, '--json')).out)).toEqual({ out, feature: 'post', notes: [note] });
+    expect(await cli('featurescript', 'mockup', studio(text))).toMatchObject({ code: 2, err: expect.stringContaining('--out <file.html>') });
+  });
+
+  it('asks which feature when a file holds several', async () => {
+    const file = studio(sound + feature('hole', 'Round hole', ''));
+    const out = join(dirname(file), 'hole.html');
+    expect(await cli('featurescript', 'mockup', file, '--out', out)).toEqual({
+      code: 1,
+      out: '',
+      err: `This text holds several features. Name one: post, hole.\n`,
+    });
+    expect((await cli('featurescript', 'mockup', file, '--out', out, '--name', 'Round hole')).code).toBe(0);
+    expect(readFileSync(out, 'utf8')).toContain('"title":"Round hole"');
+  });
+});
