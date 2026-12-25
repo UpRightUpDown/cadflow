@@ -266,6 +266,9 @@ test('neither side of a file and its studio is lost', async () => {
   // The answer never sends the agent to save over the file it wants to write.
   const refused = await call('write_code', { studio: 'Gears', file });
   expect(refused).toMatch(/^ERROR stale: You have not read the code in Onshape yet\. Call save_code with another \.fs file/);
+  // A save that fails gives the agent no code, so it may still not write over it.
+  expect(await call('save_code', { tab: 'Gears', file: join(folder, 'gone', 'Gears.fs') })).toMatch(/^ERROR failed/);
+  expect(await call('write_code', { studio: 'Gears', file })).toMatch(/^ERROR stale/);
   expect(state.text).toBe('one\ntwo\n');
   // The person opened another studio as it was read, so that one's code goes in no file.
   Object.assign(state, { leavesAt: 'cadflow.featureStudio.read', leavesFor: 'featureStudio' });

@@ -294,14 +294,15 @@ export const tools: Record<string, Tool> = {
     { tab, file: codeFile.describe('The full path of the .fs file') },
     async ({ session, versions }, { tab: named, file }) => {
       // Written only once the person is known to have stayed, or the file could get another studio's code.
-      const { info, text } = await session.here(async () => {
+      const { info, text, version } = await session.here(async () => {
         const at = await session.at(named);
         mustBe(at, 'featureStudio');
         const read = await session.call('cadflow.featureStudio.read', {});
-        versions.set(at.elementId, read.version);
-        return { info: at, text: read.text.replaceAll('\r\n', '\n') };
+        return { info: at, text: read.text.replaceAll('\r\n', '\n'), version: read.version };
       });
       writeCodeFile(file, text);
+      // Read only now: write_code goes over code the agent has, and a save that failed gave it none.
+      versions.set(info.elementId, version);
       return `Saved ${info.elementName}, ${text.split('\n').length} lines, in ${file}.`;
     },
     changed,
