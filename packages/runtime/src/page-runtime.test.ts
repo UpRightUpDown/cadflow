@@ -60,7 +60,12 @@ function tab(
         lost: () => {},
         calls,
         ...toolkit,
-        call: (name, args) => (name === 'step.aim' ? (aim?.(args) ?? { value: null }) : answer(name, args)),
+        call: (name, args) =>
+          name === 'step.aim'
+            ? (aim?.(args) ?? { value: null })
+            : name === 'featureStudio.aim'
+              ? (aim?.(args) ?? { value: { name: 'Gears' } })
+              : answer(name, args),
       },
       screen: screenKit(),
     }),
@@ -971,6 +976,51 @@ describe('startPage', () => {
       await vi.advanceTimersByTimeAsync(1000);
       expect(page.of('place')).toEqual([{ type: 'place', place: 'partStudio' }]);
       expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Onshape shows a tab before it has connected it, and the person can go to another meanwhile.
+  it('answers a call that waited only where it was asked for: in its tab, or in its workspace when it is for no tab', async () => {
+    vi.useFakeTimers();
+    try {
+      type Screen = { workspace: string | null; element: string | null };
+      const gears = { workspace: 'w1', element: 'gears' };
+      // Asks for a call at `from`, and answers whether the toolkit was called once Onshape connected `to`.
+      const runs = async (code: string, from: Screen, to: Screen) => {
+        let [ready, screen] = [false, from];
+        const called: string[] = [];
+        const page = tab({
+          ready: () => ready,
+          place: () => 'featureStudio',
+          element: () => screen.element,
+          workspace: () => screen.workspace,
+          call: (name) => (called.push(name), { value: null }),
+        });
+        await step(page.send(packages([pkg('acme.a', '')])));
+        await step(page.send({ type: 'eval', call: 1, package: 'acme.a', code: codeOf(`cadflow.${code}`) }));
+        [ready, screen] = [true, to];
+        await vi.advanceTimersByTimeAsync(5000);
+        const refused = JSON.stringify(page.of('result')).includes('wrong-place');
+        expect(refused).toBe(called.length === 0);
+        return !refused;
+      };
+      const [shafts, elsewhere] = [
+        { workspace: 'w1', element: 'shafts' },
+        { workspace: 'w2', element: 'other' },
+      ];
+      for (const code of ["featureStudio.write('mine')", 'featureStudio.read()', "document.showTab('Gears')", "partStudio.table('volumes')"]) {
+        expect([code, await runs(code, gears, gears), await runs(code, gears, shafts), await runs(code, gears, elsewhere)]).toEqual([code, true, false, false]);
+        // Before Onshape shows a tab, the call is for the first one.
+        expect([code, await runs(code, { workspace: null, element: null }, gears)]).toEqual([code, true]);
+      }
+      for (const code of ['document.addFeatureStudio()', "document.branch('v1', 'Try')"]) {
+        expect([code, await runs(code, gears, shafts), await runs(code, gears, elsewhere)]).toEqual([code, true, false]);
+        // The workspace is known a moment before the first of its tabs shows.
+        expect([code, await runs(code, { workspace: 'w1', element: null }, elsewhere)]).toEqual([code, false]);
+      }
+      expect(await runs('document.info()', gears, elsewhere)).toBe(true);
     } finally {
       vi.useRealTimers();
     }
@@ -2288,6 +2338,23 @@ describe('startPage', () => {
       ]);
     });
 
+    it('answers a tab it showed once cadflow knows the new place, so a command works there next', async () => {
+      let shown: 'partStudio' | 'featureStudio' = 'partStudio';
+      const page = tab({
+        place: () => shown,
+        element: () => (shown === 'partStudio' ? 'e1' : 'f1'),
+        workspace: () => 'w1',
+        call: async (name: string) => {
+          if (name === 'document.showTab') shown = 'featureStudio';
+          return { value: { elementId: 'f1', name: 'Gears', type: 'featureStudio' } };
+        },
+      });
+      const code = `const places = []; cadflow.events.on('place.changed', (event) => void places.push(event.place)); await cadflow.document.showTab('Gears'); places.push('answered'); return places;`;
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
+      expect(await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>)).toEqual(['partStudio', 'featureStudio', 'answered']);
+      expect(page.of('place').at(-1)).toEqual({ type: 'place', place: 'featureStudio' });
+    });
+
     it('deletes a workspace only for a package whose manifest asks for workspaces, keeping those other tabs have open', async () => {
       const sent: [string, unknown][] = [];
       // As the toolkit does, it reads what the tabs keep right before it deletes.
@@ -2906,6 +2973,42 @@ describe('changes for outside programs', () => {
     expect(page.of('ask')[0]!.what).toEqual(['Add variable tilt = 5 deg', 'Set width to 40 mm', 'Delete depth']);
   });
 
+  it('says how much FeatureScript a write holds, and which Feature Studio is added or a custom feature is from', async () => {
+    const { page } = recording();
+    await page.send(packages([]));
+    await page.send({ type: 'call', call: 1, function: 'cadflow.featureStudio.write', args: { text: 'a\r\nb\rc' }, outside: ['p1'] });
+    await page.send({ type: 'call', call: 2, function: 'cadflow.document.addFeatureStudio', args: { name: 'Gears' }, outside: ['p1'] });
+    await page.send({
+      type: 'call',
+      call: 3,
+      function: 'cadflow.partStudio.change',
+      args: { changes: [{ add: { type: 'fillet', from: 'Gears' } }, { add: { type: 'fillet' } }] },
+      outside: ['p1'],
+    });
+    await vi.waitFor(() =>
+      expect(page.of('ask').map((ask) => ask.what)).toEqual([
+        ['Write the Feature Studio Gears: 3 lines of FeatureScript'],
+        ['Add the Feature Studio Gears'],
+        ['Add fillet from the Feature Studio Gears', 'Add fillet'],
+      ]),
+    );
+  });
+
+  it('asks about no write that cannot go where it is sent', async () => {
+    const refused = { code: 'wrong-place', message: 'Shafts is not the tab on screen.' };
+    const page = tab({ aim: (args) => ((args as { tab?: string }).tab === 'Shafts' ? { error: refused } : { value: { name: 'Gears' } }) });
+    await page.send(packages([]));
+    await page.send({ type: 'call', call: 1, function: 'cadflow.featureStudio.write', args: { text: 'a', tab: 'Shafts' }, outside: ['p1'] });
+    await page.send({ type: 'call', call: 2, function: 'cadflow.featureStudio.write', args: { text: 'a', elementId: 'shafts' }, outside: ['p1'] });
+    await vi.waitFor(() =>
+      expect(page.of('error')).toEqual([
+        { type: 'error', call: 1, ...refused },
+        { type: 'error', call: 2, code: 'invalid-args', message: expect.stringContaining('not elementId') },
+      ]),
+    );
+    expect(page.of('ask')).toEqual([]);
+  });
+
   it('never asks about reading or the view, nor about a call with no program, which is the person', async () => {
     const { page, names } = recording();
     await page.send(packages([]));
@@ -3061,12 +3164,14 @@ describe('changes for outside programs', () => {
         'document.tabs',
         'document.workspaces',
         'document.switchWorkspace',
+        'document.showTab',
         'documents.find',
         'documents.versions',
         'model.edgeLengths',
         'model.observation',
         'documents.contents',
         'variableStudio.variables',
+        'featureStudio.read',
         'partStudio.features',
         'partStudio.feature',
         'partStudio.sketch',
@@ -3076,6 +3181,10 @@ describe('changes for outside programs', () => {
         'partStudio.folders',
         'partStudio.configuration',
         'partStudio.featureTypes',
+        'partStudio.source',
+        'partStudio.problems',
+        'partStudio.tableTypes',
+        'partStudio.table',
         'partStudio.measure',
         'partStudio.massProperties',
         'partStudio.export',

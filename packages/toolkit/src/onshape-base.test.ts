@@ -45,6 +45,17 @@ describe('the shared base of the toolkit', () => {
     expect([world.place(), world.ready()]).toEqual(['assembly', true]);
   });
 
+  it('counts a tab ready only once Onshape has connected it, which can be long after it shows the tab', () => {
+    const element = { get: (key: string) => ({ elementId: 'e1', elementType: 1 })[key] };
+    const controller: { elementConnection: object | null } = { elementConnection: null };
+    const documentcontroller = { Controller: { getOpenDocumentController: () => controller } };
+    const Model = { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) };
+    const world = pageWorld({ btTs: { ui: { model: { document: { Model } }, controller: { documentcontroller } } } });
+    expect([world.place(), world.ready()]).toEqual(['assembly', false]);
+    controller.elementConnection = {};
+    expect(world.ready()).toBe(true);
+  });
+
   it('answers every failure one way, naming the piece that is missing', async () => {
     const world = pageWorld(partStudio());
     world.add({

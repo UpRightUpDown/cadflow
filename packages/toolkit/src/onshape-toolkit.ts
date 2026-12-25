@@ -9,6 +9,7 @@ import { commandsKit } from './onshape-commands.ts';
 import { dialogsKit } from './onshape-dialogs.ts';
 import { documentKit } from './onshape-document.ts';
 import { exportKit } from './onshape-export.ts';
+import { featureScriptKit } from './onshape-featurescript.ts';
 import { importKit } from './onshape-import.ts';
 import { pageKit, type WatchPage } from './onshape-page.ts';
 import { screenKit, type OnshapeScreen } from './onshape-screen.ts';
@@ -44,7 +45,7 @@ export function onshapeToolkit(root: unknown = globalThis): { toolkit: OnshapePa
   const { watch, drawn } = pageKit(world, dialogs);
   changesKit(world);
   commandsKit(world);
-  documentKit(world);
+  featureScriptKit(world, documentKit(world));
   viewKit(world, drawn);
   shapesKit(world, drawn);
   exportKit(world);

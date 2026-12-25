@@ -65,6 +65,7 @@ describe('renderReference', () => {
       'model',
       'part-studio',
       'variable-studio',
+      'feature-studio',
       'assembly',
       'view',
       'screen',
@@ -119,7 +120,7 @@ describe('renderReference', () => {
 
   it('has every manifest field and every operation', () => {
     expect(page('manifest')).toContain(
-      '| `commands[].places` | `("app" \\| "onshape" \\| "partStudio" \\| "assembly" \\| "variableStudio" \\| "drawing")[]` | no |',
+      '| `commands[].places` | `("app" \\| "onshape" \\| "partStudio" \\| "assembly" \\| "variableStudio" \\| "featureStudio" \\| "drawing")[]` | no |',
     );
     expect(page('manifest')).toContain('### `choice`');
     expect(page('operations-packages')).toContain('## `packages.reload`');

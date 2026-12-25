@@ -4,8 +4,8 @@
 // scenario runs it, then runs each command the example handed to cadflow.commands.handle, and fails on the first that throws. Then it changes a setting, which
 // calls the setting.changed listeners the examples registered. An example of a function that works
 // only in a package's own tab runs in a tab of acme's own, moved to a window so the Part Studio
-// stays on screen for the commands it runs. Examples of the Variable Studio run in one the run adds
-// to its branch, and examples of the Assembly run in the scratch document's Assembly after the rest.
+// stays on screen for the commands it runs. Examples of the Variable Studio and the Feature Studio
+// run in ones the run adds to its branch, and examples of the Assembly run in the scratch document's Assembly after the rest.
 // acme has a parts folder, as the examples expect. An example that waits on the person, as a pick
 // or a file dialog does, is skipped: only the person can answer it. npm run check:docs type-checks
 // every example, these too, without Onshape.
@@ -41,10 +41,22 @@ const branches = [...new Set(named)];
 const examples = written.map((example) => ({ ...example, code: example.code.replaceAll(branchNamed, `$1$2 ${runMark}'`) }));
 const inAssembly = (code: string) => code.includes('cadflow.assembly.');
 const inVariableStudio = (code: string) => code.includes('cadflow.variableStudio.');
+// An example that shows a Feature Studio itself starts in the Part Studio.
+const inFeatureStudio = (code: string) => code.includes('cadflow.featureStudio.') && !code.includes('.document.showTab(');
 const placeOf = (example: (typeof examples)[number]) =>
-  example.host ? 'app' : example.tab ? 'tab' : inAssembly(example.code) ? 'assembly' : inVariableStudio(example.code) ? 'variableStudio' : 'partStudio';
+  example.host
+    ? 'app'
+    : example.tab
+      ? 'tab'
+      : inAssembly(example.code)
+        ? 'assembly'
+        : inVariableStudio(example.code)
+          ? 'variableStudio'
+          : inFeatureStudio(example.code)
+            ? 'featureStudio'
+            : 'partStudio';
 const placesOf = (example: (typeof examples)[number]) => [placeOf(example)];
-const stage = { app: 0, tab: 0, partStudio: 0, variableStudio: 1, assembly: 2 };
+const stage = { app: 0, tab: 0, partStudio: 0, variableStudio: 1, featureStudio: 2, assembly: 3 };
 const handledBy = (code: string) => [...code.matchAll(/cadflow\.commands\.handle\('([^']+)'/g)].map((m) => m[1]!);
 // The commands examples hand over that acme's manifest does not declare, such as the guides' own.
 const declared = new Set<string>(acmeManifest.commands.map((c) => c.id));
@@ -69,6 +81,7 @@ const manifest = {
     { id: 'acme.features', title: 'List the features', places: ['partStudio'] },
     { id: 'acme.tidy', title: 'Delete the features the run added', places: ['partStudio'] },
     { id: 'acme.addStudio', title: 'Add a Variable Studio', places: ['partStudio'] },
+    { id: 'acme.addFeatureStudio', title: 'Add a Feature Studio', places: ['onshape'] },
     { id: 'acme.studioVariables', title: 'List the variables of the Variable Studio', places: ['variableStudio'] },
     { id: 'acme.studioStep', title: 'Undo, redo and refuse a step in the Variable Studio', places: ['variableStudio'] },
     { id: 'acme.place', title: 'Say the place on screen', places: ['onshape'] },
@@ -90,6 +103,7 @@ cadflow.commands.handle('acme.tidy', async (args) => {
   return ids;
 });
 cadflow.commands.handle('acme.addStudio', async () => cadflow.document.addVariableStudio());
+cadflow.commands.handle('acme.addFeatureStudio', async () => cadflow.document.addFeatureStudio());
 cadflow.commands.handle('acme.place', async () => (await cadflow.document.info()).place);
 cadflow.commands.handle('acme.workspace', async () => (await cadflow.document.info()).workspaceId);
 // An example that fails partway may leave the tab in another workspace, as Onshape opens Main when
@@ -170,6 +184,7 @@ let keepInAssembly: string[] | null = null;
 // The run's own workspace, once its tab is known to be there: until then the run takes nothing out.
 let home: string | null = null;
 let inStudioTab = false;
+let inFeatureStudioTab = false;
 let inAssemblyTab = false;
 // acme's own tab, through DevTools, once an example needs it.
 let ownTab: Page | null = null;
@@ -207,6 +222,13 @@ try {
       await inOwnWorkspace();
       assert.equal((await client.call(commandsRun, { id: 'acme.place' })).result, 'variableStudio');
       console.log(`  opened ${studio.name}, added to the run's branch; the place on screen is a Variable Studio`);
+    }
+    if (placeOf(example) === 'featureStudio' && !inFeatureStudioTab) {
+      const studio = (await client.call(commandsRun, { id: 'acme.addFeatureStudio' })).result as { elementId: string; name: string };
+      await client.call(tabsOpen, { url: elementAddress(document, studio.elementId)! });
+      inFeatureStudioTab = true;
+      await inOwnWorkspace();
+      console.log(`  opened ${studio.name}, added to the run's branch`);
     }
     if (placeOf(example) === 'assembly' && !inAssemblyTab) {
       await client.call(tabsOpen, { url: assemblyUrl });

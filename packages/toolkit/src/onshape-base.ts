@@ -6,7 +6,7 @@
 // onshape-changes.ts and the rest) adds its pieces and functions to one `PageWorld`, and the build
 // bundles them all into one script (apps/desktop/toolkit-build.ts).
 
-export type Place = 'none' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing';
+export type Place = 'none' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'featureStudio' | 'drawing';
 export interface ToolkitCheck {
   piece: string;
   ok: boolean;
@@ -16,13 +16,14 @@ export type ToolkitAnswer = { value: unknown } | { error: { code: string; messag
 export type Any = Record<string, unknown>;
 
 /** Every place in a document. A piece every tab has is looked for in each. */
-export const inDocument: Place[] = ['onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing'];
+export const inDocument: Place[] = ['onshape', 'partStudio', 'assembly', 'variableStudio', 'featureStudio', 'drawing'];
 const placeNames: Record<Place, string> = {
   none: 'not an Onshape document',
   onshape: 'an Onshape document',
   partStudio: 'a Part Studio',
   assembly: 'an Assembly',
   variableStudio: 'a Variable Studio',
+  featureStudio: 'a Feature Studio',
   drawing: 'a Drawing',
 };
 
@@ -39,6 +40,8 @@ export class Failure extends Error {
   }
 }
 export const fail = (code: string, message: string) => new Failure(code, message);
+/** The answer of a call that finds the tab on screen without its connection, which `connected` below tells of. */
+export const opening = () => fail('busy', 'Onshape is still opening this tab. Try again in a moment.');
 /**
  * When to ask Onshape again after its 429 `error`, as its Retry-After names the wait: a number of
  * seconds or a date. Onshape's services give headers as an object with `get`, and its `$http` as a
@@ -100,6 +103,20 @@ export const oneNamed = (given: string, items: { id: string; name: string }[], [
   const names = items.map((item) => item.name);
   const listed = names.length > 40 ? `${names.slice(0, 40).join(', ')} and ${names.length - 40} more` : names.join(', ') || 'none';
   throw fail('not-found', `${where} has no ${what} named ${given}. Its ${plural} are ${listed}.`);
+};
+
+/** What kind of tab `tab` of the document model is. Every app tab has one element type; a Drawing is the one whose data is Onshape's drawing app's. */
+export const tabKind = (tab: unknown): 'partStudio' | 'assembly' | 'featureStudio' | 'variableStudio' | 'drawing' | 'other' => {
+  if (get(tab, 'dataType') === 'onshape-app/drawing') return 'drawing';
+  return ({ 0: 'partStudio', 1: 'assembly', 3: 'featureStudio', 8: 'variableStudio' } as const)[get(tab, 'elementType') as 0] ?? 'other';
+};
+/** The names of the open document's tabs, by their ids. */
+export const tabNamesOf = (model: unknown): Map<string, string> =>
+  new Map((call(model, 'getElements') as unknown[]).map((tab) => [String(get(tab, 'elementId')), String(get(tab, 'name'))]));
+/** The Feature Studio a custom feature or table comes from, by its namespace. One of another document has no name here. */
+export const studioOf = (namespace: string, names: Map<string, string>): { elementId: string; name: string | null } => {
+  const elementId = /(?:^|::)e([0-9a-f]{24})::m/.exec(namespace)?.[1] ?? '';
+  return { elementId, name: names.get(elementId) ?? null };
 };
 
 /** One thing found in Onshape's page, with the shape it must have, and the places the self-test looks for it in. */
@@ -313,11 +330,8 @@ export function pageWorld(root: unknown = globalThis) {
   // told, which reads as none.
   function place(): Place {
     try {
-      const element = use('activeElement');
-      const type = get(element, 'elementType');
-      // Every app tab is type 5; a Drawing is the one whose data is Onshape's drawing app's.
-      if (type === 5 && get(element, 'dataType') === 'onshape-app/drawing') return 'drawing';
-      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : type === 8 ? 'variableStudio' : 'onshape';
+      const kind = tabKind(use('activeElement'));
+      return kind === 'other' ? 'onshape' : kind;
     } catch {
       return found('documentModel') ? 'onshape' : 'none';
     }
@@ -354,11 +368,19 @@ export function pageWorld(root: unknown = globalThis) {
       return undefined;
     }
   }
-  /** Whether a document is open with its tab on screen and what the tab shows has loaded, so the self-test can run. */
+  // Whether Onshape has connected the tab on screen to its server. It shows a tab before that and
+  // reads its display cache on disk in between, which can take many seconds on a busy computer.
+  function connected(): boolean {
+    const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller;
+    const controller = has(found, 'getOpenDocumentController') ? (call(found, 'getOpenDocumentController') as Any | null) : null;
+    // Where the page has changed, the pieces that use the connection fail the self-test, and readiness goes on.
+    return controller == null || !('elementConnection' in controller) || controller.elementConnection != null;
+  }
+  /** Whether a document is open with its tab on screen and connected, and what the tab shows has loaded, so the self-test can run. */
   function ready(): boolean {
     try {
       const element = shown() as { featuresInitialized?: unknown } | undefined;
-      if (element === undefined) return false;
+      if (element === undefined || !connected()) return false;
       // A Part Studio's feature list, and with it its part list, reads empty until Onshape has loaded
       // it and set its own flag. An empty Part Studio still lists its default features, so it is set
       // there too. Without the flag the featureList piece fails the self-test, and readiness goes on.

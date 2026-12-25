@@ -348,12 +348,23 @@ describe('onshapePage', () => {
     });
   });
 
-  it("lists Onshape's own kinds of feature with each parameter's kind, an array's items and a choice's options", async () => {
+  it("lists the kinds of feature a Part Studio offers with the Feature Studio of a custom one, each parameter's kind, an array's items and a choice's options", async () => {
     const { root } = page();
+    Object.assign(root.btTs.ui.model.document.Model.getOpenDocumentModel(), {
+      getElements: () => [backbone({ elementId: '3'.repeat(24), name: 'Gears', elementType: 3 })],
+    });
     const spec = (kind: string, fields: Record<string, unknown>) => ({ getMessageName: () => `bsedit.GBTParameterSpec${kind}`, ...fields });
-    // Onshape lists a custom feature among its own; one can share a type with one of Onshape's.
+    // Onshape lists a custom feature among its own; one can share a type with one of Onshape's. The
+    // studio is a tab of this document, or one of another document, which has no name here.
     const specs = [
-      { gbtSpec: { featureType: 'fillet', featureTypeName: 'Soft fillet', namespace: 'd1::v2::e5::m4', parameters: [] } },
+      {
+        gbtSpec: {
+          featureType: 'fillet',
+          featureTypeName: 'Soft fillet',
+          namespace: `d${'1'.repeat(24)}::v${'2'.repeat(24)}::e${'5'.repeat(24)}::m${'4'.repeat(24)}`,
+          parameters: [],
+        },
+      },
       {
         gbtSpec: {
           featureType: 'fillet',
@@ -390,7 +401,7 @@ describe('onshapePage', () => {
         gbtSpec: {
           featureType: 'gear',
           featureTypeName: 'Gear',
-          namespace: 'e3::m4',
+          namespace: `e${'3'.repeat(24)}::m${'4'.repeat(24)}`,
           parameters: [spec('Quantity', { parameterId: 'teeth', parameterName: 'Teeth' })],
         },
       },
@@ -414,9 +425,11 @@ describe('onshapePage', () => {
     };
     expect(await onshapePage(withSpecs).call('partStudio.featureTypes', {})).toEqual({
       value: [
+        { type: 'fillet', name: 'Soft fillet', from: { elementId: '5'.repeat(24), name: null }, parameters: [] },
         {
           type: 'fillet',
           name: 'Fillet',
+          from: null,
           parameters: [
             {
               id: 'filletType',
@@ -431,8 +444,14 @@ describe('onshapePage', () => {
             { id: 'image', name: 'Image', kind: 'other' },
           ],
         },
-        { type: 'linearPattern', name: 'Linear pattern', parameters: [{ id: 'instanceFunction', name: 'Features to pattern', kind: 'features' }] },
-        { type: 'importDerived', name: 'Derived', parameters: [{ id: 'partStudio', name: 'Part Studio', kind: 'partStudio' }] },
+        { type: 'linearPattern', name: 'Linear pattern', from: null, parameters: [{ id: 'instanceFunction', name: 'Features to pattern', kind: 'features' }] },
+        { type: 'importDerived', name: 'Derived', from: null, parameters: [{ id: 'partStudio', name: 'Part Studio', kind: 'partStudio' }] },
+        {
+          type: 'gear',
+          name: 'Gear',
+          from: { elementId: '3'.repeat(24), name: 'Gears' },
+          parameters: [{ id: 'teeth', name: 'Teeth', kind: 'quantity' }],
+        },
       ],
     });
   });
