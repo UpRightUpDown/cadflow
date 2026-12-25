@@ -47,12 +47,14 @@ export interface LookupLevel {
   options: { value: string; next?: LookupLevel }[];
 }
 
+type Bounds = Record<string, { default: number; min?: number; max?: number }>;
+
 export type Field = FieldBase &
   (
     | { kind: 'checkbox'; default: boolean }
     | { kind: 'choice'; type: string; options: Choice[]; default?: string }
     /** `bounds` gives each unit's default, with the limits where the FeatureScript sets them. */
-    | { kind: 'quantity'; quantity: 'length' | 'angle' | 'integer' | 'real'; bounds: Record<string, { default: number; min?: number; max?: number }> }
+    | { kind: 'quantity'; quantity: 'length' | 'angle' | 'integer' | 'real'; bounds: Bounds }
     | { kind: 'text'; default: string; maxLength?: number }
     /** `anything` takes any expression. */
     | { kind: 'anything'; default: string }
@@ -85,19 +87,17 @@ export interface Feature {
   lambda: Lambda;
   /** What the lambda calls its definition. */
   definition: string;
-  /** The map of defaults given after the lambda. */
-  defaults?: Expression;
 }
 
-const definers = new Set(['defineFeature', 'defineTable', 'defineComputedPartProperty']);
+const definers = new Set(['defineFeature', 'defineSheetMetalFeature', 'defineTable', 'defineComputedPartProperty']);
 
 /** The feature a constant holds, if it holds one. */
 export function featureOf({ name, annotation, value }: ConstantDeclaration): Feature | undefined {
   if (value.kind !== 'call' || value.callee.kind !== 'reference' || !definers.has(value.callee.name)) return undefined;
-  const [lambda, defaults] = value.args;
+  const [lambda] = value.args;
   if (lambda?.kind !== 'lambda') return undefined;
   const definition = lambda.parameters.findLast(({ type }) => type === undefined || type.name === 'map')?.name.text ?? 'definition';
-  return { name, lambda, definition, ...(annotation && { annotation }), ...(defaults && { defaults }) };
+  return { name, lambda, definition, ...(annotation && { annotation }) };
 }
 
 function featuresOf(studio: Studio): Feature[] {
@@ -142,6 +142,8 @@ interface Place {
   scope: Scope;
   /** What must hold for this to show, inside the group or row it is in. */
   conditions: Condition[];
+  /** What must hold for the group or row itself to show. */
+  outer: Condition[];
   into: Item[];
   /** The call in the feature's own file, once the reading has gone into a predicate. */
   at?: Span;
@@ -160,7 +162,8 @@ export class Reader {
   complete = true;
   private readonly work = new Work();
   private readonly studio: Studio;
-  private defaults: MapValue = new Map();
+  /** Each array parameter: where the fields of its rows go, and what must hold for it to show, as text. */
+  private readonly arrays = new Map<string, { items: Item[]; conditions: Set<string> }>();
   /** Predicates being read, so one that calls itself ends. */
   private readonly inside = new Set<unknown>();
 
@@ -173,11 +176,9 @@ export class Reader {
     const scope: Scope = { locals: new Map([[feature.definition, new Definition('')]]), names: this.studio, work: this.work };
     const constants: Scope = { ...scope, locals: new Map() };
     const annotation = feature.annotation ? mapValue(feature.annotation, constants) : new Map<string, Value>();
-    const defaults = feature.defaults && evaluate(feature.defaults, constants);
-    if (defaults instanceof Map) this.defaults = defaults;
 
     const items: Item[] = [];
-    if (feature.lambda.precondition) this.statement(feature.lambda.precondition, { scope, conditions: [], into: items, text });
+    if (feature.lambda.precondition) this.statement(feature.lambda.precondition, { scope, conditions: [], outer: [], into: items, text });
 
     const logic = plainText(annotation.get('Editing Logic Function'));
     if (logic !== undefined) this.notes.add(`${logic} runs in Onshape as the dialog changes, and can set values. It does not run here.`);
@@ -213,7 +214,7 @@ export class Reader {
             items: [],
           };
           place.into.push(group);
-          inner = { ...place, conditions: [], into: group.items };
+          inner = { ...place, conditions: [], outer: [...place.outer, ...place.conditions], into: group.items };
         }
         for (const statement of node.statements) this.statement(statement, inner);
         return;
@@ -229,10 +230,17 @@ export class Reader {
       }
       case 'forIn': {
         const id = this.parameterId(node.of, scope);
-        const array = id === undefined ? undefined : findArray(place.into, id);
-        if (array === undefined) return;
+        const array = id === undefined ? undefined : this.arrays.get(id);
+        if (array === undefined) {
+          this.complete = false;
+          this.notes.add(`cadflow cannot tell which array this loop is about, so what it adds is missing: ${written(node.of, place)}`);
+          return;
+        }
         const locals = new Map(scope.locals).set(node.name.text, new Definition(`${id}.`));
-        this.statement(node.body, { ...place, scope: { ...scope, locals }, conditions: [], into: array.items });
+        // The loop may stand under conditions that the array itself does not.
+        const outer = [...place.outer, ...place.conditions];
+        const conditions = outer.filter((each) => !array.conditions.has(JSON.stringify(each)));
+        this.statement(node.body, { ...place, scope: { ...scope, locals }, conditions, outer, into: array.items });
         return;
       }
       case 'expression':
@@ -249,16 +257,14 @@ export class Reader {
   private declaration(node: Expression, annotated: MapLiteral | undefined, statement: Span, place: Place): void {
     const at = place.at ?? { start: statement.start, end: statement.end };
     if (node.kind === 'is') {
-      const id = this.parameterId(node.value, place.scope);
-      if (id !== undefined) this.addField(id, node.type.name, annotated, at, place, undefined);
+      this.addField(node.value, node.type.name, annotated, at, place, undefined);
       return;
     }
     if (node.kind !== 'call' || node.callee.kind !== 'reference') return;
     const { name, namespace } = node.callee;
     const [first] = node.args;
     if (namespace === undefined && Object.hasOwn(declarers, name) && first !== undefined) {
-      const id = this.parameterId(first, place.scope);
-      if (id !== undefined) this.addField(id, name, annotated, at, place, node.args[1]);
+      this.addField(first, name, annotated, at, place, node.args[1]);
       return;
     }
     const passesDefinition = node.args.some((arg) => evaluate(arg, place.scope) instanceof Definition);
@@ -276,7 +282,15 @@ export class Reader {
     this.inside.delete(predicate.node);
   }
 
-  private addField(id: string, type: string, annotated: MapLiteral | undefined, at: Span, place: Place, boundsNode: Expression | undefined): void {
+  private addField(node: Expression, type: string, annotated: MapLiteral | undefined, at: Span, place: Place, boundsNode: Expression | undefined): void {
+    const id = this.parameterId(node, place.scope);
+    if (id === undefined) {
+      if (node.kind === 'index' && evaluate(node.target, place.scope) instanceof Definition) {
+        this.complete = false;
+        this.notes.add(`cadflow cannot work out the name of a parameter, so it is missing: ${written(node, place)}`);
+      }
+      return;
+    }
     this.parameters.push({ id, type, at });
     if (this.parameters.length > mostFields) {
       this.notes.add(`Only the first ${mostFields} parameters are shown.`);
@@ -295,24 +309,26 @@ export class Reader {
       hints,
       ...shownWhen(place.conditions),
     };
-    const fallback: Value = annotation.get('Default') ?? this.defaults.get(id);
-    const bounds: Value = boundsNode === undefined ? undefined : evaluate(boundsNode, scope);
-    place.into.push({ ...base, ...this.control(type, annotated, annotation, fallback, bounds, place) } as Field);
+    const bounds = boundsNode === undefined ? {} : boundsOf(evaluate(boundsNode, scope));
+    if (boundsNode !== undefined && Object.keys(bounds).length === 0) {
+      this.notes.add(`cadflow cannot work out the bounds of ${base.label}, so it starts empty: ${written(boundsNode, place)}`);
+    }
+    const field = { ...base, ...this.control(type, annotated, annotation, bounds, place) } as Field;
+    if (field.kind === 'array') {
+      this.arrays.set(id, { items: field.items, conditions: new Set([...place.outer, ...place.conditions].map((each) => JSON.stringify(each))) });
+    }
+    place.into.push(field);
   }
 
   /** What a parameter of one type takes. */
-  private control(
-    type: string,
-    annotated: MapLiteral | undefined,
-    annotation: MapValue,
-    fallback: Value,
-    bounds: Value,
-    { scope, text }: Place,
-  ): Record<string, unknown> {
+  private control(type: string, annotated: MapLiteral | undefined, annotation: MapValue, bounds: Bounds, place: Place): Record<string, unknown> {
+    const { scope } = place;
+    // The map that may follow the lambda in defineFeature is for calls from code. A new dialog starts from this alone.
+    const fallback = annotation.get('Default');
     const declared = Object.hasOwn(declarers, type) ? declarers[type] : undefined;
     if (declared === 'button') return { kind: 'button' };
     if (declared === 'anything') return { kind: 'anything', default: plainText(fallback) ?? '' };
-    if (declared !== undefined) return { kind: 'quantity', quantity: declared, bounds: boundsOf(bounds) };
+    if (declared !== undefined) return { kind: 'quantity', quantity: declared, bounds };
     switch (type) {
       case 'boolean':
         return { kind: 'checkbox', default: fallback === true };
@@ -323,8 +339,7 @@ export class Reader {
       case 'Query': {
         const most = annotation.get('MaxNumberOfPicks');
         const filter = annotated?.entries.find(({ key }) => key.kind === 'literal' && key.value === 'Filter')?.value;
-        const written = filter && text.slice(filter.start, filter.end).replaceAll(/\s+/g, ' ');
-        return { kind: 'query', ...(written && { filter: written }), ...(typeof most === 'number' && { most }) };
+        return { kind: 'query', ...(filter && { filter: written(filter, place) }), ...(typeof most === 'number' && { most }) };
       }
       case 'LookupTablePath': {
         const table = this.lookupLevel(annotation.get('Lookup Table'));
@@ -421,12 +436,15 @@ export class Reader {
     return this.undecided(node, place);
   }
 
-  private undecided(node: Expression, { text }: Place): Condition {
-    const written = text.slice(node.start, node.end).replaceAll(/\s+/g, ' ');
-    this.notes.add(`cadflow cannot tell when this holds, so what depends on it always shows: ${written}`);
-    return { is: 'unknown', text: written };
+  private undecided(node: Expression, place: Place): Condition {
+    const text = written(node, place);
+    this.notes.add(`cadflow cannot tell when this holds, so what depends on it always shows: ${text}`);
+    return { is: 'unknown', text };
   }
 }
+
+/** The FeatureScript of an expression, on one line. */
+const written = ({ start, end }: Expression, { text }: Place) => text.slice(start, end).replaceAll(/\s+/g, ' ');
 
 const not = (of: Condition): Condition => (of.is === 'not' ? of.of : { is: 'not', of });
 
@@ -444,7 +462,7 @@ function shownWhen(conditions: Condition[]): { shownWhen?: Condition } {
 
 const limit = (name: 'min' | 'max', bound: Value) => (typeof bound === 'number' && Number.isFinite(bound) ? { [name]: bound } : {});
 
-function boundsOf(value: Value): Record<string, { default: number; min?: number; max?: number }> {
+function boundsOf(value: Value): Bounds {
   if (!(value instanceof Map)) return {};
   return Object.fromEntries(
     [...value].flatMap(([unit, bound]) => {
@@ -453,15 +471,6 @@ function boundsOf(value: Value): Record<string, { default: number; min?: number;
       return [[unit, { default: bound[1], ...limit('min', bound[0]), ...limit('max', bound[2]) }]];
     }),
   );
-}
-
-function findArray(items: Item[], id: string): (Field & { kind: 'array' }) | undefined {
-  for (const item of items) {
-    if (item.kind === 'array' && item.id === id) return item;
-    const inner = item.kind === 'group' ? findArray(item.items, id) : undefined;
-    if (inner !== undefined) return inner;
-  }
-  return undefined;
 }
 
 /**

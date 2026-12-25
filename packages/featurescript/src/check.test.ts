@@ -194,6 +194,31 @@ test.each([
   ['a map with keys it works out', body('opFillet(context, id + "a", mergeMaps({ "entities" : qNothing() }, definition));')],
   ['a key checked for being there', body('if (definition.old != undefined) println(1);')],
   ['a name that every JavaScript object has', body('const constructor = 1; println(constructor); println(toString(definition));')],
+  ['a key read after it was checked for being there', body('if (definition.old != undefined) println(definition.old);')],
+  [
+    'editing logic that two features share',
+    `${logic('if (definition.width != undefined) { definition.width = 1 * inch; } definition.depth = 1 * inch;')}
+annotation { "Feature Type Name" : "Plate", "Editing Logic Function" : "bracketLogic" }
+export const plate = defineFeature(function(context is Context, id is Id, definition is map)
+    precondition { isLength(definition.width, LENGTH_BOUNDS); } {});`,
+  ],
+  [
+    'the same id in another model',
+    body(`opPoint(context, id + "a", {});
+        for (var i = 0; i < 3; i += 1) { const other = newContextWithDefaults(); opPoint(other, id + "a", {}); println(other); }`),
+  ],
+  [
+    'a function that may return before its operation',
+    feature({
+      before: 'function make(context is Context, id is Id, on is boolean) { if (!on) { return; } opPoint(context, id + "p", {}); }',
+      body: 'make(context, id + "a", true); make(context, id + "a", false);',
+    }),
+  ],
+  [
+    "what a feature's precondition takes from a predicate",
+    body('extrude(context, id + "e", { "entities" : qNothing(), "symmetric" : true });').replace('common.fs', 'geometry.fs'),
+  ],
+  ['a description on two lines', feature({ annotation: ', "Feature Type Description" : "One\ntwo"' })],
   ['editing logic that takes the key off again', logic('definition.dept = 1; println(definition.dept); definition.dept = undefined;')],
 ])('stays silent about %s', (_, text) => {
   expect(found(text)).toEqual([]);
@@ -214,13 +239,32 @@ test('what a newer std may have is only a warning', () => {
   expect(finding!.message).toContain(`std ${stdVersion}`);
 });
 
-test('hostile text is checked in reasonable time', () => {
-  const loops = `${'for (var a in [1]) {'.repeat(300)} opPoint(context, id + "a", {}); ${'}'.repeat(300)}`;
-  const branches = 'if (definition.depth > 1 * inch) { opPoint(context, id + "x", {}); } opPoint(context, id + "p", {});'.repeat(3000);
+test('a name that an older std may not have had is only a warning', () => {
+  const text = feature({ before: 'const inch = 1;' });
+  expect(check(text)[0]).toMatchObject({ rule: 'duplicate-symbol', level: 'error' });
+  expect(check(text.replaceAll('2960', '1200'))[0]).toMatchObject({ rule: 'duplicate-symbol', level: 'warning' });
+});
+
+const lines = (count: number, line: (index: number) => string) => Array.from({ length: count }, (_, i) => line(i)).join('\n');
+
+// Read plainly, each of these takes from half a minute to longer than anyone would wait.
+test.each([
+  ['loops in loops', body(`${'for (var a in [1]) {'.repeat(300)} opPoint(context, id + "a", {}); ${'}'.repeat(300)}`)],
+  ['branches', body(lines(3000, () => 'if (definition.depth > 1 * inch) { opPoint(context, id + "x", {}); } opPoint(context, id + "p", {});'))],
+  [
+    'constants made from each other',
+    feature({ before: lines(20_000, (i) => `const c${i} = c${i + 1} + c${i + 1};`), precondition: 'isLength(definition.width, c0);' }),
+  ],
+  ['misspelled names', body(lines(4000, (i) => `opExtrud${i}();`))],
+  [
+    'calls of a long predicate',
+    feature({
+      before: `predicate p(d is map) { ${lines(3000, (i) => `d.a${i} is boolean;`)} }`,
+      precondition: lines(3000, () => 'if (p(definition)) { }'),
+    }),
+  ],
+])('hostile text is checked in reasonable time: %s', (_, text) => {
   const start = performance.now();
-  check(body(loops));
-  check(body(branches));
-  const constants = Array.from({ length: 20_000 }, (_, i) => `const c${i} = c${i + 1} + c${i + 1};`).join('\n');
-  check(feature({ before: constants, precondition: 'isLength(definition.width, c0);' }));
-  expect(performance.now() - start).toBeLessThan(10_000);
+  check(text);
+  expect(performance.now() - start).toBeLessThan(4000);
 });

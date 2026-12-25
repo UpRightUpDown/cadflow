@@ -63,7 +63,18 @@ function member({ name, annotation }: EnumMember): NonNullable<StdSymbol['member
   return { name: name.text, ...(typeof label === 'string' && { label }), ...(values.get('Hidden') === true && { hidden: true }) };
 }
 
-function symbol(node: Declaration, module: string, text: string): StdSymbol | undefined {
+/** The constants a predicate uses that its file does not export, with their values. */
+function unexported(predicate: Declaration, declarations: Declaration[], text: string): Record<string, string> | undefined {
+  const uses: Record<string, string> = {};
+  walk(predicate, (node) => {
+    if (node.kind !== 'reference') return;
+    const constant = declarations.find((each) => each.kind === 'constant' && !each.exported && each.name.text === node.name);
+    if (constant?.kind === 'constant') uses[node.name] = text.slice(constant.value.start, constant.value.end);
+  });
+  return Object.keys(uses).length > 0 ? uses : undefined;
+}
+
+function symbol(node: Declaration, module: string, text: string, declarations: Declaration[]): StdSymbol | undefined {
   if (!node.exported || node.kind === 'import' || node.kind === 'operator') return undefined;
   const { doc = '' } = node;
   const common = { name: node.name.text, module, ...(doc && { doc }), ...((!doc || doc.includes('@internal')) && { internal: true as const }) };
@@ -71,8 +82,10 @@ function symbol(node: Declaration, module: string, text: string): StdSymbol | un
   switch (node.kind) {
     case 'function':
       return { kind: 'function', ...common, ...signature(node, doc) };
-    case 'predicate':
-      return { kind: 'predicate', ...common, ...signature(node, doc), source };
+    case 'predicate': {
+      const uses = unexported(node, declarations, text);
+      return { kind: 'predicate', ...common, ...signature(node, doc), source, ...(uses && { uses }) };
+    }
     case 'type':
       return { kind: 'type', ...common };
     case 'enum':
@@ -80,7 +93,7 @@ function symbol(node: Declaration, module: string, text: string): StdSymbol | un
     case 'constant': {
       const { value } = node;
       if (value.kind === 'lambda') return { kind: 'function', ...common, ...signature(value, doc), value: true };
-      if (value.kind === 'call' && value.callee.kind === 'reference' && value.callee.name === 'defineFeature') {
+      if (value.kind === 'call' && value.callee.kind === 'reference' && ['defineFeature', 'defineSheetMetalFeature'].includes(value.callee.name)) {
         return { kind: 'feature', ...common, ...(value.args[0]?.kind === 'lambda' && signature(value.args[0], doc)) };
       }
       const written = text.slice(value.start, value.end);
@@ -89,11 +102,13 @@ function symbol(node: Declaration, module: string, text: string): StdSymbol | un
   }
 }
 
-/** Adds the keys std uses itself and its doc comments leave out, so that using one is not taken for a mistake. */
+/** Adds a key that a doc comment leaves out, so that using it is not taken for a mistake. */
+function add(parameter: StdParameter | undefined, key: string): void {
+  if (parameter?.fields !== undefined && !parameter.fields.some(({ name }) => name === key)) parameter.fields.push({ name: key, undocumented: true });
+}
+
+/** Adds the keys that std's functions read from their own maps, and those that std's calls give. */
 function addUndocumented(declarations: Declaration[]): void {
-  const add = (parameter: StdParameter | undefined, key: string) => {
-    if (parameter?.fields !== undefined && !parameter.fields.some(({ name }) => name === key)) parameter.fields.push({ name: key, undocumented: true });
-  };
   const scopes = resolve(declarations);
   // A constant that is changed later still names real keys.
   for (const local of scopes.locals.values()) local.changed = false;
@@ -121,6 +136,7 @@ function addUndocumented(declarations: Declaration[]): void {
 }
 
 const symbols: StdSymbol[] = [];
+const texts = new Map<string, string>();
 const all: Declaration[] = [];
 const passesOn: StdIndex['passesOn'] = {};
 let version = 0;
@@ -135,18 +151,20 @@ for (const module of readdirSync(folder)
   passesOn[module] = program.declarations.flatMap((node) =>
     node.kind === 'import' && node.exported && node.path.startsWith(stdPath) ? [node.path.slice(stdPath.length)] : [],
   );
+  texts.set(module, text);
   all.push(...program.declarations);
-  symbols.push(...program.declarations.flatMap((node) => symbol(node, module, text) ?? []));
+  symbols.push(...program.declarations.flatMap((node) => symbol(node, module, text, program.declarations) ?? []));
 }
 if (symbols.length === 0) throw new Error(`${folder} holds no std files.`);
 addUndocumented(all);
 
-// One entry a line, so a change of version shows as the names that changed.
-const lines = (entries: string[]) => entries.join(',\n');
 const file = join(root, 'packages', 'featurescript', 'src', 'std.json');
-writeFileSync(
-  file,
-  `{
+/** One entry a line, so a change of version shows as the names that changed. */
+const lines = (entries: string[]) => entries.join(',\n');
+function write(): void {
+  writeFileSync(
+    file,
+    `{
 "version": ${version},
 "passesOn": {
 ${lines(Object.entries(passesOn).map(([module, others]) => `${JSON.stringify(module)}: ${JSON.stringify(others)}`))}
@@ -156,5 +174,24 @@ ${lines(symbols.map((entry) => JSON.stringify(entry)))}
 ]
 }
 `,
-);
+  );
+}
+write();
+
+// What a feature takes, its precondition says, partly through std's predicates. Reading those needs the
+// index, so it is loaded only now, and written again with what they add.
+const { featureOf, Reader } = await import('@cadflow/featurescript/dialog');
+const { Studio } = await import('@cadflow/featurescript/studio');
+for (const { kind, name, module, parameters } of symbols) {
+  const definition = parameters?.find(({ fields }) => fields !== undefined);
+  if (kind !== 'feature' || definition === undefined) continue;
+  const studio = Studio.open(texts.get(module)!);
+  const [node] = studio.own.get(name)!;
+  const feature = node?.kind === 'constant' ? featureOf(node) : undefined;
+  if (feature === undefined) throw new Error(`${module}: cannot read ${name}.`);
+  const reader = new Reader(studio);
+  reader.read(feature);
+  for (const { id } of reader.parameters) if (!id.includes('.')) add(definition, id);
+}
+write();
 console.log(`std ${version}: ${symbols.length} names from ${Object.keys(passesOn).length} files -> ${file}`);

@@ -22,13 +22,18 @@ export class Report {
   private readonly found = new Map<string, Finding>();
   /** The file asks for a newer std than the index holds, so what the index lacks may exist. */
   readonly newer: boolean;
+  /** The file asks for an older one, which may lack what the index holds. */
+  readonly older: boolean;
+  /** How many letters may still be compared to find the names closest to misspelled ones. */
+  private comparing = 10_000_000;
 
   constructor(studio: Studio) {
     this.studio = studio;
     const { program } = studio.source;
     this.scopes = resolve(program.declarations);
-    const versions = [program.version?.number, ...studio.imports.map(({ version }) => version)];
-    this.newer = versions.some((version) => version !== undefined && Number.parseFloat(version) > stdVersion);
+    const versions = [program.version?.number, ...studio.imports.map(({ version }) => version)].map((version) => Number.parseFloat(version ?? ''));
+    this.newer = versions.some((version) => version > stdVersion);
+    this.older = versions.some((version) => version < stdVersion);
   }
 
   add(rule: string, at: Span, message: string, level: Finding['level'] = 'error'): void {
@@ -65,22 +70,29 @@ export class Report {
     if (node.kind !== 'reference' || node.namespace !== undefined || this.scopes.meaning.has(node)) return [];
     return this.studio.find(node.name);
   }
-}
 
-/** The names closest to a misspelled one, nearest first. */
-export function closest(name: string, names: Iterable<string>, most = 1): string[] {
-  const wanted = name.toLowerCase();
-  const limit = Math.max(1, Math.floor(name.length / 3));
-  const near: { name: string; distance: number }[] = [];
-  for (const other of new Set(names)) {
-    if (other === name || Math.abs(other.length - name.length) > limit) continue;
-    const distance = edits(wanted, other.toLowerCase(), limit);
-    if (distance <= limit) near.push({ name: other, distance });
+  /** The name closest to a misspelled one, if one is close. */
+  closest(name: string, names: Iterable<string>): string | undefined {
+    const wanted = name.toLowerCase();
+    let limit = Math.max(1, Math.floor(name.length / 3));
+    let near: string | undefined;
+    if (this.comparing <= 0) return undefined;
+    for (const other of names) {
+      if (other === name || Math.abs(other.length - name.length) > limit) continue;
+      this.comparing -= name.length * other.length;
+      if (this.comparing <= 0) return near;
+      const distance = edits(wanted, other.toLowerCase(), limit);
+      if (distance > limit) continue;
+      near = other;
+      limit = distance - 1;
+    }
+    return near;
   }
-  return near
-    .toSorted((a, b) => a.distance - b.distance)
-    .slice(0, most)
-    .map((each) => each.name);
+
+  didYouMean(name: string, names: Iterable<string>): string {
+    const near = this.closest(name, names);
+    return near === undefined ? '' : ` Did you mean ${near}?`;
+  }
 }
 
 /** How many letters to change, add, drop or swap to get from one to the other. Stops counting past `limit`. */
@@ -101,8 +113,3 @@ function edits(from: string, to: string, limit: number): number {
   }
   return row.at(-1)!;
 }
-
-export const didYouMean = (name: string, names: Iterable<string>): string => {
-  const [near] = closest(name, names);
-  return near === undefined ? '' : ` Did you mean ${near}?`;
-};

@@ -76,6 +76,10 @@ class Path {
   private readonly tell: boolean;
   private state = start();
   private ids = new Map<Local, Id>();
+  /** The model this function was given. Ids in another, which code may make, have nothing to do with these. */
+  private contexts = new Set<Local>();
+  /** What holds at every return so far. */
+  private returned: State | undefined;
   private secondRound = false;
 
   constructor(report: Report, certain: Map<Callable, boolean>, tell: boolean) {
@@ -87,13 +91,20 @@ class Path {
   follow(callable: Callable): void {
     for (const { name, type } of callable.parameters) {
       const local = this.report.scopes.locals.get(name);
-      if (local !== undefined && type?.name === 'Id' && !local.changed) this.ids.set(local, { root: local, parts: [], dynamic: false });
+      if (local === undefined || local.changed) continue;
+      if (type?.name === 'Id') this.ids.set(local, { root: local, parts: [], dynamic: false });
+      if (type?.name === 'Context') this.contexts.add(local);
     }
     if (this.ids.size === 0) return;
     const one = this.ids.size === 1;
     if (callable.body.kind === 'block') this.statement(callable.body as Block);
     else this.expression(callable.body as Expression);
-    this.certain.set(callable, one && this.state.used.size > 0);
+    this.leave();
+    this.certain.set(callable, one && this.returned !== undefined && this.returned.used.size > 0);
+  }
+
+  private leave(): void {
+    if (!this.state.ended) this.returned = this.returned === undefined ? copy(this.state) : either(this.returned, this.state);
   }
 
   private statement(node: Statement): void {
@@ -150,6 +161,7 @@ class Path {
       case 'return':
       case 'throw':
         if (node.value) this.expression(node.value);
+        if (node.kind === 'return') this.leave();
         this.state.ended = true;
         return;
       case 'break':
@@ -198,6 +210,9 @@ class Path {
       if (found.length === 1 && callable !== undefined && this.certain.get(callable) === true) helper = node.callee.name;
     }
     if (!direct && helper === undefined) return;
+    const [context] = node.args;
+    const local = context?.kind === 'reference' ? this.report.local(context) : undefined;
+    if (local === undefined || !this.contexts.has(local)) return;
     for (const arg of node.args) {
       const id = this.id(arg);
       if (id !== undefined) {

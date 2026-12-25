@@ -1,6 +1,6 @@
 // Checks about names: ones that mean nothing, ones made twice, and values an enum does not have.
 import { type Expression, walk } from './ast.ts';
-import { closest, didYouMean, type Report } from './report.ts';
+import type { Report } from './report.ts';
 import { keywords } from './scanner.ts';
 import { isStdModule, lookup, stdVersion, visibleFrom } from './std.ts';
 import { type Found, type NamedDeclaration, stdModule } from './studio.ts';
@@ -48,7 +48,7 @@ export function checkNames(report: Report): void {
   duplicates(report);
 
   const locals = new Set([...scopes.locals.keys()].map(({ text }) => text));
-  let known: string[] | undefined;
+  let known: Set<string> | undefined;
   const missing = (name: string, at: Expression | { start: number; end: number }) => {
     // A studio that is not at hand may hold any name but null.
     if (!studio.complete && name !== 'null') return;
@@ -62,8 +62,8 @@ export function checkNames(report: Report): void {
       report.add('not-imported', at, `${name} is in std's ${std.module}, which this file does not import. ${howToImport(report, std.module)}`);
       return;
     }
-    known ??= [...locals, ...studio.names()];
-    report.notInStd('undefined', at, `Nothing is called ${name} here.${didYouMean(name, known)}`);
+    known ??= new Set([...locals, ...studio.names()]);
+    report.notInStd('undefined', at, `Nothing is called ${name} here.${report.didYouMean(name, known)}`);
   };
 
   for (const { namespace, name, start, end } of scopes.types) {
@@ -151,7 +151,11 @@ function duplicates(report: Report): void {
       const others = [...earlier, ...imported];
       const clash = others.find((other) => !isCallable(node.kind) || !isCallable(kindOf(other)));
       if (clash !== undefined && !('std' in clash && clash.std.value && isCallable(node.kind))) {
-        report.add('duplicate-symbol', node.name, `The name ${name} is taken: ${where(clash)}. Pick another name.`);
+        const taken = `The name ${name} is taken: ${where(clash)}.`;
+        if ('std' in clash && report.older) {
+          const unsure = `That is std ${stdVersion}, and this file uses an older one, which may not have it.`;
+          report.add('duplicate-symbol', node.name, `${taken} ${unsure} Pick another name to be safe.`, 'warning');
+        } else report.add('duplicate-symbol', node.name, `${taken} Pick another name.`);
         return;
       }
       const types = parameterTypes(node);
@@ -180,7 +184,7 @@ function enumValue(report: Report, target: Expression, name: { text: string; sta
   else if (found.declaration.kind === 'enum') values = found.declaration.members.map((member) => member.name.text);
   else return;
   if (values.includes(name.text)) return;
-  const [near] = closest(name.text, values);
+  const near = report.closest(name.text, values);
   const instead =
     near === undefined ? ` It has ${values.length > 12 ? `${values.slice(0, 12).join(', ')} and more` : values.join(', ')}.` : ` Did you mean ${near}?`;
   const message = `${target.name} has no value ${name.text}.${instead}`;

@@ -33,6 +33,8 @@ export interface StdSymbol {
   members?: StdMember[];
   /** For a predicate, all of it. For a constant, its value, unless that is long. */
   source?: string;
+  /** For a predicate, the constants it uses that its file keeps to itself, with their values. */
+  uses?: Record<string, string>;
 }
 
 interface StdMember {

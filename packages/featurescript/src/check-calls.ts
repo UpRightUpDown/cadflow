@@ -1,6 +1,6 @@
 // Checks about what a call to std is given: the keys of its map, and values that need a unit.
 import { type Call, type Expression, type MapLiteral, walk } from './ast.ts';
-import { didYouMean, type Report } from './report.ts';
+import type { Report } from './report.ts';
 import { mapGiven } from './scopes.ts';
 import type { StdParameter } from './std.ts';
 
@@ -159,7 +159,7 @@ export function checkCalls(report: Report): void {
         report.notInStd(
           'map-key',
           key,
-          `${name} has no key "${written}", so Onshape ignores it.${didYouMean(
+          `${name} has no key "${written}", so Onshape ignores it.${report.didYouMean(
             written,
             fields.flatMap((each) => (each.undocumented ? [] : each.name)),
           )}`,

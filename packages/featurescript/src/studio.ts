@@ -185,11 +185,24 @@ function stdDeclaration(symbol: StdSymbol | undefined): Declaration | undefined 
   return parsed.get(symbol);
 }
 
+const kept = new Map<StdSymbol, Names>();
+/** What the names in a predicate from std mean: the constants its file keeps to itself, then what std exports. */
+function namesIn(symbol: StdSymbol): Names {
+  let names = kept.get(symbol);
+  if (names === undefined) {
+    const own = Object.entries(symbol.uses ?? {}).map(([name, source]) => stdDeclaration({ kind: 'constant', name, module: symbol.module, source }));
+    const constants = new Map(own.flatMap((node) => (node?.kind === 'constant' ? [[node.name.text, { node, names: stdNames }]] : [])));
+    names = { ...stdNames, constant: (name) => constants.get(name) ?? stdNames.constant(name) };
+    kept.set(symbol, names);
+  }
+  return names;
+}
+
 const stdNames: Names = {
   predicate(name, args) {
     const symbol = lookup(name).find(({ kind, parameters }) => kind === 'predicate' && parameters?.length === args);
     const node = stdDeclaration(symbol);
-    return node?.kind === 'predicate' ? { node, names: stdNames, text: symbol!.source! } : undefined;
+    return node?.kind === 'predicate' ? { node, names: namesIn(symbol!), text: symbol!.source! } : undefined;
   },
   constant(name) {
     const node = stdDeclaration(lookup(name).find(({ kind }) => kind === 'constant'));

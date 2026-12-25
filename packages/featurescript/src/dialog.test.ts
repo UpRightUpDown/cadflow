@@ -10,7 +10,7 @@ export const slot = defineFeature(function(context is Context, id is Id, definit
         ${precondition}
     }
     {
-    }, { "count" : 3 });
+    }, { "through" : true, "side" : Side.RIGHT });
 `;
 const itemsOf = (precondition: string, before?: string) => dialog(feature(precondition, before)).items;
 const find = (items: Item[], id: string): Item | undefined => {
@@ -32,7 +32,8 @@ describe('dialog', () => {
         definition.side is Side;
         annotation { "Name" : "Style", "Default" : BoundingType.THROUGH_ALL }
         definition.style is BoundingType;
-        annotation { "Name" : "Through", "Default" : true }
+        annotation { "Name" : "Open", "Default" : true }
+        definition.open is boolean;
         definition.through is boolean;
         annotation { "Name" : "Faces", "Filter" : EntityType.FACE
              && BodyType.SOLID, "MaxNumberOfPicks" : 2 }
@@ -64,6 +65,8 @@ describe('dialog', () => {
       },
       { kind: 'choice', type: 'BoundingType', default: 'THROUGH_ALL' },
       { kind: 'checkbox', default: true },
+      // The map after the lambda is for calls from code, so it does not count here.
+      { kind: 'checkbox', default: false },
       { kind: 'query', filter: 'EntityType.FACE && BodyType.SOLID', most: 2 },
       { kind: 'text', default: 'Hi', maxLength: 9 },
       { kind: 'anything', label: 'value' },
@@ -125,10 +128,30 @@ describe('dialog', () => {
     ]);
   });
 
+  it('gives the rows of an array what a loop that stands apart from it holds', () => {
+    const items = itemsOf(`
+        definition.on is boolean;
+        definition.holes is array;
+        annotation { "Group Name" : "Rows" }
+        {
+            if (definition.on)
+                for (var hole in definition.holes) { hole.tapped is boolean; }
+        }`);
+    expect(find(items, 'holes')).toMatchObject({ items: [{ id: 'holes.tapped', shownWhen: { is: 'equal', id: 'on', value: true } }] });
+  });
+
+  it('reads a sheet metal feature', () => {
+    expect(dialog(feature('definition.on is boolean;').replace('defineFeature', 'defineSheetMetalFeature')).items).toMatchObject([{ id: 'on' }]);
+  });
+
   it('reads the parameters that a predicate from std adds', () => {
     const items = itemsOf('booleanStepTypePredicate(definition);\nbooleanStepScopePredicate(definition);');
     expect(find(items, 'operationType')).toMatchObject({ kind: 'choice', type: 'NewBodyOperationType' });
     expect(find(items, 'booleanScope')).toMatchObject({ kind: 'query' });
+    // Its file keeps the texts it joins into names to itself.
+    const tolerance = dialog(feature('defineLengthTolerance(definition, "width", "Width");'));
+    expect(find(tolerance.items, 'widthToleranceType')).toMatchObject({ kind: 'choice', label: 'Tolerance type' });
+    expect(tolerance.notes).toEqual([]);
   });
 
   it('reads what an imported studio adds when it is given one, and says what is missing when it is not', () => {
@@ -147,13 +170,22 @@ describe('dialog', () => {
   });
 
   it('says what reading alone cannot tell', () => {
-    const text = feature('if (size(definition.faces) > 2) { definition.more is boolean; }').replace(
-      '"Feature Type Name"',
-      '"Editing Logic Function" : "edit", "Feature Type Name"',
-    );
+    const text = feature(`if (size(definition.faces) > 2) { definition.more is boolean; }
+        isLength(definition.width, makeBounds(1));
+        for (var hole in definition.holes) { hole.on is boolean; }
+        definition[nameOf("x")] is boolean;`).replace('"Feature Type Name"', '"Editing Logic Function" : "edit", "Feature Type Name"');
     const { items, notes } = dialog(text);
-    expect(items).toMatchObject([{ id: 'more', shownWhen: { is: 'unknown', text: 'size(definition.faces) > 2' } }]);
-    expect(notes).toEqual([expect.stringContaining('size(definition.faces) > 2'), expect.stringContaining('edit runs in Onshape')]);
+    expect(items).toMatchObject([
+      { id: 'more', shownWhen: { is: 'unknown', text: 'size(definition.faces) > 2' } },
+      { id: 'width', bounds: {} },
+    ]);
+    expect(notes).toEqual([
+      expect.stringContaining('size(definition.faces) > 2'),
+      expect.stringContaining('makeBounds(1)'),
+      expect.stringContaining('definition.holes'),
+      expect.stringContaining('nameOf("x")'),
+      expect.stringContaining('edit runs in Onshape'),
+    ]);
   });
 
   it('finds a feature by its constant or its title, and names the ones there are', () => {
