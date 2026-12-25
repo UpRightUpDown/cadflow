@@ -280,8 +280,22 @@ const specs: Record<string, { parameters: Fields[] }> = {
     ],
   },
 };
+// Custom features, by the namespace of the Feature Studio each is from: two studios of this document
+// share a type, and one of them shares a type with Onshape's own Variable feature.
+const gears = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+const shafts = 'cccccccccccccccccccccccc';
+const customs = [
+  { featureType: 'hexShaft', namespace: `e${gears}::m1111`, parameters: [{ parameterId: 'length', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] },
+  { featureType: 'gear', namespace: `e${gears}::m1111`, parameters: [{ parameterId: 'teeth', kind: 'bsedit.GBTMParameterQuantity', expression: '20' }] },
+  { featureType: 'gear', namespace: `e${shafts}::m2222`, parameters: [] },
+  {
+    featureType: 'assignVariable',
+    namespace: `e${gears}::m1111`,
+    parameters: [{ parameterId: 'lengthValue', kind: 'bsedit.GBTMParameterQuantity', expression: '0 in' }],
+  },
+];
 const specFor = (type: string, namespace = '') => {
-  const found = namespace ? undefined : specs[type];
+  const found = namespace ? customs.find((c) => c.featureType === type && c.namespace === namespace) : specs[type];
   return found ? { type, namespace, getBTFeatureSpec: () => found } : null;
 };
 
@@ -308,6 +322,7 @@ function studio(
     id?: string;
     tabs?: { elementId: string; elementType: number }[];
     otherStudio?: boolean;
+    featureStudios?: boolean;
     silent?: string;
     derived?: boolean;
     derivedFrom?: string;
@@ -902,6 +917,9 @@ function studio(
   const documentModel = {
     getElements: () => [
       ...(options.tabs ?? [{ elementId: own, elementType: 0 }]).map((t) => ({ get: (key: string) => ({ name: 'Part Studio 1', ...t })[key as 'name'] })),
+      ...(options.featureStudios
+        ? [gears, shafts].map((elementId, i) => ({ get: (key: string) => ({ elementId, elementType: 3, name: ['Gears', 'Shafts'][i] })[key] }))
+        : []),
       ...(options.otherStudio ? [{ get: (key: string) => ({ elementId: 'e2', elementType: 0, name: 'Part Studio 2' })[key] }] : []),
       ...studios.map((v) => ({
         get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key],
@@ -1071,7 +1089,16 @@ function studio(
         controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } },
         model: { document: { Model: { getOpenDocumentModel: () => controller.documentModel } } },
       },
-      elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: specFor } } } },
+      elements: {
+        featureSpecs: {
+          FeatureSpecManager: {
+            instance: {
+              getFeatureSpec: specFor,
+              partStudioElementIdToFeatureSpecSet: { [own]: { specs: options.featureStudios ? customs.map((gbtSpec) => ({ gbtSpec })) : [] } },
+            },
+          },
+        },
+      },
       // Onshape's configuration panel's service, which keeps the inputs as the tab shows them.
       injector: {
         DocumentInsertableService: insertableService,
@@ -1973,26 +2000,36 @@ describe('onshapeChanges', () => {
     expect(page.sent).toEqual([]);
   });
 
-  it("refuses a feature that is not one of Onshape's own, and an edit of a custom feature's parameters, before sending anything", async () => {
-    const page = studio();
+  it('adds a custom feature from the Feature Studio it names, and edits it as one of that studio', async () => {
+    const page = studio({ featureStudios: true });
     const changes = onshapeChanges(page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    const { value } = (await run([...block, variable('width', '40 mm', 'width')])) as { value: { refs: Record<string, string> } };
-    // A custom feature's namespace names its Feature Studio, here one that shares Onshape's types.
-    const studio2 = 'd2a3::vV1::eFS::mM1';
-    page.now().find((f) => f.featureId === value.refs.block)!.namespace = studio2;
-    page.now().find((f) => f.featureType === 'assignVariable')!.namespace = studio2;
-    page.sent.length = 0;
-    expect(await run([{ add: { type: 'hexShaft' } }])).toMatchObject({
-      error: { code: 'invalid-args', message: expect.stringContaining('Onshape has no feature of its own of type hexShaft.') },
-    });
-    expect(await run([{ edit: value.refs.block, parameters: { depth: '5 mm' } }])).toMatchObject({
-      error: { code: 'invalid-args', message: expect.stringContaining('is a custom feature') },
-    });
+    const added = (await run([
+      { add: { type: 'gear', from: 'Gears', ref: 'pinion', parameters: { teeth: '12' } } },
+      { edit: 'pinion', parameters: { teeth: '14' } },
+      { add: { type: 'gear', from: shafts, ref: 'spline' } },
+      { add: { type: 'assignVariable', from: 'Gears', ref: 'custom', parameters: { lengthValue: '2 in' } } },
+    ])) as { value: { refs: Record<string, string> } };
+    expect(added).toMatchObject({ value: { refs: { pinion: expect.any(String) } } });
+    const at = (ref: string) => page.now().find((f) => f.featureId === added.value.refs[ref])!;
+    const valueOf = (ref: string, id: string) => (at(ref).parameters as Fields[]).find((p) => p.parameterId === id)?.expression;
+    expect([at('pinion').namespace, valueOf('pinion', 'teeth')]).toEqual([`e${gears}::m1111`, '14']);
+    expect(at('spline').namespace).toBe(`e${shafts}::m2222`);
     // A custom feature of the same type as Onshape's Variable feature is no Variable feature.
-    expect(await run([{ edit: value.refs.width, parameters: { lengthValue: '1 mm' } }])).toMatchObject({
-      error: { code: 'invalid-args', message: expect.stringContaining('is a custom feature') },
-    });
+    expect(await run([{ edit: added.value.refs.custom, parameters: { lengthValue: '3 in' } }])).toHaveProperty('value');
+    expect(valueOf('custom', 'lengthValue')).toBe('3 in');
+  });
+
+  it('refuses a custom feature it cannot tell which studio gives, before sending anything', async () => {
+    const page = studio({ featureStudios: true });
+    const changes = onshapeChanges(page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    const refused = async (add: object, code: string, says: string) =>
+      expect(await run([{ add }])).toMatchObject({ error: { code, message: expect.stringContaining(says) } });
+    await refused({ type: 'rackAndPinion' }, 'invalid-args', 'Onshape has no feature of its own of type rackAndPinion.');
+    await refused({ type: 'gear' }, 'invalid-args', 'give from, the Feature Studio it is from, Gears or Shafts.');
+    await refused({ type: 'hexShaft', from: 'Shafts' }, 'not-found', 'It offers gear from there.');
+    await refused({ type: 'hexShaft', from: 'Bolts' }, 'not-found', 'It offers none from there');
     expect(page.sent).toEqual([]);
   });
 

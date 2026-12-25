@@ -11,6 +11,8 @@ import {
   Missing,
   oneNamed,
   shapeless,
+  studioOf,
+  tabNamesOf,
   type PageWorld,
   type Piece,
   type Place,
@@ -855,7 +857,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
 
   const functions: Record<string, ToolkitFunction> = {
     'document.info': {
-      places: ['onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing'],
+      places: inDocument,
       needs: ['documentModel', 'activeElement'],
       run: () => {
         const document = use('documentModel');
@@ -1097,10 +1099,10 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         return { inputs, values };
       },
     },
-    // Onshape's own kinds of feature, with the parameters a change sets and the kind of value each takes.
+    // The kinds of feature the Part Studio offers, with the parameters a change sets and the kind of value each takes.
     'partStudio.featureTypes': {
       places: ['partStudio'],
-      needs: ['activeElement', 'featureSpecSets'],
+      needs: ['documentModel', 'activeElement', 'featureSpecSets'],
       run: () => {
         type Spec = { getMessageName(): string; parameterId: string; parameterName?: string; options?: string[]; optionNames?: string[]; parameters?: Spec[] };
         const kinds: Record<string, string> = {
@@ -1132,12 +1134,21 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
             .partStudioElementIdToFeatureSpecSet[elementId]?.specs;
         // Onshape loads the specs a while after the Part Studio shows.
         return settle(() => Array.isArray(specs()), null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(
-          () =>
-            specs()!
-              .map((s) => s.gbtSpec!)
-              // Only Onshape's own: a custom feature's spec is its Feature Studio's, and a change adds none.
-              .filter((g) => g && g.namespace === '')
-              .map((g) => ({ type: g.featureType, name: g.featureTypeName, parameters: g.parameters.map(parameter) })),
+          () => {
+            const names = tabNamesOf(use('documentModel'));
+            return (
+              specs()!
+                .map((s) => s.gbtSpec!)
+                .filter((g) => typeof g?.namespace === 'string')
+                // A custom feature's namespace names its Feature Studio; Onshape's own has none.
+                .map((g) => ({
+                  type: g.featureType,
+                  name: g.featureTypeName,
+                  from: g.namespace === '' ? null : studioOf(g.namespace, names),
+                  parameters: g.parameters.map(parameter),
+                }))
+            );
+          },
         );
       },
     },

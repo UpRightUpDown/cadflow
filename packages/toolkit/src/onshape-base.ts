@@ -6,7 +6,7 @@
 // onshape-changes.ts and the rest) adds its pieces and functions to one `PageWorld`, and the build
 // bundles them all into one script (apps/desktop/toolkit-build.ts).
 
-export type Place = 'none' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing';
+export type Place = 'none' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'featureStudio' | 'drawing';
 export interface ToolkitCheck {
   piece: string;
   ok: boolean;
@@ -16,13 +16,14 @@ export type ToolkitAnswer = { value: unknown } | { error: { code: string; messag
 export type Any = Record<string, unknown>;
 
 /** Every place in a document. A piece every tab has is looked for in each. */
-export const inDocument: Place[] = ['onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing'];
+export const inDocument: Place[] = ['onshape', 'partStudio', 'assembly', 'variableStudio', 'featureStudio', 'drawing'];
 const placeNames: Record<Place, string> = {
   none: 'not an Onshape document',
   onshape: 'an Onshape document',
   partStudio: 'a Part Studio',
   assembly: 'an Assembly',
   variableStudio: 'a Variable Studio',
+  featureStudio: 'a Feature Studio',
   drawing: 'a Drawing',
 };
 
@@ -100,6 +101,15 @@ export const oneNamed = (given: string, items: { id: string; name: string }[], [
   const names = items.map((item) => item.name);
   const listed = names.length > 40 ? `${names.slice(0, 40).join(', ')} and ${names.length - 40} more` : names.join(', ') || 'none';
   throw fail('not-found', `${where} has no ${what} named ${given}. Its ${plural} are ${listed}.`);
+};
+
+/** The names of the open document's tabs, by their ids. */
+export const tabNamesOf = (model: unknown): Map<string, string> =>
+  new Map((call(model, 'getElements') as unknown[]).map((tab) => [String(get(tab, 'elementId')), String(get(tab, 'name'))]));
+/** The Feature Studio a custom feature or table comes from, by its namespace. One of another document has no name here. */
+export const studioOf = (namespace: string, names: Map<string, string>): { elementId: string; name: string | null } => {
+  const elementId = /(?:^|::)e([0-9a-f]{24})::m/.exec(namespace)?.[1] ?? '';
+  return { elementId, name: names.get(elementId) ?? null };
 };
 
 /** One thing found in Onshape's page, with the shape it must have, and the places the self-test looks for it in. */
@@ -317,7 +327,8 @@ export function pageWorld(root: unknown = globalThis) {
       const type = get(element, 'elementType');
       // Every app tab is type 5; a Drawing is the one whose data is Onshape's drawing app's.
       if (type === 5 && get(element, 'dataType') === 'onshape-app/drawing') return 'drawing';
-      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : type === 8 ? 'variableStudio' : 'onshape';
+      const places: Record<number, Place> = { 0: 'partStudio', 1: 'assembly', 3: 'featureStudio', 8: 'variableStudio' };
+      return places[type as number] ?? 'onshape';
     } catch {
       return found('documentModel') ? 'onshape' : 'none';
     }
