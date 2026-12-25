@@ -139,7 +139,9 @@ try {
   };
   const before = await screen();
   assert.equal(before.page, `${person} visible keyboard true lost 0 A`, "The person's page has the keyboard, or the rest would prove nothing about it.");
-  const undisturbed = async (what: string) => assert.deepEqual(await screen(), before, `${what} left the person's screen as it was.`);
+  // The keyboard is Windows' own, so another window that comes to the front of this computer takes it too.
+  const undisturbed = async (what: string) =>
+    assert.deepEqual(await screen(), before, `${what} left the person's screen as it was, if no other window came to the front of this computer meanwhile.`);
 
   const allowed = works('change', { changes: [sketch, extrude] });
   await poll('the approval bar', barShows);
@@ -194,7 +196,7 @@ try {
   saw(`${undone}\n${gone.text}`);
 
   // The person closes the agent's tab. It is told so, and opens the document again where nobody looks.
-  const documentTabs = async () => (await app.client.call(tabsList, {})).tabs.filter(({ url }) => url.includes('/documents/'));
+  const documentTabs = async () => (await app.client.call(tabsList, {})).tabs.filter(({ url }) => url.includes('onshape.com/'));
   await app.client.call(tabsClose, { id: (await documentTabs())[0]!.id });
   assert.match((await ask('outline')).text, /^closed: /);
   assert.match(await works('open', { url: app.document }), /^Working in Part Studio 1/);
