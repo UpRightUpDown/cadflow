@@ -596,6 +596,34 @@ export const ${name} = defineFeature(function(context is Context, id is Id, defi
     expect(JSON.parse(mockup.err)).toEqual({ error: { code: 'failed', message: `Cannot read ${missing}: there is no such file.` } });
   });
 
+  it('checks every file a pattern names, for shells that hand the pattern on', async () => {
+    const folder = dirname(studio(broken));
+    writeFileSync(join(folder, 'hole.fs'), sound);
+    expect(await cli('featurescript', 'check', join(folder, '*.fs'))).toMatchObject({
+      code: 1,
+      out: expect.stringMatching(/1 error and 0 warnings in 2 files\.\n$/),
+    });
+    expect(await cli('featurescript', 'check', join(folder, '*.txt'))).toMatchObject({ code: 1, err: expect.stringContaining('there is no such file') });
+  });
+
+  it('writes a page only where one can go, and never over the FeatureScript', async () => {
+    const file = studio(sound);
+    const folder = dirname(file);
+    expect(await cli('featurescript', 'mockup', file, '--out', folder)).toEqual({ code: 1, out: '', err: `Cannot write ${folder}: it is a folder.\n` });
+    const inside = join(file, 'post.html');
+    expect(await cli('featurescript', 'mockup', file, '--out', inside)).toEqual({
+      code: 1,
+      out: '',
+      err: `Cannot write ${inside}: a file is where its folder would go.\n`,
+    });
+    expect(await cli('featurescript', 'mockup', file, '--out', file)).toMatchObject({ code: 2, err: expect.stringContaining('the FeatureScript file itself') });
+    expect(await cli('featurescript', 'mockup', file, file, '--out', join(folder, 'post.html'))).toMatchObject({
+      code: 2,
+      err: expect.stringContaining('Name one file'),
+    });
+    expect(readFileSync(file, 'utf8')).toBe(sound);
+  });
+
   it('prints text from a file with its control characters written out, one finding to a line', async () => {
     const file = studio(sound.replace('onshape/std/common.fs', 'onshape/std/\u001b[2J\u202e\n0 errors.fs'));
     const { code, out } = await cli('featurescript', 'check', file);

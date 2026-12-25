@@ -85,7 +85,7 @@ If you keep FeatureScript in files, the command line finds mistakes in them befo
 cadflow featurescript check bracket.fs post.fs
 ```
 
-Each line gives the place, whether it is an error or a warning, the rule and what to do about it. The last line counts them. The command exits with code 1 when a file has an error, and 0 when there are only warnings. Add `--json` to get the findings of each file as data.
+To check every file in a folder, give `*.fs`. Each line gives the place, whether it is an error or a warning, the rule and what to do about it. The last line counts them. The command exits with code 1 when a file has an error, and 0 when there are only warnings. Add `--json` to get the findings of each file as data.
 
 The check reads the text and never runs it, and it stays silent when it cannot be sure. It does not know what a file imports from other Feature Studios. Onshape's compiler still has the last word.
 

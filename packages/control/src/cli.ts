@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -23,7 +23,7 @@ import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-de
 import { packagesDev, packagesInstall } from '@cadflow/contracts/package-install';
 import { windowScreenshot } from '@cadflow/contracts/shell';
 import type { Finding } from '@cadflow/featurescript/report';
-import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
+import { samePath, userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
 import { BuildError, buildPackage, createProject, isSourceProject, notSource, packProblem, sourceState, type Built } from './build.ts';
 import { askToPair, ControlClient, ControlError } from './client.ts';
 import { readControlFile } from './control-file.ts';
@@ -282,15 +282,38 @@ const findingLine = (file: string, { line, column, level, rule, message }: Findi
 
 const count = (many: number, what: string) => `${many} ${what}${many === 1 ? '' : 's'}`;
 
-const unreadable: Record<string, string> = { ENOENT: 'there is no such file', EISDIR: 'it is a folder' };
+function fileProblem(what: string, error: unknown): Error {
+  const { code = '', message } = error as NodeJS.ErrnoException;
+  const plain: Record<string, string> = {
+    ENOENT: 'there is no such file',
+    EISDIR: 'it is a folder',
+    EEXIST: 'a file is where its folder would go',
+    ENOTDIR: 'a file is where its folder would go',
+  };
+  return new Error(`${what}: ${plain[code] ?? message}.`, { cause: error });
+}
 
 function readText(file: string): string {
   try {
     return readFileSync(file, 'utf8');
   } catch (error) {
-    const { code = '', message } = error as NodeJS.ErrnoException;
-    throw new Error(`Cannot read ${file}: ${unreadable[code] ?? message}.`, { cause: error });
+    throw fileProblem(`Cannot read ${file}`, error);
   }
+}
+
+function writePage(file: string, page: string): void {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, page);
+  } catch (error) {
+    throw fileProblem(`Cannot write ${file}`, error);
+  }
+}
+
+/** The files a name stands for: PowerShell and cmd hand on `*.fs` as it is, where other shells give the files. */
+function filesNamed(name: string): string[] {
+  const found = existsSync(name) ? [] : globSync(name).sort();
+  return found.length > 0 ? found : [name];
 }
 
 function index(text: string | undefined): number {
@@ -574,7 +597,10 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
     } else if (command === 'featurescript' && sub === 'check' && arg) {
       // Loaded only here and for the mockup: the index of Onshape's standard library is large.
       const { check } = await import('@cadflow/featurescript/check');
-      const texts = positionals.slice(2).map((file) => ({ file, text: readText(file) }));
+      const texts = positionals
+        .slice(2)
+        .flatMap(filesNamed)
+        .map((file) => ({ file, text: readText(file) }));
       const files = texts.map(({ file, text }) => ({ file, findings: check(text) }));
       const all = files.flatMap(({ findings }) => findings);
       const errors = all.filter(({ level }) => level === 'error').length;
@@ -584,12 +610,13 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       print({ errors, warnings, files }, `${lines.join('')}${total}`);
       return errors > 0 ? 1 : 0;
     } else if (command === 'featurescript' && sub === 'mockup' && arg) {
+      if (positionals.length > 3) throw new UsageError('Name one file: a page shows the dialog of one feature.');
       if (!values.out) throw new UsageError('Say where to write the page with --out <file.html>.');
       const [{ dialog }, { mockup }] = await Promise.all([import('@cadflow/featurescript/dialog'), import('@cadflow/featurescript/mockup')]);
       const read = dialog(readText(arg), values.name);
       const out = resolve(values.out);
-      mkdirSync(dirname(out), { recursive: true });
-      writeFileSync(out, mockup(read));
+      if (samePath(out, resolve(arg))) throw new UsageError('--out names the FeatureScript file itself. Give the page another name.');
+      writePage(out, mockup(read));
       print({ out, feature: read.feature, notes: read.notes }, `${out}\n${read.notes.map((note) => `Note: ${oneLine(note)}\n`).join('')}`);
     } else if (command === 'call' && sub) {
       let args: unknown = {};
