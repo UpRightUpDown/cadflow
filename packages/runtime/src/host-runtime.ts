@@ -238,12 +238,14 @@ const bootstrap = `'use strict';
         run: (id, args, options) => ask('command', { command: S(id), args: args === undefined ? {} : args, ...(options && options.tab !== undefined ? { tab: options.tab } : {}) }),
       }),
       document: freeze({
+        addFeatureStudio: pageOnlyAsync('document.addFeatureStudio'),
         addVariableStudio: pageOnlyAsync('document.addVariableStudio'),
         branch: pageOnlyAsync('document.branch'),
         deleteWorkspace: pageOnlyAsync('document.deleteWorkspace'),
         import: pageOnlyAsync('document.import'),
         info: pageOnlyAsync('document.info'),
         name: pageOnlyAsync('document.name'),
+        showTab: pageOnlyAsync('document.showTab'),
         switchWorkspace: pageOnlyAsync('document.switchWorkspace'),
         tabs: pageOnlyAsync('document.tabs'),
         units: pageOnlyAsync('document.units'),
@@ -257,6 +259,10 @@ const bootstrap = `'use strict';
       events: freeze({
         emit: pageOnlyAsync('events.emit'),
         on: pageOnly('events.on'),
+      }),
+      featureStudio: freeze({
+        read: pageOnlyAsync('featureStudio.read'),
+        write: pageOnlyAsync('featureStudio.write'),
       }),
       files: freeze({
         dataFolder: () => start.grants.data,
@@ -313,7 +319,11 @@ const bootstrap = `'use strict';
         measure: pageOnlyAsync('partStudio.measure'),
         partGeometry: pageOnlyAsync('partStudio.partGeometry'),
         parts: pageOnlyAsync('partStudio.parts'),
+        problems: pageOnlyAsync('partStudio.problems'),
         sketch: pageOnlyAsync('partStudio.sketch'),
+        source: pageOnlyAsync('partStudio.source'),
+        table: pageOnlyAsync('partStudio.table'),
+        tableTypes: pageOnlyAsync('partStudio.tableTypes'),
       }),
       programs: freeze({
         run: (name, args, options) => ask('run', { name: S(name), args: args === undefined ? [] : args, ...(options && options.input !== undefined ? { input: S(options.input) } : {}) }),

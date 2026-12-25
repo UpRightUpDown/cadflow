@@ -1,0 +1,366 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageWorld } from './onshape-base.ts';
+import { documentKit } from './onshape-document.ts';
+import { featureScriptKit } from './onshape-featurescript.ts';
+
+// A stand-in for the parts of Onshape's page that FeatureScript goes through: a document with a Part
+// Studio and two Feature Studios, the server's answers to their messages and the compiler's notices.
+// It tests the toolkit's own rules. Whether Onshape's page has these shapes is checked by the
+// feature-studios scenario.
+
+type Fields = Record<string, unknown>;
+const ps = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+const gears = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+const shafts = 'cccccccccccccccccccccccc';
+const names = [
+  'ui.GBTUiAddFeatureCall',
+  'ui.featurescript.GBTUiFeatureScriptEdit',
+  'ui.featurescript.GBTUiFeatureScriptData',
+  'ui.GBTUiCommitFeatureStudios',
+  'ui.GBTUiBelScriptConsoleOpened',
+  'diff.GBTTextEditChangeList',
+  'diff.GBTTextEditChange',
+  'ui.computedtable.GBTUiFSTableSubscriptionCall',
+  'ui.computedtable.GBTUiFSTableData',
+  'table.GBTFSTableIdAndParameters',
+];
+const classes = Object.fromEntries(
+  names.map((name) => {
+    class Message {
+      getMessageName() {
+        return name;
+      }
+    }
+    return [name, Message];
+  }),
+);
+const nameOf = (message: unknown) => (message as { getMessageName(): string }).getMessageName();
+
+function page(
+  options: { canEdit?: boolean; canCopy?: boolean; editing?: boolean; drops?: boolean; compiles?: (text: string) => Fields[]; paneOpen?: boolean } = {},
+) {
+  let tab = ps;
+  let workspace = 'w1';
+  let built = 'p1';
+  const sent: [string, Fields][] = [];
+  const tabs = [
+    { elementId: ps, name: 'Part Studio 1', elementType: 0 },
+    { elementId: gears, name: 'Gears', elementType: 3 },
+    { elementId: shafts, name: 'Shafts', elementType: 3 },
+  ];
+  const texts: Record<string, { text: string; version: number; committed: boolean }> = {
+    [gears]: { text: 'old text', version: 1, committed: true },
+    [shafts]: { text: '', version: 1, committed: true },
+  };
+  const heard = new Map<string, Set<(message: Fields) => void>>();
+  const push = (name: string, fields: Fields) => setTimeout(() => heard.get(name)?.forEach((fn) => fn(fields)), 20);
+  // Shown code reaches the pane by the document controller's vent.
+  const events: Record<string, ((tree: unknown) => void)[]> = {};
+  if (options.paneOpen) events.updatePartStudioFeatureScriptSourceTree = [() => {}];
+  const answer = async (message: Fields) => {
+    const name = nameOf(message);
+    sent.push([name, message]);
+    await Promise.resolve();
+    if (name === 'ui.featurescript.GBTUiFeatureScriptEdit' && !options.drops) {
+      const studio = texts[message.elementId as string]!;
+      for (const change of (message.edit as { changes: { start: number; end: number; newText: string }[] }).changes)
+        studio.text = studio.text.slice(0, change.start) + change.newText + studio.text.slice(change.end);
+      Object.assign(studio, { version: studio.version + 1, committed: false });
+      push('ui.featurescript.GBTUiFeatureScriptData', {
+        elementId: message.elementId,
+        messageId: message.messageId,
+        incrementInterval: { to: { theId: `m${studio.version}` } },
+      });
+    }
+    if (name === 'ui.GBTUiCommitFeatureStudios') for (const id of message.featureStudioIds as string[]) texts[id]!.committed = true;
+    if (name === 'ui.GBTUiBelScriptConsoleOpened' && message.opened)
+      setTimeout(
+        () =>
+          events.updatePartStudioFeatureScriptSourceTree?.forEach((fn) =>
+            fn({ text: ['function main()\n{\n', '}\n'], subNodes: [{ text: ['    extrude();\n'], subNodes: [] }] }),
+          ),
+        20,
+      );
+    if (name === 'ui.computedtable.GBTUiFSTableSubscriptionCall' && message.tableId)
+      push('ui.computedtable.GBTUiFSTableData', {
+        elementId: message.elementId,
+        messageId: message.messageId,
+        console: 'rows 1\n',
+        notices: [],
+        tables: [
+          {
+            title: (message.tableId as { parameters?: Fields[] }).parameters?.[0]?.value,
+            tableColumns: [{ Id: 'volume', specification: { defaultHeaderName: 'Volume' } }],
+            tableRows: [{ columnIdToCell: { volume: { parameter: { value: '1.22 in³' } } } }],
+          },
+        ],
+      });
+    return {};
+  };
+  const waiting: Record<string, object> = {};
+  const connection = {
+    connection: { waitingPromises: waiting },
+    callAndPromise: answer,
+    send: answer,
+    getObservableForMessageType: (type: { prototype: { getMessageName(): string } }) => ({
+      subscribe: (fn: (message: Fields) => void) => {
+        const name = type.prototype.getMessageName();
+        const fns = heard.get(name) ?? heard.set(name, new Set()).get(name)!;
+        fns.add(fn);
+        return { unsubscribe: () => fns.delete(fn) };
+      },
+    }),
+  };
+  const session = () => {
+    const studio = texts[tab]!;
+    return {
+      isLoaded: true,
+      aceDocument: { getValue: () => studio.text },
+      changeCache: { lastMicroversionId: { theId: `m${studio.version}` }, areAllEditsSyncronized: () => true },
+    };
+  };
+  const controller = {
+    elementConnection: connection as typeof connection | null,
+    getActiveElementController: () => (tab === ps ? {} : { getEditSession: session }),
+    insertNewBuiltinTab: () => {},
+    vent: {
+      _events: events,
+      on: (name: string, fn: (tree: unknown) => void) => void (events[name] ??= []).push(fn),
+      off: (name: string, fn: (tree: unknown) => void) => void (events[name] = events[name]!.filter((each) => each !== fn)),
+    },
+  };
+  const documentModel = {
+    get: (key: string) => ({ workspaceId: workspace, canEdit: options.canEdit ?? true })[key],
+    getElements: () => tabs.map((each) => ({ get: (key: string) => (each as Fields)[key] })),
+    getActiveElement: () => ({
+      get: (key: string) =>
+        ({ ...tabs.find((each) => each.elementId === tab), idEditingFeature: options.editing ? 'F1' : null, microversionId: { theId: built } })[key as 'name'],
+    }),
+  };
+  const noticesOf = (version: string) => ({
+    getFeatureStudioNoticeSet: (id: string) => ({
+      getMicroversion: () => `m${texts[id]!.version}`,
+      getNotices: () => (options.compiles?.(texts[id]!.text) ?? []).map((notice) => ({ notice })),
+    }),
+    partStudioNoticeSetsByElementId: {
+      [ps]: { partStudioNoticeSet: { getMicroversion: () => version, getNotices: () => [], consoleOutput: `built ${version}` } },
+    },
+  });
+  // Onshape makes this service anew for each workspace, and the old one hears nothing more.
+  let notices = noticesOf(built);
+  const paneAsked = { elementId: ps, tableId: 'the pane' };
+  const items = new Map([[`3-${ps}`, { message: Object.assign(new classes['ui.computedtable.GBTUiFSTableSubscriptionCall']!(), paneAsked) }]]);
+  const heading = {
+    parameterId: 'heading',
+    parameterName: 'Heading',
+    getMessageName: () => 'bsedit.GBTParameterSpecString',
+    getDefaultValueWithUniqueId: () => ({ parameterId: 'heading', value: '' }),
+  };
+  const table = (featureType: string, from: string) => ({
+    gbtSpec: { featureType, featureTypeName: 'Volumes', namespace: `e${from}::m${'1'.repeat(24)}`, parameters: [heading] },
+  });
+  const single = (value: unknown) => ({ q: { getSingleton: () => value } });
+  const exports: Record<string, Fields> = {
+    messages: Object.fromEntries(Object.entries(classes)),
+    commits: single({ isElementAnUncommittedFeatureStudio: (id: string) => !texts[id]!.committed }),
+    notices: { q: { getSingleton: () => notices } },
+    pane: single({ subscriptions: { items } }),
+  };
+  // Each module's source holds the word the toolkit finds it by.
+  const require = Object.assign((id: string) => exports[id]!, {
+    m: {
+      messages: new Function(names.map((name) => `(class{getMessageName(){return"${name}"}})`).join(';')),
+      commits: new Function('class A{confirmedUncommittedFeatureStudioIds={}}'),
+      notices: new Function('class A{noticeSetsForUnloadedFeatureStudios={}}'),
+      pane: new Function('return{createSubscriptionToFeatureScriptTables(){}}'),
+    },
+  });
+  const root = {
+    webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
+    btTs: {
+      ui: {
+        controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } },
+        model: {
+          document: {
+            Model: {
+              getOpenDocumentModel: () => documentModel,
+              canExportOpenDocumentModel: () => true,
+              canCopyOpenDocumentModel: () => options.canCopy ?? true,
+              getIsPublication: () => false,
+            },
+          },
+        },
+      },
+      elements: {
+        featureSpecs: {
+          FeatureSpecManager: {
+            instance: {
+              getFeatureSpec: () => null,
+              getAreFeatureSpecsLoadedForCurrentElement: () => true,
+              elementIdToTableSpecSet: { [ps]: { specs: [table('volumes', gears), table('mass', gears), table('mass', shafts)] } },
+            },
+          },
+        },
+      },
+      injector: {
+        StateService: {
+          // The page has no connection for a moment, then asks for the new tab's contents.
+          goToElement: (id: string) => {
+            controller.elementConnection = null;
+            setTimeout(() => {
+              tab = id;
+              controller.elementConnection = connection;
+            }, 60);
+            setTimeout(() => (waiting.loads = {}), 100);
+            setTimeout(() => delete waiting.loads, 400);
+          },
+        },
+      },
+    },
+  };
+  const world = pageWorld(root);
+  featureScriptKit(world, documentKit(world));
+  return {
+    call: (name: string, args: Fields = {}) => world.call(name, args),
+    sent,
+    texts,
+    waiting,
+    show: (id: string) => (tab = id),
+    open: (id: string) => {
+      workspace = id;
+      built = `p of ${id}`;
+      notices = noticesOf(built);
+    },
+    named: (name: string) => sent.filter(([each]) => each.endsWith(name)).map(([, message]) => message),
+  };
+}
+const failing = [
+  { level: 0, message: 'missing SEMI', stackTrace: [{ document: gears, topLevel: 'gear', line: 7, column: 4, endLine: 7, endColumn: 9 }, { line: 0 }] },
+];
+
+describe('featureScriptKit', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const settled = async <T>(answer: T | Promise<T>) => {
+    await vi.runAllTimersAsync();
+    return answer;
+  };
+  const inStudio = { workspaceId: 'w1', elementId: gears };
+
+  it('answers a tab only once Onshape has answered every call the page made for it', async () => {
+    const on = page();
+    // A call made before, which never ends, is not one of them.
+    on.waiting.old = {};
+    const shown = on.call('document.showTab', { tab: 'Gears', from: 'w1' }) as Promise<unknown>;
+    let done = false;
+    void shown.then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(2300);
+    expect([on.waiting, done]).toEqual([{ old: {}, loads: {} }, false]);
+    expect(await settled(shown)).toEqual({ value: { elementId: gears, name: 'Gears', type: 'featureStudio' } });
+    expect(on.waiting).toEqual({ old: {} });
+  });
+
+  it('leaves the tab where a feature is open for editing, or another workspace opened', async () => {
+    expect(await settled(page({ editing: true }).call('document.showTab', { tab: 'Gears', from: 'w1' }))).toMatchObject({ error: { code: 'busy' } });
+    const on = page();
+    on.open('w2');
+    expect(await settled(on.call('document.showTab', { tab: 'Gears', from: 'w1' }))).toMatchObject({ error: { code: 'wrong-place' } });
+  });
+
+  it('writes only the span that differs, whole characters of it, and commits a text with no error', async () => {
+    const on = page();
+    on.show(gears);
+    on.texts[gears]!.text = 'const a = "😀";\n';
+    // Both faces share their first half, and the text's lines end as Windows ends them.
+    expect(await settled(on.call('featureStudio.write', { ...inStudio, text: 'const a = "😁";\r\n', version: 'm1' }))).toEqual({
+      value: { version: 'm2', committed: true, problems: [] },
+    });
+    expect(on.texts[gears]).toMatchObject({ text: 'const a = "😁";\n', committed: true });
+    const [edit] = on.named('GBTUiFeatureScriptEdit');
+    expect((edit!.edit as { changes: unknown[] }).changes).toEqual([expect.objectContaining({ start: 11, end: 13, newText: '😁' })]);
+  });
+
+  it('writes a text with an error but does not commit it, and says where the error is', async () => {
+    const on = page({ compiles: (text) => (text.includes('oops') ? failing : []) });
+    on.show(gears);
+    expect(await settled(on.call('featureStudio.write', { ...inStudio, text: 'oops' }))).toEqual({
+      value: {
+        version: 'm2',
+        committed: false,
+        problems: [
+          { level: 'error', message: 'missing SEMI', at: [{ file: 'Gears', elementId: gears, within: 'gear', line: 7, column: 4, endLine: 7, endColumn: 9 }] },
+        ],
+      },
+    });
+    expect(on.named('GBTUiCommitFeatureStudios')).toEqual([]);
+    expect(await settled(on.call('featureStudio.read'))).toMatchObject({ value: { text: 'oops', committed: false } });
+  });
+
+  it('writes nothing over a text that changed, in a tab the person left, or in a document they only view', async () => {
+    const on = page();
+    on.show(gears);
+    expect(await settled(on.call('featureStudio.write', { ...inStudio, text: 'new', version: 'm0' }))).toMatchObject({ error: { code: 'stale' } });
+    on.show(shafts);
+    expect(await settled(on.call('featureStudio.write', { ...inStudio, text: 'new' }))).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(on.sent).toEqual([]);
+    const viewed = page({ canEdit: false });
+    viewed.show(gears);
+    expect(await settled(viewed.call('featureStudio.write', { ...inStudio, text: 'new' }))).toMatchObject({ error: { code: 'cannot-edit' } });
+    expect(viewed.sent).toEqual([]);
+  });
+
+  it('does not take an answer for a written text when Onshape never shows the edit', async () => {
+    const on = page({ drops: true });
+    on.show(gears);
+    expect(await settled(on.call('featureStudio.write', { ...inStudio, text: 'new' }))).toMatchObject({
+      error: { code: 'failed', message: expect.stringContaining('did not show the text in time') },
+    });
+    expect(on.named('GBTUiCommitFeatureStudios')).toEqual([]);
+  });
+
+  it("reads what a Part Studio's build said in the workspace open now, after another was", async () => {
+    const on = page();
+    expect(await settled(on.call('partStudio.problems'))).toEqual({ value: { problems: [], console: 'built p1' } });
+    on.open('w2');
+    expect(await settled(on.call('partStudio.problems'))).toEqual({ value: { problems: [], console: 'built p of w2' } });
+  });
+
+  it("reads a Part Studio's code, and stops Onshape sending it unless the person has the pane open", async () => {
+    const opened = async (paneOpen: boolean) => {
+      const on = page({ paneOpen });
+      expect(await settled(on.call('partStudio.source'))).toEqual({ value: 'function main()\n{\n    extrude();\n}\n' });
+      return on.named('GBTUiBelScriptConsoleOpened').map((message) => message.opened);
+    };
+    expect(await opened(false)).toEqual([true, false]);
+    expect(await opened(true)).toEqual([true]);
+  });
+
+  it("does not ask for the code of a document Onshape's own Show code is not offered in", async () => {
+    const on = page({ canCopy: false });
+    expect(await settled(on.call('partStudio.source'))).toMatchObject({ error: { code: 'not-allowed' } });
+    expect(on.sent).toEqual([]);
+  });
+
+  it('answers a table with the parameters given, then gives the pane its own table back', async () => {
+    const on = page();
+    expect(await settled(on.call('partStudio.table', { type: 'volumes', parameters: { heading: 'Mine' } }))).toEqual({
+      value: { tables: [{ title: 'Mine', columns: [{ id: 'volume', name: 'Volume' }], rows: [{ volume: '1.22 in³' }] }], console: 'rows 1', problems: [] },
+    });
+    expect(on.named('GBTUiFSTableSubscriptionCall').map((message) => (message.tableId === 'the pane' ? 'the pane' : 'the table'))).toEqual([
+      'the table',
+      'the pane',
+    ]);
+  });
+
+  it('asks which Feature Studio a table is from when two have one of its type', async () => {
+    const on = page();
+    expect(await settled(on.call('partStudio.table', { type: 'mass' }))).toMatchObject({
+      error: { code: 'not-found', message: expect.stringContaining('give from') },
+    });
+    expect(await settled(on.call('partStudio.table', { type: 'volumes', parameters: { size: '1' } }))).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('Its parameters are heading.') },
+    });
+    expect(on.sent).toEqual([]);
+    expect(await settled(on.call('partStudio.table', { type: 'mass', from: 'Shafts' }))).toHaveProperty('value');
+  });
+});

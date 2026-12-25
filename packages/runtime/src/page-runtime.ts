@@ -501,12 +501,14 @@ const bootstrap = `(() => {
       }).then(unwrap),
     }),
     document: Object.freeze({
+      addFeatureStudio: (name) => toolkit('document.addFeatureStudio', name === undefined ? {} : { name }),
       addVariableStudio: () => toolkit('document.addVariableStudio'),
       branch: (version, name) => toolkit('document.branch', { version, name }),
       deleteWorkspace: (workspace) => toolkit('document.deleteWorkspace', { workspace }),
       import: (file, options) => toolkit('document.import', { ...options, file }),
       info: () => toolkit('document.info'),
       name: () => toolkit('document.name'),
+      showTab: (tab) => toolkit('document.showTab', { tab }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
       tabs: () => toolkit('document.tabs'),
       units: () => toolkit('document.units'),
@@ -520,6 +522,10 @@ const bootstrap = `(() => {
     events: Object.freeze({
       emit,
       on,
+    }),
+    featureStudio: Object.freeze({
+      read: () => toolkit('featureStudio.read'),
+      write: (text, options) => toolkit('featureStudio.write', { ...options, text }),
     }),
     files: Object.freeze({
       dataFolder: () => { throw Object.assign(new Error("cadflow.files.dataFolder works in host code, in your package's host, not in page code."), { code: 'not-available' }); },
@@ -561,7 +567,11 @@ const bootstrap = `(() => {
       measure: (ids) => toolkit('partStudio.measure', { ids }),
       partGeometry: (part) => toolkit('partStudio.partGeometry', { part }),
       parts: () => toolkit('partStudio.parts'),
+      problems: () => toolkit('partStudio.problems'),
       sketch: (id) => toolkit('partStudio.sketch', { id }),
+      source: () => toolkit('partStudio.source'),
+      table: (type, options) => toolkit('partStudio.table', { ...options, type }),
+      tableTypes: () => toolkit('partStudio.tableTypes'),
     }),
     programs: Object.freeze({
       run: hostOnly('programs.run'),
@@ -685,10 +695,12 @@ const leavesModel = new Set([
   'document.tabs',
   'document.workspaces',
   'document.switchWorkspace',
+  'document.showTab',
   'documents.find',
   'documents.versions',
   'documents.contents',
   'variableStudio.variables',
+  'featureStudio.read',
   'partStudio.features',
   'partStudio.feature',
   'partStudio.sketch',
@@ -698,6 +710,10 @@ const leavesModel = new Set([
   'partStudio.folders',
   'partStudio.configuration',
   'partStudio.featureTypes',
+  'partStudio.source',
+  'partStudio.problems',
+  'partStudio.tableTypes',
+  'partStudio.table',
   'partStudio.measure',
   'partStudio.massProperties',
   'partStudio.export',
@@ -748,6 +764,11 @@ function described(name: string, args: unknown): string[] {
     const kinds = Object.hasOwn(changeKinds, name) ? changeKinds[name] : undefined;
     if (kinds) return Array.isArray(given.changes) ? given.changes.map((change) => changeLine(change, kinds)) : [];
     if (name === 'document.addVariableStudio') return ['Add a Variable Studio'];
+    if (name === 'document.addFeatureStudio') return [`Add ${typeof given.name === 'string' ? `the Feature Studio ${cut(given.name)}` : 'a Feature Studio'}`];
+    if (name === 'featureStudio.write') {
+      const lines = typeof given.text === 'string' ? given.text.split('\n').length : 0;
+      return [`Write the Feature Studio on screen: ${lines} ${lines === 1 ? 'line' : 'lines'} of FeatureScript`];
+    }
     if (name === 'document.branch') return [`Make the branch ${String(given.name)} from version ${String(given.version)}`];
     if (name === 'document.import') return [`Import ${String(isJsonObject(given.file) ? given.file.name : 'a file')}`];
     if (name === 'onshape.run') return [`Run Onshape's ${String(given.id)} command`];
@@ -1316,7 +1337,13 @@ export function startPage(host: PageHost): void {
           return gatedTurn(given, send, () => [`Cannot be undone: delete the workspace ${cut(called, 60)} (${id})`]);
         });
       }
-      const send = () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name));
+      const send = () => {
+        if (!alive(pkg)) return off(pkg.name);
+        const answer = toolkit!.call(name, given);
+        if (flags.bound !== 'from' || !(answer instanceof Promise)) return answer;
+        // A call that moves the tab answers once cadflow knows the new place, so what the caller asks next works there.
+        return answer.then((done) => (check(), done));
+      };
       // A call that does not wait its turn, as an import that can take minutes, holds up nothing after it.
       return flags.inTurn ? gatedTurn(given, send) : gated(asking, () => described(name, given), send);
     }

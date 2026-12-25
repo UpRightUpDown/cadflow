@@ -2287,6 +2287,23 @@ describe('startPage', () => {
       ]);
     });
 
+    it('answers a tab it showed once cadflow knows the new place, so a command works there next', async () => {
+      let shown: 'partStudio' | 'featureStudio' = 'partStudio';
+      const page = tab({
+        place: () => shown,
+        element: () => (shown === 'partStudio' ? 'e1' : 'f1'),
+        workspace: () => 'w1',
+        call: async (name: string) => {
+          if (name === 'document.showTab') shown = 'featureStudio';
+          return { value: { elementId: 'f1', name: 'Gears', type: 'featureStudio' } };
+        },
+      });
+      const code = `const places = []; cadflow.events.on('place.changed', (event) => void places.push(event.place)); await cadflow.document.showTab('Gears'); places.push('answered'); return places;`;
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
+      expect(await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>)).toEqual(['partStudio', 'featureStudio', 'answered']);
+      expect(page.of('place').at(-1)).toEqual({ type: 'place', place: 'featureStudio' });
+    });
+
     it('deletes a workspace only for a package whose manifest asks for workspaces, keeping those other tabs have open', async () => {
       const sent: [string, unknown][] = [];
       // As the toolkit does, it reads what the tabs keep right before it deletes.
@@ -2905,6 +2922,19 @@ describe('changes for outside programs', () => {
     expect(page.of('ask')[0]!.what).toEqual(['Add variable tilt = 5 deg', 'Set width to 40 mm', 'Delete depth']);
   });
 
+  it('says how much FeatureScript a write holds, and the name of a Feature Studio to add', async () => {
+    const { page } = recording();
+    await page.send(packages([]));
+    await page.send({ type: 'call', call: 1, function: 'cadflow.featureStudio.write', args: { text: 'a\nb\nc' }, outside: ['p1'] });
+    await page.send({ type: 'call', call: 2, function: 'cadflow.document.addFeatureStudio', args: { name: 'Gears' }, outside: ['p1'] });
+    await vi.waitFor(() =>
+      expect(page.of('ask').map((ask) => ask.what)).toEqual([
+        ['Write the Feature Studio on screen: 3 lines of FeatureScript'],
+        ['Add the Feature Studio Gears'],
+      ]),
+    );
+  });
+
   it('never asks about reading or the view, nor about a call with no program, which is the person', async () => {
     const { page, names } = recording();
     await page.send(packages([]));
@@ -3060,12 +3090,14 @@ describe('changes for outside programs', () => {
         'document.tabs',
         'document.workspaces',
         'document.switchWorkspace',
+        'document.showTab',
         'documents.find',
         'documents.versions',
         'model.edgeLengths',
         'model.observation',
         'documents.contents',
         'variableStudio.variables',
+        'featureStudio.read',
         'partStudio.features',
         'partStudio.feature',
         'partStudio.sketch',
@@ -3075,6 +3107,10 @@ describe('changes for outside programs', () => {
         'partStudio.folders',
         'partStudio.configuration',
         'partStudio.featureTypes',
+        'partStudio.source',
+        'partStudio.problems',
+        'partStudio.tableTypes',
+        'partStudio.table',
         'partStudio.measure',
         'partStudio.massProperties',
         'partStudio.export',
