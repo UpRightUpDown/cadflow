@@ -68,6 +68,10 @@ const clickSlop = 4;
 const pointerOffset = 16;
 const besideGap = 16;
 const viewEdge = 8;
+const roomFor = (value: number, length: number, limit: number) => value >= viewEdge && value + length <= limit - viewEdge;
+// Where a box of this width stands at the right or the left of `what`, or undefined with no room at either side.
+const sideOf = (what: Bounds, width: number, limit: number) =>
+  [what.right + besideGap, what.left - besideGap - width].find((value) => roomFor(value, width, limit));
 
 /**
  * Where a box of `size` stands in a view of `room`: to the right of `what`, or to its left, level
@@ -75,10 +79,9 @@ const viewEdge = 8;
  */
 export function standBeside(room: { width: number; height: number }, what: Bounds, size: { width: number; height: number }): { x: number; y: number } {
   const within = (value: number, length: number, limit: number) => Math.round(Math.max(viewEdge, Math.min(value, limit - viewEdge - length)));
-  const fits = (value: number, length: number, limit: number) => value >= viewEdge && value + length <= limit - viewEdge;
-  const x = [what.right + besideGap, what.left - besideGap - size.width].find((value) => fits(value, size.width, room.width));
+  const x = sideOf(what, size.width, room.width);
   if (x !== undefined) return { x: Math.round(x), y: within(what.top, size.height, room.height) };
-  const y = [what.bottom + besideGap, what.top - besideGap - size.height].find((value) => fits(value, size.height, room.height));
+  const y = [what.bottom + besideGap, what.top - besideGap - size.height].find((value) => roomFor(value, size.height, room.height));
   return { x: within(what.left, size.width, room.width), y: within(y ?? what.top, size.height, room.height) };
 }
 
@@ -499,15 +502,23 @@ export class PageScreen {
     return id;
   }
 
-  // Where what a box opens beside is now, from the view's corner, or null when the view does not show it.
-  #bounds(at: Point[] | 'pointer'): Bounds | null {
+  // What a box opens beside, from the view's corner: the points as they show now, or the pointer when
+  // the view shows none of them or has no room at their sides, as with an edge that crosses all of it.
+  // Null when there is neither.
+  #bounds(at: Point[]): Bounds | null {
     const kit = this.#kit();
-    const on = at === 'pointer' ? [kit?.pointer() ?? null] : (kit?.project(at) ?? []);
-    const seen = on.filter((point) => point !== null);
-    if (seen.length === 0) return null;
-    const { left, top } = this.#view ?? { left: 0, top: 0 };
-    const [x, y] = [seen.map((point) => point.x - left), seen.map((point) => point.y - top)];
-    return { left: Math.min(...x), top: Math.min(...y), right: Math.max(...x), bottom: Math.max(...y) };
+    const { left, top, width } = this.#view ?? { left: 0, top: 0, width: Infinity };
+    let points: Bounds | null = null;
+    for (const seen of at.length > 0 ? (kit?.project(at) ?? []) : []) {
+      if (!seen) continue;
+      const [x, y] = [seen.x - left, seen.y - top];
+      points = points
+        ? { left: Math.min(points.left, x), top: Math.min(points.top, y), right: Math.max(points.right, x), bottom: Math.max(points.bottom, y) }
+        : { left: x, top: y, right: x, bottom: y };
+    }
+    if (points && sideOf(points, sideWidth, width) !== undefined) return points;
+    const pointer = kit?.pointer();
+    return pointer ? { left: pointer.x - left, top: pointer.y - top, right: pointer.x - left, bottom: pointer.y - top } : points;
   }
 
   // The main process offers a panel's show or close command by whether it is open here.

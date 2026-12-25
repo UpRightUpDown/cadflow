@@ -10,14 +10,14 @@ export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 /**
  * Where a host element goes. `panel` is one the manifest declares, in the column beside the document
  * or a stack in a corner of the 3D view; `point` follows a point in the model and `pointer` the
- * pointer; `beside` opens a box beside points or the pointer, where it stays; `prompt` and `message`
+ * pointer; `beside` opens a box beside points, or the pointer with none, where it stays; `prompt` and `message`
  * are the ready-made bars at the top and bottom of the view.
  */
 export type PlaceSpec =
   | { place: 'panel'; id: string }
   | { place: 'point'; at: Point }
   | { place: 'pointer' }
-  | { place: 'beside'; at: Point[] | 'pointer' }
+  | { place: 'beside'; at: Point[] }
   | { place: 'prompt' }
   | { place: 'message' }
   /** A package's row in a feature dialog that `dialogRow` was told of. */

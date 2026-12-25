@@ -47,9 +47,6 @@ function Notes() {
 
 cadflow.screen.panel('acme.notes.panel', () => h(Notes));
 
-// The points a selected thing has, which the box stands clear of. A whole part has none.
-const pointsOf = (item) => [item.origin, item.center, item.point, item.from, item.to, ...(item.ends ?? [])].filter(Boolean);
-
 // What the person typed and has not kept, for the next box.
 let draft = '';
 let box = null;
@@ -72,11 +69,11 @@ function NoteBox({ keep }) {
   });
 }
 
-// Opens the box beside the selection, or by the pointer when nothing with a place is selected. Enter
-// pins the note there, Shift+Enter starts a new line, and Esc closes the box and keeps the words.
+// Opens the box beside the selection, or by the pointer with nothing selected. Enter pins the note there, Shift+Enter starts a new line, and Esc closes the box and keeps the words.
 cadflow.commands.handle('acme.notes.here', async () => {
-  const points = (await cadflow.selection.items()).flatMap(pointsOf).slice(0, 100);
-  const at = points[0] ?? (await cadflow.selection.pointer()).at;
+  const items = await cadflow.selection.items();
+  const [first] = items;
+  const at = first?.from ?? first?.center ?? first?.point ?? (await cadflow.selection.pointer()).at;
   box?.close();
   const keep = (text) => {
     draft = '';
@@ -84,8 +81,7 @@ cadflow.commands.handle('acme.notes.here', async () => {
     if (at) cadflow.screen.show({ place: 'point', at }, h(Kept, { text }));
     else cadflow.notify('Kept nothing: point at the model, so the note has a place.');
   };
-  box = cadflow.screen.show({ place: 'beside', at: points.length > 0 ? points : 'pointer', label: 'Note' }, h(NoteBox, { keep }));
-  return { beside: points.length > 0 ? 'selection' : 'pointer' };
+  box = cadflow.screen.show({ place: 'beside', at: items, label: 'Note' }, h(NoteBox, { keep }));
 });
 
 // Both kinds of mark in one call, since each call replaces the package's whole highlight.

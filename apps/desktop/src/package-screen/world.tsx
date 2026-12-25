@@ -18,7 +18,7 @@ import type { DialogShown, PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cad
 import css from './screen.css?inline';
 import { propertyDefaults, shadowTokens } from './styles.ts';
 import { typesText } from './types-text.ts';
-import { describe, pickRules, same, type Item, type Kind } from './items.ts';
+import { describe, isPoint, pickRules, placesOf, same, type Item, type Kind } from './items.ts';
 
 type Node = React.ReactNode;
 
@@ -285,12 +285,7 @@ function makeScreen(raw: ScreenRaw) {
     );
   }
 
-  const isPoint = (at: unknown): at is Point => Array.isArray(at) && at.length === 3 && at.every((n) => typeof n === 'number' && Number.isFinite(n));
-
-  type Where =
-    | { place: 'point'; at: Point }
-    | { place: 'pointer' }
-    | { place: 'beside'; at: Point | Point[] | 'pointer'; label: string; onClose?: (() => void) | undefined };
+  type Where = { place: 'point'; at: Point } | { place: 'pointer' } | { place: 'beside'; at: unknown; label: string; onClose?: (() => void) | undefined };
   function show(where: Where, node: Node) {
     if (typeof where !== 'object' || where === null) throw invalid('Give show a place, such as { place: "point", at: [0, 0, 0] }.');
     let spec: PlaceSpec;
@@ -303,12 +298,11 @@ function makeScreen(raw: ScreenRaw) {
     } else if (where.place === 'pointer') {
       spec = { place: 'pointer' };
     } else if (where.place === 'beside') {
-      const at: unknown = isPoint(where.at) ? [where.at] : where.at;
-      if (at !== 'pointer' && !(Array.isArray(at) && at.length > 0 && at.length <= 100 && at.every(isPoint)))
-        throw invalid("A box needs at: a point, [x, y, z] in millimeters, a list of up to 100 points, or 'pointer'.");
+      const at = placesOf(where.at);
+      if (!at) throw invalid("A box needs at: a point, [x, y, z] in millimeters, a selected thing, a list of them, or 'pointer'.");
       if (typeof where.label !== 'string' || where.label.trim() === '') throw invalid('A box needs a label, which says what it is for.');
       if (where.onClose !== undefined && typeof where.onClose !== 'function') throw invalid('onClose must be a function.');
-      spec = { place: 'beside', at: at as Point[] | 'pointer' };
+      spec = { place: 'beside', at };
     } else {
       throw invalid('place must be point, pointer or beside.');
     }

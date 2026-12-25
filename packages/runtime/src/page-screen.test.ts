@@ -564,20 +564,28 @@ describe('PageScreen, a box beside something', () => {
   const view = { left: 100, top: 50, width: 800, height: 600 };
   const id = (answer: unknown) => (answer as { value: string }).value;
 
-  it('opens beside the pointer, or the bounds of the points in the view, measured from its corner', () => {
+  it('opens beside the bounds of the points in the view, measured from its corner, or beside the pointer with no points', () => {
     const { screen, boxes, pointer } = page(view);
     const a = screen.raw(pkg('acme.a'), () => true);
-    expect(boxes.get(id(a.place({ place: 'beside', at: 'pointer' })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
+    expect(boxes.get(id(a.place({ place: 'beside', at: [] })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
     const points: [number, number, number][] = [
       [400, 250, 0],
       [460, 220, 0],
       [0, 0, -1],
     ];
     expect(boxes.get(id(a.place({ place: 'beside', at: points })))).toEqual({ left: 300, top: 170, right: 360, bottom: 200 });
-    // Nothing to stand beside is seen: it opens in the middle of the view.
-    expect(boxes.get(id(a.place({ place: 'beside', at: [[0, 0, -1]] })))).toBeNull();
+    // Points the view does not show, or with no room at either side, leave it by the pointer.
+    const edge: [number, number, number][] = [
+      [150, 250, 0],
+      [860, 220, 0],
+    ];
+    for (const at of [[[0, 0, -1]] as [number, number, number][], [[1200, 250, 0]] as [number, number, number][], edge])
+      expect(boxes.get(id(a.place({ place: 'beside', at })))).toEqual({ left: 200, top: 150, right: 200, bottom: 150 });
+    // With no pointer either, it stands where it can: by the points, or in the middle of the view.
     pointer.at = null;
-    expect(boxes.get(id(a.place({ place: 'beside', at: 'pointer' })))).toBeNull();
+    expect(boxes.get(id(a.place({ place: 'beside', at: edge })))).toEqual({ left: 50, top: 170, right: 760, bottom: 200 });
+    expect(boxes.get(id(a.place({ place: 'beside', at: [[0, 0, -1]] })))).toBeNull();
+    expect(boxes.get(id(a.place({ place: 'beside', at: [] })))).toBeNull();
   });
 
   it('stays where it opened as the view turns, and closes, telling its package, when another tab of the document shows', () => {
@@ -596,7 +604,7 @@ describe('PageScreen, a box beside something', () => {
     const { screen, hosts, sent } = page(view);
     const a = screen.raw(pkg('acme.a'), () => true);
     const box = id(
-      a.place({ place: 'beside', at: 'pointer' }, () => {
+      a.place({ place: 'beside', at: [] }, () => {
         throw new Error('no draft');
       }),
     );

@@ -3848,18 +3848,21 @@ export type Where = { place: 'point'; at: Point } | { place: 'pointer' } | Besid
 
 /**
  * A box that opens beside something in the view, for what the person types or chooses there. It
- * stands to the right of it, or to the left, below or above where there is more room, and stays where
- * it opened as the view turns. It is as wide as a panel beside the document, grows with what you
- * draw, and never leaves the view: a taller one scrolls.
+ * stands to the right of it, or on another side where there is more room, and stays where it opened
+ * as the view turns. It is as wide as a panel beside the document, grows with what you draw, and never
+ * leaves the view: a taller one scrolls.
  */
 export interface Beside {
+  /** Opens a box. */
   place: 'beside';
   /**
-   * A point in the model, several, or where the pointer is. Give several to stand clear of all of
-   * them, such as the two ends of a picked edge. When the view shows none of them, or the pointer
-   * has not been over the page, the box opens in the middle of the view.
+   * What it opens beside: a point in the model, a selected thing as `selection.items` answers it, a
+   * list of them, which it stands clear of together, or the pointer. It opens by the pointer too when
+   * the view shows none of them, has no room at their sides, or they have no place of their own, as a
+   * flat face, a part and an empty list do not. So `await cadflow.selection.items()` opens it by what the
+   * person clicked, or where they point with nothing selected.
    */
-  at: Point | Point[] | 'pointer';
+  at: Point | Selected | (Point | Selected)[] | 'pointer';
   /** What a screen reader says the box is for, such as `Note`. */
   label: string;
   /**
