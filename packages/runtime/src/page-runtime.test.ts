@@ -2922,15 +2922,23 @@ describe('changes for outside programs', () => {
     expect(page.of('ask')[0]!.what).toEqual(['Add variable tilt = 5 deg', 'Set width to 40 mm', 'Delete depth']);
   });
 
-  it('says how much FeatureScript a write holds, and the name of a Feature Studio to add', async () => {
+  it('says how much FeatureScript a write holds, and which Feature Studio is added or a custom feature is from', async () => {
     const { page } = recording();
     await page.send(packages([]));
-    await page.send({ type: 'call', call: 1, function: 'cadflow.featureStudio.write', args: { text: 'a\nb\nc' }, outside: ['p1'] });
+    await page.send({ type: 'call', call: 1, function: 'cadflow.featureStudio.write', args: { text: 'a\r\nb\rc' }, outside: ['p1'] });
     await page.send({ type: 'call', call: 2, function: 'cadflow.document.addFeatureStudio', args: { name: 'Gears' }, outside: ['p1'] });
+    await page.send({
+      type: 'call',
+      call: 3,
+      function: 'cadflow.partStudio.change',
+      args: { changes: [{ add: { type: 'fillet', from: 'Gears' } }, { add: { type: 'fillet' } }] },
+      outside: ['p1'],
+    });
     await vi.waitFor(() =>
       expect(page.of('ask').map((ask) => ask.what)).toEqual([
         ['Write the Feature Studio on screen: 3 lines of FeatureScript'],
         ['Add the Feature Studio Gears'],
+        ['Add fillet from the Feature Studio Gears', 'Add fillet'],
       ]),
     );
   });

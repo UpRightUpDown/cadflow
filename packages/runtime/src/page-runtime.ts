@@ -749,6 +749,9 @@ function changeLine(change: unknown, kinds: readonly string[]): string {
   // A Variable Studio's new variable, which the person decides on by what it holds.
   if (key === 'add' && isJsonObject(value) && typeof value.expression === 'string') return `Add variable ${cut(String(value.name))} = ${cut(value.expression)}`;
   if (typeof value === 'string') return `${upper(key)} ${cut(value)}`;
+  // A custom feature can have the type of one of Onshape's own, so its Feature Studio is named too.
+  if (key === 'add' && isJsonObject(value) && typeof value.type === 'string' && typeof value.from === 'string')
+    return `Add ${cut(value.type)} from the Feature Studio ${cut(value.from)}`;
   const named = isJsonObject(value) ? (value.type ?? value.part ?? value.name ?? (typeof value.from === 'string' ? value.from : undefined)) : undefined;
   return typeof named === 'string' ? `${upper(key)} ${cut(named)}` : upper(key);
 }
@@ -766,7 +769,7 @@ function described(name: string, args: unknown): string[] {
     if (name === 'document.addVariableStudio') return ['Add a Variable Studio'];
     if (name === 'document.addFeatureStudio') return [`Add ${typeof given.name === 'string' ? `the Feature Studio ${cut(given.name)}` : 'a Feature Studio'}`];
     if (name === 'featureStudio.write') {
-      const lines = typeof given.text === 'string' ? given.text.split('\n').length : 0;
+      const lines = typeof given.text === 'string' ? given.text.split(/\r\n?|\n/).length : 0;
       return [`Write the Feature Studio on screen: ${lines} ${lines === 1 ? 'line' : 'lines'} of FeatureScript`];
     }
     if (name === 'document.branch') return [`Make the branch ${String(given.name)} from version ${String(given.version)}`];

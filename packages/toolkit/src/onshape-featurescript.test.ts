@@ -12,6 +12,7 @@ type Fields = Record<string, unknown>;
 const ps = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const gears = 'bbbbbbbbbbbbbbbbbbbbbbbb';
 const shafts = 'cccccccccccccccccccccccc';
+const other = 'dddddddddddddddddddddddd';
 const names = [
   'ui.GBTUiAddFeatureCall',
   'ui.featurescript.GBTUiFeatureScriptEdit',
@@ -40,7 +41,7 @@ function page(
   options: {
     canEdit?: boolean;
     canCopy?: boolean;
-    editing?: boolean;
+    dialogOpen?: boolean;
     drops?: boolean;
     compiles?: (text: string) => Fields[];
     paneOpen?: boolean;
@@ -57,6 +58,7 @@ function page(
     { elementId: ps, name: 'Part Studio 1', elementType: 0 },
     { elementId: gears, name: 'Gears', elementType: 3 },
     { elementId: shafts, name: 'Shafts', elementType: 3 },
+    { elementId: other, name: 'Part Studio 2', elementType: 0 },
   ];
   const texts: Record<string, { text: string; version: number; committed: boolean }> = {
     [gears]: { text: 'old text', version: 1, committed: true },
@@ -148,6 +150,8 @@ function page(
   };
   const controller = {
     elementConnection: connection as typeof connection | null,
+    getActiveFeatureController: () => (options.dialogOpen ? {} : null),
+    getActiveOperationDialogController: () => null,
     getActiveElementController: () => (tab === ps ? {} : { getEditSession: session }),
     insertNewBuiltinTab: () => {},
     vent: {
@@ -160,8 +164,7 @@ function page(
     get: (key: string) => ({ workspaceId: workspace, canEdit: options.canEdit ?? true })[key],
     getElements: () => tabs.map((each) => ({ get: (key: string) => (each as Fields)[key] })),
     getActiveElement: () => ({
-      get: (key: string) =>
-        ({ ...tabs.find((each) => each.elementId === tab), idEditingFeature: options.editing ? 'F1' : null, microversionId: { theId: built } })[key as 'name'],
+      get: (key: string) => ({ ...tabs.find((each) => each.elementId === tab), idEditingFeature: null, microversionId: { theId: built } })[key as 'name'],
     }),
   };
   const noticesOf = (version: string) => ({
@@ -252,6 +255,7 @@ function page(
     texts,
     edited,
     waiting,
+    tab: () => tab,
     show: (id: string) => (tab = id),
     open: (id: string) => {
       workspace = id;
@@ -276,15 +280,26 @@ describe('featureScriptKit', () => {
 
   it('answers a tab only once Onshape has answered every call the page made for it', async () => {
     const on = page();
-    // A call made before, which never ends, is not one of them.
-    on.waiting.old = {};
     const shown = on.call('document.showTab', { tab: 'Gears', from: 'w1' }) as Promise<unknown>;
     let done = false;
     void shown.then(() => (done = true));
-    await vi.advanceTimersByTimeAsync(2300);
-    expect([on.waiting, done]).toEqual([{ old: {}, loads: {} }, false]);
+    await vi.advanceTimersByTimeAsync(300);
+    expect([on.waiting, done]).toEqual([{ loads: {} }, false]);
     expect(await settled(shown)).toEqual({ value: { elementId: gears, name: 'Gears', type: 'featureStudio' } });
-    expect(on.waiting).toEqual({ old: {} });
+    expect(on.waiting).toEqual({});
+  });
+
+  it('leaves a tab only once Onshape has answered what the page asked for it, and else says it is busy', async () => {
+    const on = page();
+    on.waiting.build = {};
+    const shown = on.call('document.showTab', { tab: 'Gears', from: 'w1' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(on.tab()).toBe(ps);
+    delete on.waiting.build;
+    expect(await settled(shown)).toMatchObject({ value: { elementId: gears } });
+    on.waiting.build = {};
+    expect(await settled(on.call('document.showTab', { tab: ps, from: 'w1' }))).toMatchObject({ error: { code: 'busy' } });
+    expect(on.tab()).toBe(gears);
   });
 
   it('waits for a tab that Onshape is slow to open, and says it is busy until then', async () => {
@@ -301,13 +316,14 @@ describe('featureScriptKit', () => {
     expect(done).toBe(false);
     await vi.advanceTimersByTimeAsync(1200);
     expect(on.waiting).toEqual({ loads: {} });
+    expect(done).toBe(false);
     expect(await settled(shown)).toEqual({ value: { elementId: ps, name: 'Part Studio 1', type: 'partStudio' } });
     expect(on.waiting).toEqual({});
     expect(await again).toMatchObject({ value: { elementId: ps } });
   });
 
-  it('leaves the tab where a feature is open for editing, or another workspace opened', async () => {
-    expect(await settled(page({ editing: true }).call('document.showTab', { tab: 'Gears', from: 'w1' }))).toMatchObject({ error: { code: 'busy' } });
+  it('leaves the tab where a dialog is open, or another workspace opened', async () => {
+    expect(await settled(page({ dialogOpen: true }).call('document.showTab', { tab: 'Gears', from: 'w1' }))).toMatchObject({ error: { code: 'busy' } });
     const on = page();
     on.open('w2');
     expect(await settled(on.call('document.showTab', { tab: 'Gears', from: 'w1' }))).toMatchObject({ error: { code: 'wrong-place' } });
@@ -342,14 +358,14 @@ describe('featureScriptKit', () => {
     expect(await settled(on.call('featureStudio.read'))).toMatchObject({ value: { text: 'oops', committed: false } });
   });
 
-  it('commits only a text the compiler has read, also when someone else edits while it reads', async () => {
-    const on = page({ compiles: (text) => (text.includes('oops') ? failing : []), compilesIn: 1000 });
+  it('leaves a text uncommitted that someone else edits before the compiler has read it', async () => {
+    const on = page({ compilesIn: 1000 });
     on.show(gears);
     const written = on.call('featureStudio.write', { ...inStudio, text: 'new' });
     await vi.advanceTimersByTimeAsync(500);
-    on.edited(gears, 'new oops');
-    // The version is the one written, so a next write with it does not go over the other's edit.
-    expect(await settled(written)).toMatchObject({ value: { version: 'm2', committed: false, problems: [{ message: 'missing SEMI' }] } });
+    // Theirs has no error, and is still not this write's to commit.
+    on.edited(gears, 'new and theirs');
+    expect(await settled(written)).toMatchObject({ error: { code: 'stale', message: expect.stringContaining('not committed') } });
     expect(on.named('GBTUiCommitFeatureStudios')).toEqual([]);
   });
 
@@ -426,6 +442,17 @@ describe('featureScriptKit', () => {
     const codes = await settled(Promise.all([on.call('partStudio.source'), on.call('partStudio.source')]));
     expect(codes).toEqual([{ value: expect.stringContaining('extrude') }, { value: expect.stringContaining('extrude') }]);
     expect(on.named('GBTUiBelScriptConsoleOpened').map((message) => message.opened)).toEqual([true, false, true, false]);
+  });
+
+  it('reads only the Part Studio on screen when it was asked, also when its turn comes later', async () => {
+    const on = page();
+    const reads = Promise.all([on.call('partStudio.source'), on.call('partStudio.source'), on.call('partStudio.problems')]);
+    const tables = Promise.all([on.call('partStudio.table', { type: 'volumes' }), on.call('partStudio.table', { type: 'volumes' })]);
+    on.show(other);
+    const moved = { error: { code: 'wrong-place' } };
+    expect(await settled(reads)).toMatchObject([moved, moved, moved]);
+    expect(await settled(tables)).toMatchObject([moved, moved]);
+    expect(on.sent.filter(([, message]) => message.elementId === other)).toEqual([]);
   });
 
   it('asks which Feature Studio a table is from when two have one of its type', async () => {

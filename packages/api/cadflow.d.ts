@@ -2371,7 +2371,7 @@ export interface DocumentTools {
    * @places onshape
    * @throws invalid-args `tab` is not text, or is empty.
    * @throws not-found The document has no tab by that name or id, or several have that name. The message lists the tabs, or the ids of those that share the name.
-   * @throws busy A feature, sketch or mate is open for editing, which leaving the tab would close, or Onshape shows the tab but is still loading it. The message says which.
+   * @throws busy A feature, sketch or mate is open for editing, which leaving the tab would close, or Onshape is still working on the tab on screen or loading the one it now shows. The message says which.
    * @throws wrong-place No workspace was open when you asked, or another workspace or tab was opened meanwhile.
    * @throws failed Onshape did not show the tab in time.
    * @throws not-available Onshape's page has changed and cadflow cannot show tabs.
@@ -2587,7 +2587,7 @@ export interface FeatureStudioTools {
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { text, problems } = await cadflow.featureStudio.read();
-   * cadflow.log(`${text.split('\\n').length} lines, ${problems.length} problems`);
+   * cadflow.log(`${text.split('\n').length} lines, ${problems.length} problems`);
    */
   read(): Promise<FeatureStudioText>;
   /**
@@ -2600,7 +2600,7 @@ export interface FeatureStudioTools {
    * With the `version` `read` answered, the write fails with nothing written when the text changed since.
    * @places featureStudio
    * @throws invalid-args `text` or `version` is not text.
-   * @throws stale The text is not the one `version` names. Read it again. Nothing was written.
+   * @throws stale The text is not the one `version` names, and nothing was written, or someone edited the text right after it was written, and it was not committed. The message says which. Read it again.
    * @throws cannot-edit The person can only view this document.
    * @throws wrong-place The tab on screen is not a Feature Studio, or another tab or workspace was opened before the text was written.
    * @throws rejected Onshape refused the text or the commit. The message says why, and whether the text was written.
@@ -2610,7 +2610,7 @@ export interface FeatureStudioTools {
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { text, version } = await cadflow.featureStudio.read();
-   * const { committed, problems } = await cadflow.featureStudio.write(`${text}\\n// Checked by cadflow.\\n`, { version });
+   * const { committed, problems } = await cadflow.featureStudio.write(`${text}\n// Checked by cadflow.\n`, { version });
    * cadflow.log(committed ? 'Committed.' : problems.map((p) => `${p.at[0]?.line}: ${p.message}`).join(' '));
    */
   write(text: string, options?: { version?: string }): Promise<FeatureStudioWritten>;
@@ -2768,7 +2768,7 @@ export interface PartStudioTools {
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const types = await cadflow.partStudio.featureTypes();
-   * const fillet = types.find((t) => t.type === 'fillet');
+   * const fillet = types.find((t) => t.type === 'fillet' && t.from === null);
    * cadflow.log(fillet ? fillet.parameters.map((p) => `${p.id} (${p.kind})`).join(', ') : 'No fillet here.');
    */
   featureTypes(): Promise<FeatureType[]>;
@@ -2784,7 +2784,7 @@ export interface PartStudioTools {
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const code = await cadflow.partStudio.source();
-   * cadflow.log(code.split('\\n').filter((line) => line.includes('#') || line.includes('mm')).join('\\n'));
+   * cadflow.log(code.split('\n').filter((line) => line.includes('#') || line.includes('mm')).join('\n'));
    */
   source(): Promise<string>;
   /**
@@ -2792,7 +2792,7 @@ export interface PartStudioTools {
    * Onshape's FeatureScript notices panel lists it, and the text of the panel's console, where
    * `println` prints. Use it to find why a custom feature failed.
    * @places partStudio
-   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws wrong-place The tab on screen is not a Part Studio, or changed before Onshape had built it.
    * @throws busy Onshape is still building the Part Studio. Try again in a moment.
    * @throws not-available Onshape's page has changed and cadflow cannot read the notices.
    * @throws failed Onshape refused the call. The message says why.
@@ -2823,12 +2823,13 @@ export interface PartStudioTools {
    * FeatureScript can work out: write a table in a Feature Studio, then read it here. What the
    * Custom tables pane shows stays as it was.
    * @places partStudio
-   * @throws wrong-place The tab on screen is not a Part Studio, or changed before the table was asked for.
+   * @throws wrong-place The tab on screen is not a Part Studio, or changed before Onshape had worked out the table.
    * @throws invalid-args `type`, `from` or a parameter's value is not in a shape this function takes, or the table has no such parameter. The message names it.
    * @throws not-found The Part Studio offers no such table, or several Feature Studios have one: give `from`. The message lists what is there.
    * @throws busy Onshape is still loading the Part Studio. Try again in a moment.
    * @throws not-available Onshape's page has changed and cadflow cannot read custom tables.
-   * @throws failed Onshape did not work out the table in time, or refused the call. The message says why.
+   * @throws rejected Onshape refused to work out the table. The message says why.
+   * @throws failed Onshape did not work out the table in time. The message says so.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const [first] = await cadflow.partStudio.tableTypes();

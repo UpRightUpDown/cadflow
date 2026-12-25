@@ -67,6 +67,12 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     ...piecesIn(inDocument, {
       // Onshape's own navigation, which its tab bar opens a tab with.
       tabNavigation: () => injected('StateService', 'goToElement'),
+      // What says which dialog is open: a feature's, a sketch's or an operation's.
+      openDialog: () => {
+        const controller = documentController();
+        if (!has(controller, 'getActiveFeatureController', 'getActiveOperationDialogController')) throw shapeless();
+        return controller;
+      },
       // Onshape's own new tab and rename, as its tab bar makes and renames one.
       newStudio: () => {
         const controller = documentController();
@@ -96,7 +102,11 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     }),
     ...piecesIn(['featureStudio', 'partStudio'], {
       // What Onshape's FeatureScript notices panel lists.
-      notices: () => sharedBy('noticeSetsForUnloadedFeatureStudios={}', 'getFeatureStudioNoticeSet'),
+      notices: () => {
+        const service = sharedBy('noticeSetsForUnloadedFeatureStudios={}', 'getFeatureStudioNoticeSet');
+        if (typeof service.partStudioNoticeSetsByElementId !== 'object' || service.partStudioNoticeSetsByElementId === null) throw shapeless();
+        return service;
+      },
     }),
     ...piecesIn(['partStudio'], {
       // A Part Studio's own code, as its Show code pane gets it: pushed once the server hears the pane is open.
@@ -127,6 +137,12 @@ export function featureScriptKit(world: PageWorld, { documentController, element
   const model = () => use('documentModel') as Model;
   const active = () => use('activeElement') as { get(key: string): unknown };
   const tabId = () => String(active().get('elementId'));
+  /** Answers whether the tab on screen, and the workspace it is of, are still the ones it was called in. */
+  const staying = () => {
+    const here = () => `${String(model().get('workspaceId'))} ${tabId()}`;
+    const from = here();
+    return () => here() === from;
+  };
 
   // The workspace a call was asked for in must still be the one open, as the page runtime gives it.
   const sameWorkspace = (asked: unknown, nothing: string) => {
@@ -150,7 +166,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     return Object.keys(waitingPromises);
   };
   // Onshape sends no text for a Feature Studio opened before it has answered for the tab before it,
-  // so a tab counts as shown once every call made since has its answer.
+  // so a tab is left, and counts as shown, only once no call waits.
   async function showTab(args: Any): Promise<unknown> {
     if (typeof args.tab !== 'string' || !args.tab) throw new RangeError("Give showTab a tab's name or id, as document.tabs answers them.");
     sameWorkspace(args.from, 'no tab was shown');
@@ -166,24 +182,34 @@ export function featureScriptKit(world: PageWorld, { documentController, element
         return false;
       }
     };
-    const late = `Onshape shows ${name} but has not finished loading it. Try again in a moment.`;
-    let before: string[] | undefined;
-    if (!shows()) {
-      if (active().get('idEditingFeature') || active().get('isOperationInProgress'))
+    const notWhileEditing = () => {
+      const dialogs = use('openDialog');
+      if (
+        call(dialogs, 'getActiveFeatureController') ||
+        call(dialogs, 'getActiveOperationDialogController') ||
+        active().get('idEditingFeature') ||
+        active().get('isOperationInProgress')
+      )
         throw fail('busy', 'A feature, sketch or mate is open for editing in Onshape. Close it, then try again.');
-      await until(() => unanswered()?.length === 0, 2000);
-      before = unanswered() ?? [];
+    };
+    const quiet = () => until(() => unanswered()?.length === 0, worksWithin);
+    let opening = unanswered() === null;
+    if (!shows()) {
+      notWhileEditing();
+      if (!(await quiet())) throw fail('busy', 'Onshape is still working on the tab on screen, so it was not left. Try again in a moment.');
+      sameWorkspace(args.from, 'no tab was shown');
+      notWhileEditing();
       // What it answers is not waited on: the tab it shows is checked below.
       Promise.resolve(call(use('tabNavigation'), 'goToElement', id)).catch(() => {});
       if (!(await until(shows, showsWithin))) throw fail('failed', `Onshape did not show ${name} in time.`);
+      opening = true;
     }
-    if (!(await until(() => unanswered() !== null, worksWithin))) throw fail('busy', late);
-    if (before) {
-      const earlier = new Set(before);
-      const asked = () => unanswered()?.filter((call) => !earlier.has(call)).length;
+    if (opening) {
+      const late = `Onshape shows ${name} but has not finished loading it. Try again in a moment.`;
+      if (!(await until(() => unanswered() !== null, worksWithin))) throw fail('busy', late);
       // Onshape asks for the tab's contents a moment after it shows the tab.
-      await until(() => asked() !== 0, 300);
-      if (!(await until(() => asked() === 0, worksWithin))) throw fail('busy', late);
+      await until(() => unanswered()?.length !== 0, 300);
+      if (!(await quiet())) throw fail('busy', late);
     }
     if (!shows()) throw fail('wrong-place', `Another tab was opened while Onshape showed ${name}.`);
     return { elementId: id, name, type };
@@ -303,8 +329,15 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     return { start, end: old.length - tail, newText: now.slice(start, now.length - tail) };
   }
 
-  // The message of kind `data` that `fits`, pushed after `start` asks for it.
-  async function heard(connection: unknown, data: string, fits: (message: Any) => boolean, start: () => Promise<unknown>, late: string): Promise<Any> {
+  // The message of kind `data` that `fits`, pushed after `start` asks for it, or undefined once `over`.
+  async function heard(
+    connection: unknown,
+    data: string,
+    fits: (message: Any) => boolean,
+    start: () => Promise<unknown>,
+    late: string,
+    over: () => boolean = () => false,
+  ): Promise<Any | undefined> {
     let found: Any | undefined;
     const observable = call(connection, 'getObservableForMessageType', messageClass(data));
     const listening = call(observable, 'subscribe', (message: Any) => {
@@ -317,8 +350,8 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     });
     try {
       await start();
-      if (!(await until(() => found !== undefined, worksWithin))) throw fail('failed', late);
-      return found!;
+      if (!(await until(() => found !== undefined || over(), worksWithin))) throw fail('failed', late);
+      return found;
     } finally {
       if (has(listening, 'unsubscribe')) call(listening, 'unsubscribe');
     }
@@ -363,13 +396,14 @@ export function featureScriptKit(world: PageWorld, { documentController, element
         () => ask(connection, edit, late),
         late,
       );
-      const to = (sent.incrementInterval as { to?: { theId?: unknown } } | undefined)?.to?.theId;
+      const to = (sent!.incrementInterval as { to?: { theId?: unknown } } | undefined)?.to?.theId;
       if (typeof to !== 'string') throw shapeless();
       version = to;
       if (!(await until(() => versionOf(session) !== before, showsWithin))) throw fail('failed', late);
     }
-    // The version answered stays the one written, so a write with it goes over no edit made since.
-    const { problems } = await compiled(elementId, session).catch(having('The text is in the Feature Studio but not committed.'));
+    const { version: read, problems } = await compiled(elementId, session).catch(having('The text is in the Feature Studio but not committed.'));
+    if (read !== version)
+      throw fail('stale', 'The text was written, then someone else edited the Feature Studio, so it was not committed. Read it, and write what it should be.');
     if (!committed(elementId) || old !== text) {
       // The Part Studios that use the studio keep what was committed last, so one that fails stays out of them.
       if (problems.some((problem) => problem.level === 'error')) return { version, committed: false, problems };
@@ -386,27 +420,43 @@ export function featureScriptKit(world: PageWorld, { documentController, element
   }
 
   // Onshape sends a tab one table at a time, and its code only while the pane counts as open, so
-  // reads of the same kind go one after another.
-  const alone = (run: (args: Any) => Promise<unknown>) => {
+  // reads of the same kind go one after another. Each is of the tab on screen when it was asked for.
+  const alone = (run: (args: Any, here: () => boolean) => Promise<unknown>, moved: string) => {
     let last: Promise<unknown> = Promise.resolve();
     return (args: Any) => {
-      const next = last.then(() => run(args));
+      const here = staying();
+      const next = last.then(async () => {
+        if (!here()) throw fail('wrong-place', moved);
+        // What stops a read as the tab changes is Onshape's to word, and says less than this.
+        return run(args, here).catch((error: unknown) => {
+          throw here() ? error : fail('wrong-place', moved);
+        });
+      });
       last = next.catch(() => {});
       return next;
     };
   };
+  // What a read leaves behind it, which is no reason for the read to fail: a connection that closed forgets it.
+  const tidy = (connection: unknown, message: object) => {
+    try {
+      Promise.resolve(sendToOnshape(connection, 'send', message)).catch(() => {});
+    } catch {
+      // The connection is gone.
+    }
+  };
 
   // A Part Studio's code comes as a tree: each node's pieces of text go round its branches.
   type Source = { text: string[]; subNodes: Source[] };
+  const codeMoved = 'The tab on screen changed before Onshape sent the code.';
   const flat = ({ text, subNodes }: Source): string => text.map((piece, i) => piece + (subNodes[i] ? flat(subNodes[i]) : '')).join('');
-  async function sourceOf(): Promise<string> {
+  async function sourceOf(_: Any, here: () => boolean): Promise<string> {
     const { vent, rules } = use('sourceCode') as { vent: Any; rules: Any };
     // Onshape offers Show code under the same rule.
     if (call(rules, 'canExportOpenDocumentModel') !== true || call(rules, 'canCopyOpenDocumentModel') !== true || call(rules, 'getIsPublication') === true)
       throw fail('not-allowed', "Onshape shows a Part Studio's code only to who may copy and export the document.");
     const elementId = tabId();
     const connection = elementConnection();
-    const opened = (value: boolean) => sendToOnshape(connection, 'send', make('ui.GBTUiBelScriptConsoleOpened', { elementId, opened: value }));
+    const opened = (value: boolean) => make('ui.GBTUiBelScriptConsoleOpened', { elementId, opened: value });
     let tree: Source | undefined;
     // Onshape sends an empty tree of its own accord as it opens the tab. Runs inside its handling: never throws.
     const hear = (sent: Source | null) => {
@@ -415,23 +465,24 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     };
     call(vent, 'on', sourceTree, hear);
     try {
-      opened(true);
-      if (!(await until(() => tree !== undefined || tabId() !== elementId, showsWithin)))
-        throw fail('failed', "Onshape did not send the Part Studio's code in time.");
-      if (tree === undefined) throw fail('wrong-place', 'The tab on screen changed before Onshape sent the code.');
+      sendToOnshape(connection, 'send', opened(true));
+      if (!(await until(() => tree !== undefined || !here(), showsWithin))) throw fail('failed', "Onshape did not send the Part Studio's code in time.");
+      if (tree === undefined) throw fail('wrong-place', codeMoved);
       if (!Array.isArray(tree.text) || !Array.isArray(tree.subNodes)) throw shapeless();
       return flat(tree);
     } finally {
       call(vent, 'off', sourceTree, hear);
       // The pane hears the code the same way: while it is open, cadflow leaves the code coming.
-      if (!((vent._events as Any | undefined)?.[sourceTree] as unknown[] | undefined)?.length) opened(false);
+      if (!((vent._events as Any | undefined)?.[sourceTree] as unknown[] | undefined)?.length) tidy(connection, opened(false));
     }
   }
 
   // What the custom features of the Part Studio on screen said as it was last built, and printed.
   async function studioProblems(): Promise<unknown> {
+    const here = staying();
+    const elementId = tabId();
     const set = () =>
-      (((use('notices') as Any).partStudioNoticeSetsByElementId as Any | undefined)?.[tabId()] as { partStudioNoticeSet?: Notices } | undefined)
+      ((use('notices') as Any).partStudioNoticeSetsByElementId as Record<string, { partStudioNoticeSet?: Notices } | undefined>)[elementId]
         ?.partStudioNoticeSet;
     // The notices name the version of the Part Studio they are of.
     const current = () => {
@@ -440,7 +491,8 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       if (!has(now, 'getNotices', 'getMicroversion')) throw shapeless();
       return now.getMicroversion!() === (active().get('microversionId') as { theId?: unknown } | undefined)?.theId;
     };
-    if (!(await until(current, worksWithin))) throw fail('busy', 'Onshape is still building the Part Studio. Try again in a moment.');
+    if (!(await until(() => !here() || current(), worksWithin))) throw fail('busy', 'Onshape is still building the Part Studio. Try again in a moment.');
+    if (!here()) throw fail('wrong-place', 'The tab on screen changed before Onshape had built the Part Studio.');
     const now = set()!;
     return { problems: problemsOf(now), console: String(now.consoleOutput ?? '').trim() };
   }
@@ -511,7 +563,8 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       return Object.assign(made, { value: oneNamed(value, options, ['option', 'options'], `${spec.featureType}'s ${id}`) });
     });
   }
-  async function readTable(args: Any): Promise<unknown> {
+  const tableMoved = 'The tab on screen changed before Onshape had worked out the table.';
+  async function readTable(args: Any, here: () => boolean): Promise<unknown> {
     if (typeof args.type !== 'string' || !args.type) throw new RangeError("Give table a table's type, as partStudio.tableTypes answers it.");
     if (args.from !== undefined && typeof args.from !== 'string')
       throw new RangeError("from is the Feature Studio the table comes from, by its tab's name or id.");
@@ -529,14 +582,18 @@ export function featureScriptKit(world: PageWorld, { documentController, element
         `This Part Studio offers no table ${args.type}${args.from === undefined ? '' : ` from ${args.from}`}. Its tables are ${listed || 'none'}.`,
       );
     }
-    if (matches.length > 1)
+    if (matches.length > 1) {
+      const studios = [...new Set(matches.map(({ from }) => from.elementId))];
       throw fail(
         'not-found',
-        `${matches.length} Feature Studios have a table ${args.type}: give from, one of ${matches.map(({ from }) => from.elementId).join(', ')}.`,
+        studios.length > 1
+          ? `${studios.length} Feature Studios have a table ${args.type}: give from, one of ${studios.join(', ')}.`
+          : `The Part Studio offers ${matches.length} versions of the table ${args.type} from one Feature Studio, and cadflow cannot tell which you mean.`,
       );
+    }
     const { spec } = matches[0]!;
     const parameters = filled(spec, (args.parameters ?? {}) as Any);
-    if (tabId() !== elementId) throw fail('wrong-place', 'The tab on screen changed before the table was asked for.');
+    if (!here()) throw fail('wrong-place', tableMoved);
     const connection = elementConnection();
     // Onshape works out one table at a time for a tab, so what its pane showed is asked for again after.
     const pane = use('tablePane') as { subscriptions: { items: Map<string, { message?: object }> } };
@@ -545,7 +602,7 @@ export function featureScriptKit(world: PageWorld, { documentController, element
     const subscription = (tableId: unknown, message: string) =>
       make('ui.computedtable.GBTUiFSTableSubscriptionCall', { elementId, sequenceId: 1, messageId: message, tableId });
     const tableId = make('table.GBTFSTableIdAndParameters', { tableName: spec.featureType, namespace: spec.namespace, parameters });
-    let data: Any;
+    let data: Any | undefined;
     try {
       data = await heard(
         connection,
@@ -553,11 +610,13 @@ export function featureScriptKit(world: PageWorld, { documentController, element
         (message) => message.elementId === elementId && message.messageId === id,
         () => ask(connection, subscription(tableId, id), late, worksWithin),
         late,
+        () => !here(),
       );
     } finally {
       const shown = pane.subscriptions.items.get(`3-${elementId}`)?.message;
-      sendToOnshape(connection, 'send', shown ?? subscription(null, messageId()));
+      tidy(connection, shown ?? subscription(null, messageId()));
     }
+    if (data === undefined) throw fail('wrong-place', tableMoved);
     if (data.timedOut === true) throw fail('failed', 'Onshape stopped the table: it took too long.');
     type Cell = { parameter?: { value?: unknown; expression?: unknown } };
     type Table = {
@@ -584,7 +643,13 @@ export function featureScriptKit(world: PageWorld, { documentController, element
   }
 
   const functions: Record<string, ToolkitFunction> = {
-    'document.showTab': { bound: 'from', inTurn: true, places: inDocument, needs: ['documentModel', 'activeElement', 'tabNavigation'], run: showTab },
+    'document.showTab': {
+      bound: 'from',
+      inTurn: true,
+      places: inDocument,
+      needs: ['documentModel', 'activeElement', 'tabNavigation', 'openDialog'],
+      run: showTab,
+    },
     'document.addFeatureStudio': {
       bound: 'workspace',
       inTurn: true,
@@ -600,13 +665,13 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       needs: ['documentModel', 'activeElement', 'studioEditor', 'studioCommits', 'notices'],
       run: writeStudio,
     },
-    'partStudio.source': { places: ['partStudio'], needs: ['documentModel', 'activeElement', 'sourceCode'], run: alone(sourceOf) },
+    'partStudio.source': { places: ['partStudio'], needs: ['documentModel', 'activeElement', 'sourceCode'], run: alone(sourceOf, codeMoved) },
     'partStudio.problems': { places: ['partStudio'], needs: ['documentModel', 'activeElement', 'notices'], run: studioProblems },
     'partStudio.tableTypes': { places: ['partStudio'], needs: ['documentModel', 'activeElement', 'featureSpecs', 'customTables'], run: tableTypes },
     'partStudio.table': {
       places: ['partStudio'],
       needs: ['documentModel', 'activeElement', 'featureSpecs', 'customTables', 'tablePane'],
-      run: alone(readTable),
+      run: alone(readTable, tableMoved),
     },
   };
 

@@ -50,7 +50,7 @@ Every step goes through the `model.changing` before-event before anything is sen
 ```ts
 cadflow.events.on('model.changing', { package: 'initech.parts' }, (event, next) => {
   if (event.place !== 'partStudio') return next();
-  const changes = event.changes.map((change) => ('add' in change && change.add.type === 'extrude' ? { add: { ...change.add, parameters: { ...change.add.parameters, depth: '10 mm' } } } : change));
+  const changes = event.changes.map((change) => ('add' in change && change.add.type === 'extrude' && change.add.from === undefined ? { add: { ...change.add, parameters: { ...change.add.parameters, depth: '10 mm' } } } : change));
   return next({ ...event, changes });
 });
 ```
