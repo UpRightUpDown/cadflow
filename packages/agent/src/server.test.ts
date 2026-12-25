@@ -171,7 +171,7 @@ async function agent(patience = 5000) {
   await client.connect(ours);
   clients.push(client);
   return async (name: string, args: Record<string, unknown> = {}, signal?: AbortSignal) => {
-    const { content, isError } = await client.callTool({ name, arguments: args }, undefined, { ...(signal ? { signal } : {}) });
+    const { content, isError } = await client.callTool({ name, arguments: args }, undefined, signal ? { signal } : {});
     const text = (content as { type: string; text?: string }[]).map((each) => each.text ?? each.type).join('\n');
     return isError ? `ERROR ${text}` : text;
   };
