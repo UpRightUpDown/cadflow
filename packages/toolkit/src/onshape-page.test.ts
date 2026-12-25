@@ -467,6 +467,25 @@ describe('onshapePage', () => {
     }
   });
 
+  it('answers no features of another workspace that opened while it waited, though its Part Studio has the same id', async () => {
+    const { root, model } = page();
+    const sets: Record<string, unknown> = {};
+    let loaded = false;
+    const instance = { partStudioElementIdToFeatureSpecSet: sets, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => loaded };
+    const loading = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance } } } } };
+    const offers = (type: string) => (sets.e1 = { specs: [{ gbtSpec: { featureType: type, featureTypeName: type, namespace: '', parameters: [] } }] });
+    const on = onshapePage(loading);
+    const answer = on.call('partStudio.featureTypes', {});
+    model.attributes.workspaceId = 'w2';
+    offers('gear');
+    expect(await answer).toMatchObject({ error: { code: 'wrong-place' } });
+    // Asked for right after another opened, while the page still has what the one before it offered.
+    model.attributes.workspaceId = 'w3';
+    const next = on.call('partStudio.featureTypes', {});
+    setTimeout(() => (offers('shaft'), (loaded = true)), 20);
+    expect(await next).toMatchObject({ value: [{ type: 'shaft' }] });
+  });
+
   it('reads the folders of the feature list and what each holds', () => {
     const { root, element } = page();
     const folder = (nodeId: string, name: string, isStartFolder: boolean) => ({

@@ -77,7 +77,7 @@ export function noticesIn({ use }: PageWorld) {
 
 export function featureScriptKit(world: PageWorld, { documentController, elementConnection, until, bounded, ask }: DocumentReach): void {
   type Model = { get(key: string): unknown; getActiveElement(): unknown; getElements(): { get(key: string): unknown }[] };
-  const { use, btTs, messageClass } = world;
+  const { use, btTs, messageClass, staying } = world;
   // How long Onshape may take to show a tab, load a studio's text or push what it was asked for.
   const showsWithin = 10_000;
   // How long Onshape may take to compile a studio, or to work out a table over a large model.
@@ -188,19 +188,6 @@ export function featureScriptKit(world: PageWorld, { documentController, element
   const model = () => use('documentModel') as Model;
   const active = () => use('activeElement') as { get(key: string): unknown };
   const tabId = () => String(active().get('elementId'));
-  /** Answers whether the tab on screen, and the workspace it is of, are still the ones it was called in. */
-  const staying = () => {
-    const now = () => `${String(model().get('workspaceId'))} ${tabId()}`;
-    const from = now();
-    return () => {
-      try {
-        return now() === from;
-      } catch {
-        // While Onshape closes a workspace, no tab is on screen.
-        return false;
-      }
-    };
-  };
 
   // The workspace a call was asked for in must still be the one open, as the page runtime gives it.
   const sameWorkspace = (asked: unknown, nothing: string) => {
@@ -251,7 +238,6 @@ export function featureScriptKit(world: PageWorld, { documentController, element
       )
         throw fail('busy', 'A feature, sketch or mate is open for editing in Onshape. Close it, then try again.');
     };
-    let opening = unanswered() === null;
     if (!shows()) {
       notWhileEditing();
       const here = staying();
@@ -265,14 +251,12 @@ export function featureScriptKit(world: PageWorld, { documentController, element
         Promise.resolve(call(use('tabNavigation'), 'goToElement', id)).catch(() => {});
         if (!(await until(shows, showsWithin))) throw fail('failed', `Onshape did not show ${name} in time.`);
       }
-      opening = true;
     }
     const late = `Onshape shows ${name} but has not finished loading it. Try again in a moment.`;
-    if (opening) {
-      if (!(await until(() => !shows() || unanswered() !== null, worksWithin))) throw fail('busy', late);
-      // Onshape asks for the tab's contents a moment after it shows the tab.
-      await until(() => !shows() || unanswered()?.length !== 0, 300);
-    }
+    if (!(await until(() => !shows() || unanswered() !== null, worksWithin))) throw fail('busy', late);
+    // Onshape asks for the tab's contents a moment after it shows and connects the tab, also one that
+    // is on screen already. shortcut: any call that waits counts as that, as calls do not say what for.
+    await until(() => !shows() || unanswered()?.length !== 0, 300);
     if (!(await until(() => !shows() || unanswered()?.length === 0, worksWithin))) throw fail('busy', late);
     if (!shows()) throw fail('wrong-place', `Another tab was opened while Onshape showed ${name}.`);
     return { elementId: id, name, type };
