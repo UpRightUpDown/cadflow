@@ -404,7 +404,7 @@ export const tools: Record<string, Tool> = {
               ? await hands.session.call('cadflow.assembly.massProperties', { instances: ids })
               : await hands.session.call('cadflow.partStudio.massProperties', { parts: ids });
           const without = some.filter(({ id }) => withoutMaterial.includes(id)).map(({ name }) => name);
-          const weight = mass === null ? `no mass until ${without.join(', ') || 'each part'} has a material` : `mass ${round(mass)} kg`;
+          const weight = mass === null ? `no mass, as no material is set on ${without.join(', ')}` : `mass ${round(mass)} kg`;
           return `volume ${round(volume)} mm3, area ${round(area)} mm2, ${weight}, center ${pointText(centroid)}`;
         };
         for (const body of all) lines.push(`${body.name}: ${sizeOf(await body.read())}${all.length <= mostSized ? `, ${await massOf([body])}` : ''}`);
