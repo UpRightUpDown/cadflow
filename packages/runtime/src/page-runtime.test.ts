@@ -2884,6 +2884,56 @@ describe('changes for outside programs', () => {
     expect(names()).toEqual(['partStudio.change']);
   });
 
+  it('takes back the question of a call the person stopped, and sends nothing though they allow it later', async () => {
+    const nudge = "cadflow.functions.handle('acme.a.nudge', () => cadflow.partStudio.change([{ add: { type: 'extrude' } }]));";
+    for (const [id, args] of [
+      ['cadflow.partStudio.change', { changes: extrude }],
+      ['cadflow.document.addVariableStudio', {}],
+      ['acme.a.nudge', {}],
+    ] as const) {
+      const { page, names } = recording();
+      await page.send(packages([pkg('acme.a', nudge, 1, { functions: [{ id: 'acme.a.nudge', description: 'Nudges', errors: {} }] as never })]));
+      await page.send({ type: 'call', call: 1, function: id, args, outside: ['p1'] });
+      await vi.waitFor(() => expect(page.of('ask')).toHaveLength(1));
+      const { ask } = page.of('ask')[0]!;
+      // Another call's end leaves it.
+      await page.send({ type: 'stopCall', call: 2 });
+      expect(page.of('unask')).toEqual([]);
+      await page.send({ type: 'stopCall', call: 1 });
+      expect(page.of('unask')).toEqual([{ type: 'unask', ask }]);
+      await page.send({ type: 'answered', ask, allowed: true });
+      await vi.waitFor(() => expect(page.of('error')).toEqual([expect.objectContaining({ call: 1, message: expect.stringContaining('ran Stop') })]));
+      expect([id, names()]).toEqual([id, []]);
+    }
+  });
+
+  it('asks nothing and sends nothing for a change whose call the person stopped before its question was ready', async () => {
+    const { page, names } = recording();
+    await page.send(
+      packages([
+        pkg(
+          'globex.b',
+          "cadflow.events.on('model.changing', async (event, next) => { await new Promise((done) => (globalThis.release = done)); return next(); });",
+        ),
+      ]),
+    );
+    const world = page.worlds.find((w) => w.name === 'globex.b')!.context;
+    // One that waits for the person, and one of a program with the person's own access.
+    for (const [call, outside] of [
+      [1, ['p1']],
+      [2, []],
+    ] as [number, string[]][]) {
+      world.release = undefined;
+      await page.send({ type: 'call', call, function: 'cadflow.partStudio.change', args: { changes: extrude }, outside });
+      await vi.waitFor(() => expect(world.release).toEqual(expect.any(Function)));
+      await page.send({ type: 'stopCall', call });
+      (world.release as () => void)();
+      await vi.waitFor(() => expect(page.of('error').some((m) => m.call === call)).toBe(true));
+    }
+    expect(page.of('ask')).toEqual([]);
+    expect(names()).toEqual([]);
+  });
+
   it("asks the person before an outside program's delete of a workspace, by its name and id, and deletes the id they saw", async () => {
     const deleted: unknown[] = [];
     // As the toolkit does, document.deletable reads what the tabs keep and refuses Main and what they keep.

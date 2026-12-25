@@ -1071,21 +1071,22 @@ export class PackagePages {
   }
 
   // The page of the tab on screen while a step runs there, or with `elsewhere`, a page out of sight
-  // that an outside program changes.
+  // that an outside program changes, itself or by a package it called there.
   #stepping(elsewhere: boolean): PageState | undefined {
     const shown = this.#activePage();
     if (!elsewhere) return shown?.step ? shown : undefined;
-    return [...this.#pages.values()].find((page) => page !== shown && page.step?.package === 'outside');
+    return [...this.#pages].find(([id, page]) => page !== shown && page.step && (page.step.package === 'outside' || this.#programsAt(id).length > 0))?.[1];
   }
 
-  /** What the step of changes in the tab on screen has done, from 0 to 1, said for the person, or with `elsewhere`, an outside program's in another. */
+  /** What the step of changes in the tab on screen has done, from 0 to 1, said for the person, or with `elsewhere`, one for an outside program in another. */
   step(elsewhere: boolean): { text: string; done: number } | null {
     const step = this.#stepping(elsewhere)?.step;
     if (!step) return null;
-    const who = step.package === 'outside' ? 'An outside program' : this.#names(step.package);
+    // Another tab is said first, as the bar cuts a long text off at its end.
+    const who = step.package === 'outside' ? `${elsewhere ? 'an' : 'An'} outside program` : this.#names(step.package);
     const where = { partStudio: 'the Part Studio', assembly: 'the Assembly', variableStudio: 'the Variable Studio' }[step.place];
     return {
-      text: `${who} is changing ${where}${elsewhere ? ' in another tab' : ''}: ${step.done} of ${step.of}`,
+      text: `${elsewhere ? 'In another tab, ' : ''}${who} is changing ${where}: ${step.done} of ${step.of}`,
       done: step.of === 0 ? 0 : step.done / step.of,
     };
   }
@@ -1110,13 +1111,14 @@ export class PackagePages {
   }
 
   /**
-   * Ends a call for the person, who ran Stop, and answers whether it still ran. Its code in the
-   * page goes on, and what it answers later is dropped.
+   * Ends a call for the person, who ran Stop, and answers whether it still ran. The page takes back
+   * a change of it that waits for the person. Its code there goes on, and what it answers later is dropped.
    */
   stopCall(call: number): boolean {
     const pending = this.#calls.get(call);
     if (!pending) return false;
     this.#calls.delete(call);
+    this.#pages.get(pending.page)?.link.send({ type: 'stopCall', call });
     this.#wake(pending.page);
     this.#ended(pending);
     pending.reject(new OperationError('canceled', `${pending.name}: Stop what is running ended it before it finished.`));

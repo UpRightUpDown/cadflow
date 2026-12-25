@@ -106,6 +106,8 @@ export type MainToPage =
   | { type: 'hostTasks'; tasks: HostTaskNote[] }
   /** Stops the step of changes running in this page before its next change. */
   | { type: 'stopStep' }
+  /** The person stopped a call of this page: its question to them is taken back, and a toolkit's change not yet made is not made. */
+  | { type: 'stopCall'; call: number }
   /** The person's answer to the page's `ask`, or cadflow's for them. */
   | { type: 'answered'; ask: number; allowed: boolean; reason?: string }
   /** Where the person left packages' floating panels, sent when the page says hello and when it changes. */
