@@ -328,6 +328,8 @@ export const pageMessage = z.discriminatedUnion('type', [
         place: z.enum(['partStudio', 'assembly', 'variableStudio']),
         done: z.number().int().nonnegative(),
         of: z.number().int().nonnegative(),
+        // The programs a package's step is for, taken as it starts. None is the person's own.
+        outside: programIds.optional(),
       })
       .nullable(),
   }),

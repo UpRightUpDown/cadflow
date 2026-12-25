@@ -2051,6 +2051,31 @@ describe('startPage', () => {
       expect(page.of('step').at(-1)).toEqual({ type: 'step', step: null });
     });
 
+    it("says which programs a package's step is for, and none for the person's own while a program only reads", async () => {
+      let finish: (answer: unknown) => void = () => {};
+      const page = tab({
+        element: () => 'e1',
+        call: (name: string, args: unknown) => {
+          if (name === 'document.info') return new Promise(() => {}) as never;
+          if (name !== 'partStudio.change') return { value: null };
+          (args as { progress: (done: number, of: number) => void }).progress(0, 1);
+          return new Promise((resolve) => (finish = resolve)) as never;
+        },
+      });
+      const code = `cadflow.functions.handle('acme.a.nudge', async () => (await cadflow.partStudio.change(${JSON.stringify(extrude)}), 'nudged')); globalThis.own = () => void cadflow.partStudio.change(${JSON.stringify(extrude)}).catch(() => {});`;
+      await page.send(packages([pkg('acme.a', code, 1, { functions: [{ id: 'acme.a.nudge', description: 'Nudges', errors: {} }] as never })]));
+      await page.send({ type: 'call', call: 1, function: 'cadflow.document.info', args: {}, outside: ['p1'] });
+      (page.worlds[0]!.context.own as () => void)();
+      await vi.waitFor(() => expect(page.of('step')).toHaveLength(1));
+      expect(page.of('step')[0]!.step).not.toHaveProperty('outside');
+      finish({ value: { added: ['F1'], refs: {} } });
+      await vi.waitFor(() => expect(page.of('step').at(-1)).toEqual({ type: 'step', step: null }));
+      await page.send({ type: 'call', call: 2, function: 'acme.a.nudge', args: {}, outside: ['p1'] });
+      await vi.waitFor(() => expect(page.of('ask')).toHaveLength(1));
+      await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: true });
+      await vi.waitFor(() => expect(page.of('step').at(-1)!.step).toMatchObject({ package: 'acme.a', outside: ['p1'] }));
+    });
+
     it('lets a handler stop a step, so nothing is sent, and names the package that stopped it', async () => {
       const { plans, out } = await changing("cadflow.events.on('model.changing', () => ({ stopped: true }));");
       expect(out).toEqual({ code: 'canceled', message: 'globex.b stopped this change.' });

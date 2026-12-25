@@ -778,6 +778,16 @@ test("open never moves a tab on the person's screen, also one it opened itself",
   state.beside = undefined;
   expect(await call('open', { url: 'https://cad.onshape.com/documents/d/w/w/e/e2' })).toContain('Working in Gears');
   expect([tabs.length, showsTab().length]).toEqual([2, 1]);
+  // The person comes to it while its page has yet to answer.
+  state.hangs = 'cadflow.document.info';
+  const going = call('open', { url: 'https://cad.onshape.com/documents/d/w/w/e/e1' });
+  await vi.waitFor(() => expect(state.hangs).toBe(''));
+  show(2);
+  state.answers();
+  expect(await going).toContain('ERROR moved: The person came to the tab you were opening it in');
+  expect([tabs.length, showsTab().length]).toEqual([2, 1]);
+  expect(await call('open', { url: 'https://cad.onshape.com/documents/d/w/w/e/e1' })).toContain('Working in Part Studio 1');
+  expect([tabs.length, showsTab().length]).toEqual([3, 1]);
 });
 
 test('a link to the document alone keeps the tab it opened', async () => {

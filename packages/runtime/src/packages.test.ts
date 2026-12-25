@@ -2607,9 +2607,9 @@ describe('how long a call into a tab runs', () => {
     ready(packages);
     const other = page(packages, 2);
     packages.pages.receive(2, { type: 'hello' });
-    const step = { type: 'step', step: { package: 'acme.views', place: 'partStudio', done: 1, of: 2 } };
+    const step = { package: 'acme.views', place: 'partStudio', done: 1, of: 2 };
     const run = failure(onBehalfOf(['p1'], () => packages.pages.run('acme.views', 'acme.views.turn', {}, packages.pages.target(2))));
-    packages.pages.receive(2, step);
+    packages.pages.receive(2, { type: 'step', step: { ...step, outside: ['p1'] } });
     await vi.advanceTimersByTimeAsync(1000);
     expect(packages.progress()).toEqual({ text: 'In another tab, Acme views is changing the Part Studio: 1 of 2', done: 0.5 });
     await commands.run('app.stop', { source: 'shell' });
@@ -2618,10 +2618,11 @@ describe('how long a call into a tab runs', () => {
     packages.pages.receive(2, { type: 'step', step: null });
     await commands.run('app.stop', { source: 'shell' });
     expect(await run).toMatchObject({ code: 'canceled' });
-    // With no program at work there, the step is the person's own.
-    packages.pages.receive(2, step);
-    expect(packages.progress()).toBeNull();
+    // A step of the person's own is not a program's, also while one reads that tab.
+    packages.pages.receive(2, { type: 'step', step });
     expect(commands.available('app.stop')).toBe(false);
+    void onBehalfOf(['p1'], () => packages.callFunction('cadflow.document.info', {}, 2)).catch(() => {});
+    expect(packages.progress()).toBeNull();
   });
 
   it("fails a command with failed when its tab's process goes, also while the tab waits for Onshape", async () => {

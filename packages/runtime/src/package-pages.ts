@@ -1071,11 +1071,11 @@ export class PackagePages {
   }
 
   // The page of the tab on screen while a step runs there, or with `elsewhere`, a page out of sight
-  // that an outside program changes, itself or by a package it called there.
+  // that an outside program changes, itself or by a package it called.
   #stepping(elsewhere: boolean): PageState | undefined {
     const shown = this.#activePage();
     if (!elsewhere) return shown?.step ? shown : undefined;
-    return [...this.#pages].find(([id, page]) => page !== shown && page.step && (page.step.package === 'outside' || this.#programsAt(id).length > 0))?.[1];
+    return [...this.#pages.values()].find((page) => page !== shown && page.step && (page.step.package === 'outside' || page.step.outside?.length));
   }
 
   /** What the step of changes in the tab on screen has done, from 0 to 1, said for the person, or with `elsewhere`, one for an outside program in another. */

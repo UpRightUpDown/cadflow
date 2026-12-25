@@ -1415,7 +1415,8 @@ export function startPage(host: PageHost): void {
     // The error names what the package called.
     if (!(aimed instanceof Promise) && 'error' in aimed) return { error: { ...aimed.error, message: aimed.error.message.replaceAll('step.aim', name) } };
     // The main process hears how far the step has got, so the person sees it and can stop it.
-    const progress = (doneSoFar: number, of: number) => host.send({ type: 'step', step: { package: pkg.id, place: where, done: doneSoFar, of } });
+    const stepFor = asking.length === 0 ? {} : { outside: [...asking] };
+    const progress = (doneSoFar: number, of: number) => host.send({ type: 'step', step: { package: pkg.id, place: where, done: doneSoFar, of, ...stepFor } });
     // Sends planned changes to the toolkit in the tab's turn: the whole step, or with `more` its first part.
     const toToolkit = (planned: unknown, more?: (result: unknown) => Promise<unknown>) =>
       inTurn(async (): Promise<ToolkitAnswer> => {

@@ -1,6 +1,6 @@
 // A paired program's changes wait for the person, on the scratch document's own branch, in light
 // and dark. A program at act access asks first: its rename of a feature waits under the address bar,
-// Refuse sends nothing and Allow sends it, and reading never asks. Neither the program nor the
+// Refuse and Stop what is running send nothing and Allow sends it, and reading never asks. Neither the program nor the
 // control file's token can answer for the person, or bind a key that would. Read only, chosen from the palette for this
 // document, refuses at once; Always allow here lets the next change through without asking. A delete
 // of Main or of the workspace open is refused before the bar shows; one that may go is asked about,
@@ -10,7 +10,7 @@ import { basename, join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall } from '@cadflow/contracts/package';
 import { programsList } from '@cadflow/contracts/programs';
-import { commandsRun, keysAdd, keysRemove } from '@cadflow/contracts/shell';
+import { commandsList, commandsRun, keysAdd, keysRemove } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
@@ -87,6 +87,16 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal((await refused).error?.code, 'refused', JSON.stringify(await refused));
     assert.equal(await nameNow(), start, 'A refused change sends nothing.');
     await poll('the bar to go', async () => !(await barShows()));
+
+    // Stop takes the question back, so nobody can allow the change any more.
+    const stopped = rename(other);
+    await poll('the approval bar', barShows);
+    await poll('Stop what is running', async () => (await client.call(commandsList, {})).commands.find(({ id }) => id === 'app.stop')?.available);
+    await palette('app.stop');
+    assert.equal((await stopped).error?.code, 'canceled', JSON.stringify(await stopped));
+    await poll('the bar to go', async () => !(await barShows()));
+    assert.equal(await nameNow(), start, 'A change stopped before the answer sends nothing.');
+    saw(`${theme}: Stop what is running took back a rename that waited, and its bar`);
 
     const allowed = rename(other);
     await poll('the approval bar', barShows);

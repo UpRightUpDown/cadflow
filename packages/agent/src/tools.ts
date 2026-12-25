@@ -274,7 +274,15 @@ export const tools: Record<string, Tool> = {
       const reused =
         mine.find((at) => at.element === element && at.configuration === configuration) ?? mine.find((at) => at.element !== element && configuration === null);
       const info = await inTime(async (late) => {
-        if (reused) return session.work(reused.id, itself, element, late);
+        const work = (id: number) => {
+          // Its page can take long to answer, and the person may come to the tab meanwhile.
+          const mayMove = async () => {
+            if (!(await ownTabs(hands)).some((each) => each.id === id))
+              throw new ToolError('moved', 'The person came to the tab you were opening it in, so it was left as it is. Call open again, which opens another.');
+          };
+          return session.work(id, { check: itself, mayMove, element, late });
+        };
+        if (reused) return work(reused.id);
 
         const { tab: made, place } = await session.run(tabsOpen, { url, background: true });
         session.opened.set(made.id, documentId);
@@ -290,7 +298,7 @@ export const tools: Record<string, Tool> = {
         try {
           late.throwIfAborted();
           if (place === undefined) throw new ToolError('failed', 'The page did not load. Ask the person whether they are online, then call open again.');
-          return await session.work(made.id, itself, element, late);
+          return await work(made.id);
         } catch (error) {
           const code = error instanceof ToolError ? error.code : '';
           // The person signs in there, so one such tab stays.

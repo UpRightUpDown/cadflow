@@ -701,7 +701,8 @@ export class Tabs {
         (error: { errno?: number }) => (error.errno === aborted ? replaced(view.webContents) : false),
       )
       .then((loaded) => {
-        if (entry.view !== view) return loaded;
+        // Closing a tab or the window ends the load of a page that is gone by now.
+        if (this.#entries.get(entry.id) !== entry || entry.view !== view) return loaded;
         entry.loading = undefined;
         if (!loaded && !entry.window && !this.#shown.has(entry.id)) {
           this.#drop(entry);

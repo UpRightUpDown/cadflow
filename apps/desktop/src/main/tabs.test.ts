@@ -831,6 +831,25 @@ describe('Tabs.pageOf and tabOf', () => {
     await expect(strip.loadedPageOf(strip.list().at(-1)!.id)).rejects.toMatchObject({ code: 'not-available' });
   });
 
+  it('says that a tab closed while its page loads is gone, on screen or not', async () => {
+    const strip = tabs();
+    for (const background of [false, true]) {
+      let end!: () => void;
+      firstLoad = (view) => {
+        // As in Electron, closing a page ends its load, and the view has no page any more.
+        view.webContents.close = () => {
+          end();
+          Object.assign(view, { webContents: undefined });
+        };
+        return new Promise((_resolve, reject) => (end = () => reject(Object.assign(new Error('ERR_FAILED (-2)'), { errno: -2 }))));
+      };
+      const opening = strip.load('https://example.com/', background).catch((error: unknown) => error);
+      await vi.waitFor(() => expect(end).toBeDefined());
+      strip.close(strip.list().at(-1)!.id);
+      expect(await opening).toMatchObject({ code: 'tab-not-found' });
+    }
+  });
+
   it('waits for the load under way of a page a call needs, and loads it again for a call after it failed out of sight', async () => {
     const strip = tabs();
     strip.restore([

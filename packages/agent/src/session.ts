@@ -208,12 +208,16 @@ export class Session {
 
   /**
    * Works in `tab` from now on, in the document tab `element` if given. It stays where it was if it
-   * cannot or `check` throws, and once `late` aborted, after which it asks nothing more either.
+   * cannot, if `check` throws, or if `mayMove` throws as the tab is about to go to another element,
+   * and once `late` aborted, after which it asks nothing more either.
    */
-  async work(tab: number, check: (info: DocumentInfo) => void, element: string | undefined, late: AbortSignal): Promise<DocumentInfo> {
+  async work(
+    tab: number,
+    { check, mayMove, element, late }: { check: (info: DocumentInfo) => void; mayMove: () => Promise<void>; element: string | undefined; late: AbortSignal },
+  ): Promise<DocumentInfo> {
     let place: Place = { tab, info: await this.#info(tab, late) };
     check(place.info);
-    if (element !== undefined) place = await this.#goTo(place, element, late);
+    if (element !== undefined) place = await this.#goTo(place, element, late, mayMove);
     this.#at = place;
     return place.info;
   }
@@ -260,7 +264,7 @@ export class Session {
     }
   }
 
-  async #goTo(held: Place, tab: string | undefined, late?: AbortSignal): Promise<Place> {
+  async #goTo(held: Place, tab: string | undefined, late?: AbortSignal, mayMove?: () => Promise<void>): Promise<Place> {
     let info = await this.#still(held, late);
     if (tab === undefined) {
       if (info.elementId === held.info.elementId) return { tab: held.tab, info };
@@ -271,6 +275,8 @@ export class Session {
       );
     }
     if (![info.elementId, info.elementName].includes(tab)) {
+      await mayMove?.();
+      late?.throwIfAborted();
       const shown = await this.#callIn(held.tab, 'cadflow.document.showTab', { tab }, late);
       const before = info;
       info = await this.#info(held.tab, late);
