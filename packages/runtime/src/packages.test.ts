@@ -81,6 +81,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object>; as
     ...(files.ask ? { ask: files.ask } : {}),
     desktop: {
       openTab: async (url) => desktop.opened.push(url) + 10,
+      openBrowser: async () => {},
       tabs: () => [...desktop.opened.map((_, index) => index + 11), 101, 102, 103].filter((tab) => !desktop.closed.includes(tab)),
       // A tab's page has another id, as in the app: tab 101 shows page 1. Tabs up to 100 have none yet.
       pageOf: (tab) => (tab > 100 ? tab - 100 : null),
@@ -3116,7 +3117,7 @@ describe("a package running another package's command", () => {
       log: () => {},
       onChange: () => {},
       hosts: { spawn: () => new FakeHostProcess() },
-      desktop: { openTab: async () => 0, tabs: () => [101, 102], pageOf: (tab) => tab - 100, tabOf: (page) => page + 100 },
+      desktop: { openTab: async () => 0, openBrowser: async () => {}, tabs: () => [101, 102], pageOf: (tab) => tab - 100, tabOf: (page) => page + 100 },
     });
     packages.load();
     return { commands, packages };
@@ -3415,5 +3416,115 @@ describe('proposals', () => {
     for (let n = 0; n < 100; n++) await propose();
     expect(packages.proposals.list(undefined)).toHaveLength(100);
     expect(() => packages.proposals.get(first, undefined)).toThrow(expect.objectContaining({ code: 'proposal-not-found' }));
+  });
+});
+
+describe("the person's browser, for host code", () => {
+  function setUpSigner() {
+    const folder = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
+    mkdirSync(join(folder, 'packages', 'signer'), { recursive: true });
+    const signer = {
+      id: 'signer',
+      name: 'Signer',
+      version: '1.0.0',
+      developer: 'Acme',
+      page: 'page.js',
+      host: 'host.js',
+      asks: { browser: ['login.acme.example'] },
+      commands: [{ id: 'signer.ask', title: 'Ask', places: ['app'] }],
+    };
+    writeFileSync(join(folder, 'packages', 'signer', 'manifest.json'), JSON.stringify(signer));
+    writeFileSync(join(folder, 'packages', 'signer', 'page.js'), '');
+    writeFileSync(
+      join(folder, 'packages', 'signer', 'host.js'),
+      `cadflow.commands.handle('signer.ask', async ({ how, url }) => {
+        try { return await cadflow.browser[how](url); } catch (e) { return { code: e.code, ...(e.code === 'failed' ? { message: e.message } : {}) }; }
+      });`,
+    );
+    writeFileSync(join(folder, 'packages.json'), '{ "on": ["signer"] }');
+    const commands = new Commands();
+    const settings = new Settings([], join(folder, 'settings.json'), memorySecrets());
+    settings.load();
+    const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
+    keymap.load();
+    const opened: URL[] = [];
+    const packages = new Packages({
+      userFolder: folder,
+      commands,
+      settings,
+      keymap,
+      log: () => {},
+      onChange: () => {},
+      hosts: { spawn: () => new FakeHostProcess() },
+      desktop: {
+        openTab: async () => 0,
+        openBrowser: async (url) => {
+          if (url.includes('no-browser')) throw new Error('No program opens it.');
+          opened.push(new URL(url));
+        },
+        tabs: () => [101],
+        pageOf: (tab) => tab - 100,
+        tabOf: (id) => id + 100,
+      },
+    });
+    packages.load();
+    const ask = (how: 'open' | 'signIn', url = 'https://login.acme.example/authorize') =>
+      commands.run('signer.ask', { args: { how, url }, source: 'shell' }).then(({ value }) => value);
+    const next = (count: number) => vi.waitUntil(() => opened[count - 1]);
+    // Goes back to cadflow as the site does, once the person has answered it.
+    const answer = (page: URL, given: Record<string, string>) =>
+      fetch(`${page.searchParams.get('redirect_uri')}?${new URLSearchParams({ ...given, state: page.searchParams.get('state')! }).toString()}`);
+    return { packages, ask, opened, next, answer };
+  }
+
+  it('opens a page and signs the person in at a site the manifest names, and no other', async () => {
+    const { ask, opened, next, answer } = setUpSigner();
+    expect(await ask('open', 'https://login.acme.example/orders/12')).toBeNull();
+    expect(opened.map(String)).toEqual(['https://login.acme.example/orders/12']);
+    const signedIn = ask('signIn');
+    await answer(await next(2), { code: 'abc' });
+    expect(await signedIn).toMatchObject({ code: 'abc', codeVerifier: expect.any(String), redirectUri: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/) });
+    for (const how of ['open', 'signIn'] as const) {
+      expect(await ask(how, 'https://acme.example/')).toEqual({ code: 'not-allowed' });
+      const failed = { code: 'failed', message: 'The browser could not open: No program opens it.' };
+      expect(await ask(how, 'https://login.acme.example/no-browser')).toEqual(failed);
+    }
+    expect(opened).toHaveLength(2);
+  });
+
+  it('ends a sign-in when its package begins another or stops', async () => {
+    const { packages, ask, next, answer } = setUpSigner();
+    const first = ask('signIn');
+    const page = await next(1);
+    const second = ask('signIn');
+    expect(await first).toEqual({ code: 'canceled' });
+    await expect(answer(page, { code: 'late' })).rejects.toThrow('fetch failed');
+    const last = await next(2);
+    packages.turnOff('signer');
+    await expect(second).rejects.toThrow(/stopped/);
+    await vi.waitUntil(() =>
+      answer(last, { code: 'late' }).then(
+        () => false,
+        () => true,
+      ),
+    );
+  });
+
+  it('opens ten pages a minute at most, and none for page code', async () => {
+    const { packages, ask, opened } = setUpSigner();
+    for (let n = 0; n < 10; n++) expect(await ask('open')).toBeNull();
+    expect(await ask('open')).toEqual({ code: 'not-allowed' });
+    expect(opened).toHaveLength(10);
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const [sent] = tab.last('packages')!.packages;
+    packages.pages.receive(1, {
+      type: 'service',
+      call: 1,
+      package: 'signer',
+      revision: sent!.revision,
+      request: { name: 'browser.open', url: 'https://login.acme.example/' },
+    });
+    expect(await vi.waitUntil(() => tab.last('answer'))).toMatchObject({ error: { code: 'not-available' } });
   });
 });

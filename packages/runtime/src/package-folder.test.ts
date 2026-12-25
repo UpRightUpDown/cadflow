@@ -158,7 +158,7 @@ describe('reachesOf', () => {
     const m = manifest.parse({
       ...base,
       host: 'host.js',
-      asks: { data: true, network: ['api.acme.example', 'parts.acme.example'], programs: ['git'] },
+      asks: { data: true, network: ['api.acme.example', 'parts.acme.example'], browser: ['login.acme.example'], programs: ['git'] },
       settings: [
         { id: 'acme.parts', title: 'Parts folder', type: 'folder' },
         { id: 'acme.out', title: 'Export folder', type: 'folder', write: true },
@@ -171,6 +171,7 @@ describe('reachesOf', () => {
       'folder-write:acme.out',
       'network:api.acme.example',
       'network:parts.acme.example',
+      'browser:login.acme.example',
       'program:git',
     ]);
     expect(reachesOf(m).map((reach) => reach.text)).toEqual([
@@ -180,6 +181,7 @@ describe('reachesOf', () => {
       expect.stringContaining('Export folder'),
       expect.stringContaining('api.acme.example'),
       expect.stringContaining('parts.acme.example'),
+      expect.stringContaining('Your own browser, to open pages at login.acme.example'),
       expect.stringContaining('git'),
     ]);
   });

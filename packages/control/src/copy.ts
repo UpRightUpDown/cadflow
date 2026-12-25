@@ -354,6 +354,7 @@ function askKinds(given: unknown): string[] {
     ...(asks.data ? ['data'] : []),
     ...asks.network.map((host) => `network:${host}`),
     ...(asks.onshape ? ['onshape'] : []),
+    ...asks.browser.map((host) => `browser:${host}`),
     ...asks.programs.map((p) => `program:${p}`),
   ];
 }

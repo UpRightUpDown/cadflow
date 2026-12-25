@@ -59,7 +59,7 @@ export function reachesOf(manifest: Manifest): { kind: string; text: string }[] 
         },
       ]
     : [];
-  const asks = manifest.asks ?? { data: false, network: [], onshape: false, programs: [], workspaces: false };
+  const asks = manifest.asks ?? { browser: [], data: false, network: [], onshape: false, programs: [], workspaces: false };
   // Page code reaches sites and Onshape without a host; * reaches Onshape too, since a page's policy cannot leave one site out.
   const any = [
     `Any site on the internet${manifest.host ? ', this computer and your network' : ''}.`,
@@ -96,6 +96,7 @@ export function reachesOf(manifest: Manifest): { kind: string; text: string }[] 
     );
   }
   sites();
+  for (const host of asks.browser) reaches.push({ kind: `browser:${host}`, text: `Your own browser, to open pages at ${host}, such as to sign you in there.` });
   for (const program of asks.programs)
     reaches.push({ kind: `program:${program}`, text: `The program ${program} on your computer, which can do anything ${program} can.` });
   return reaches;

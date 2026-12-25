@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// A test run's stand-in for GitHub runs on this computer, and only there.
+// A test run's stand-ins, such as for GitHub, run on this computer, and only there.
 const onThisComputer = z
   .url({ protocol: /^http$/, hostname: /^(127\.0\.0\.1|localhost)$/ })
   .describe('an address on this computer, such as http://127.0.0.1:4000/');
@@ -16,6 +16,8 @@ export const testRun = z.strictObject({
   theme: z.enum(['light', 'dark']).optional(),
   /** A server that answers like GitHub's API, for getting packages without publishing them. */
   github: onThisComputer.optional(),
+  /** A server that stands in for the person's own browser: cadflow posts each address it would open there to it, and opens none. */
+  browser: onThisComputer.optional(),
 });
 export type TestRun = z.infer<typeof testRun>;
 

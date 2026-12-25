@@ -551,14 +551,21 @@ const manifestEvent = z
 // A host name such as api.acme.example: no scheme, port or path, which cadflow would otherwise
 // have to read the same way the host's requests do. Onshape's own sites are the onshape ask, whose
 // review line says page code acts as the person there.
+const hostName = '[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*';
+const ofOnshape = (host: string) => host === 'onshape.com' || host.endsWith('.onshape.com');
 const site = z
   .string()
   .max(253)
+  .regex(new RegExp(`^(\\*|${hostName})$`), 'Name a host in lowercase, such as api.acme.example, with no https://, port or path, or * for any site')
+  .refine((host) => !ofOnshape(host), 'Ask for onshape instead of naming its sites');
+const browserSite = z
+  .string()
+  .max(253)
   .regex(
-    /^(\*|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)$/,
-    'Name a host in lowercase, such as api.acme.example, with no https://, port or path, or * for any site',
+    new RegExp(`^${hostName}$`),
+    'Name each site the browser may open by its host in lowercase, such as login.acme.example, with no https://, port or path',
   )
-  .refine((host) => host !== 'onshape.com' && !host.endsWith('.onshape.com'), 'Ask for onshape instead of naming its sites');
+  .refine((host) => !ofOnshape(host), "The person's browser does not open Onshape for you. cadflow.tabs.open opens a document in a cadflow tab");
 // A program by its name alone, found the way the person's command line finds it.
 const programName = z
   .string()
@@ -567,6 +574,13 @@ const programName = z
 
 const manifestAsks = z
   .object({
+    browser: z
+      .array(browserSite.describe('A host name, such as login.acme.example, or 127.0.0.1 for a program on this computer'))
+      .max(20)
+      .default([])
+      .describe(
+        "The sites your host code may open in the person's own browser, such as to sign them in, over HTTPS, or HTTP on this computer. Each is exactly that host",
+      ),
     data: z
       .boolean()
       .default(false)
@@ -684,7 +698,9 @@ export const manifest = z
       ),
     asks: manifestAsks
       .optional()
-      .describe('What your code may reach: its own data folder, sites on the network, Onshape as the person, programs, and deleting workspaces'),
+      .describe(
+        "What your code may reach: its own data folder, sites on the network, the person's own browser, Onshape as the person, programs, and deleting workspaces",
+      ),
     commands: z.array(manifestCommand).max(200).default([]).describe('The commands it adds'),
     panels: z.array(manifestPanel).max(20).default([]).describe('The panels its page code draws beside the document or over the 3D view'),
     settings: z.array(manifestSetting).max(200).default([]).describe('The settings it adds, in the order the Settings screen shows them'),
@@ -761,8 +777,8 @@ export const manifest = z
     }
     // Only host code can use data and programs, run a host function or a command in the app place.
     if (!m.host) {
-      if (m.asks && (m.asks.data || m.asks.programs.length > 0))
-        context.addIssue({ code: 'custom', path: ['asks'], message: 'Only host code can use data and programs. Add host' });
+      if (m.asks && (m.asks.data || m.asks.programs.length > 0 || m.asks.browser.length > 0))
+        context.addIssue({ code: 'custom', path: ['asks'], message: 'Only host code can use data, programs and browser. Add host' });
       for (const [index, c] of m.commands.entries())
         if (c.places.includes('app'))
           context.addIssue({ code: 'custom', path: ['commands', index, 'places'], message: 'A command in the app place runs in host code. Add host' });

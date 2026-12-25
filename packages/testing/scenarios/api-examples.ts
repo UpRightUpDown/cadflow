@@ -19,6 +19,7 @@ import { tabsClose, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/op
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { elementAddress, workspaceIdOf } from '@cadflow/toolkit/onshape-address';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
+import { answerSignIn, browserStandIn } from '../src/browser.ts';
 import { findPage, type Page } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { poll, Stop } from '../src/poll.ts';
@@ -166,7 +167,10 @@ const host = handlers(true);
 const parts = mkdtempSync(join(tmpdir(), 'cadflow-parts-'));
 writeFileSync(join(parts, 'parts.csv'), 'bolt,4\nnut,8\n');
 
+// The person's browser, where someone signs in to whatever asks.
+const browser = await browserStandIn((asked) => (asked.searchParams.has('redirect_uri') ? answerSignIn(asked, { code: 'acme-code' }) : undefined));
 const app = await launchOnshape({
+  test: { browser: browser.address },
   files: {
     'packages.json': '{ "on": ["acme"] }\n',
     'packages/acme/manifest.json': JSON.stringify(manifest, null, 2),
@@ -351,5 +355,6 @@ try {
     const left = await client.call(commandsRun, cleanup).catch((error: unknown) => ({ result: String(error) }));
     console.log(`  took out what the examples added: ${JSON.stringify(left.result)}`);
   }
+  browser.close();
   await app.quit();
 }

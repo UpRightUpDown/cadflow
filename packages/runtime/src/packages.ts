@@ -20,6 +20,7 @@ import type { Asked, Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { failureOf, OperationError } from './operations.ts';
+import { browserAddress, browserSignIn } from './browser-sign-in.ts';
 import { mayReach, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
 import { Hosts, type HostProcess, type HostSpec, type PickRequest } from './hosts.ts';
 import { chosenFolderProblem, grantsOf, pickedFileProblem, type Guarded } from './package-hosts.ts';
@@ -108,6 +109,8 @@ const ownCommands = (m: Manifest): { id: string; title: string }[] =>
 export interface Desktop {
   /** Opens an HTTP or HTTPS address in a new tab, shows it, and answers the tab's id. */
   openTab(url: string): Promise<number>;
+  /** Opens an address `browserAddress` has checked in the person's own browser. */
+  openBrowser(url: string): Promise<void>;
   /** The ids of the tabs open now. */
   tabs(): number[];
   /** The id of a tab's page, as packages know it, or null for a tab with none yet. */
@@ -119,6 +122,8 @@ export interface Desktop {
 // A package that opens a document as it starts starts again in that tab and opens another, one tab
 // at a time however slowly each loads; so it may have this many it opened open at once.
 const mostTabsOpen = 10;
+// Pages opened in the person's browser cannot be counted or closed, so a package asks for this many a minute.
+const mostBrowserPages = 10;
 
 const header = `// The packages you turned on, by id, in the order they run. The packages screen writes here too.
 {
@@ -151,6 +156,9 @@ export class Packages {
   readonly #settings: Settings;
   // The tabs each package opened, and a mark for each it is opening now, so asking at once opens no more.
   readonly #tabsOpened = new Map<string, Set<number | symbol>>();
+  // When each package asked for a page in the person's browser, within the last minute, and the sign-in each waits on.
+  readonly #browserOpened = new Map<string, number[]>();
+  readonly #signIns = new Map<string, AbortController>();
   readonly #keymap: Keymap;
   readonly #log: (level: Level, source: string, message: string) => void;
   #installed: Installed[] = [];
@@ -289,7 +297,7 @@ export class Packages {
         onBehalfOf(this.#hostPrograms(from), () => this.#runFor(from, command, args, { from: 'host', ...(tab === undefined ? {} : { tab }) })),
       ...(options.hosts?.pick ? { pick: this.#guardPick(options.hosts.pick) } : {}),
       notify: (pkg, text) => this.#notify(pkg, text),
-      serve: (pkg, request) => this.#serve(pkg, request, 'host'),
+      serve: (pkg, request, stopped) => this.#serve(pkg, request, 'host', undefined, stopped),
     });
     // Stops the step of changes in the tab on screen, which takes back what it made, or else the
     // newest task of a package's host that can be canceled, or else ends the newest call running in
@@ -1377,7 +1385,7 @@ ${code}
   }
 
   /** What a package's page code or host code asks of cadflow itself, checked as its own to ask. */
-  async #serve(id: string, request: PackageRequest, from: 'page' | 'host', page?: number): Promise<FunctionAnswer> {
+  async #serve(id: string, request: PackageRequest, from: 'page' | 'host', page?: number, stopped?: AbortSignal): Promise<FunctionAnswer> {
     const declared = (setting: string) => this.#find(id)?.entry.manifest?.settings.find((s) => s.id === setting);
     try {
       switch (request.name) {
@@ -1417,6 +1425,42 @@ ${code}
               asked: { edges, radius, ...(observation ? { observation } : {}) },
             }),
           };
+        }
+        case 'browser.open':
+        case 'browser.signIn': {
+          if (from === 'page' || !stopped) return failure('not-available', `cadflow.${request.name} works in host code, not in page code.`);
+          const manifest = this.#find(id)?.entry.manifest;
+          const desktop = this.#desktop;
+          if (!manifest || !desktop) return failure('not-available', 'cadflow cannot open a browser here.');
+          const url = browserAddress(request.url, manifest.asks?.browser ?? []);
+          const now = Date.now();
+          const recent = (this.#browserOpened.get(id) ?? []).filter((time) => now - time < 60_000);
+          if (recent.length >= mostBrowserPages)
+            return failure(
+              'not-allowed',
+              `${id} asked the browser for ${mostBrowserPages} pages in the last minute, counting any that did not open. Wait before it asks again.`,
+            );
+          this.#browserOpened.set(id, [...recent, now]);
+          const open = async (address: string) => {
+            await desktop.openBrowser(address).catch((error: unknown) => {
+              throw new OperationError('failed', `The browser could not open: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+            });
+            this.#log('info', id, `Opened a page of ${url.hostname} in the person's browser.`);
+          };
+          if (request.name === 'browser.open') {
+            await open(url.href);
+            return { value: null };
+          }
+          // One at a time: a sign-in the person left half done ends as they begin another.
+          this.#signIns.get(id)?.abort();
+          const mine = new AbortController();
+          this.#signIns.set(id, mine);
+          try {
+            const signedIn = await browserSignIn(url, { name: manifest.name, open, signal: AbortSignal.any([mine.signal, stopped]) });
+            return { value: { ...signedIn } };
+          } finally {
+            if (this.#signIns.get(id) === mine) this.#signIns.delete(id);
+          }
         }
         case 'tabs.open': {
           let url: URL;
