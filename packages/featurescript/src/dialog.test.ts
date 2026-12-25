@@ -144,6 +144,18 @@ describe('dialog', () => {
     expect(dialog(feature('definition.on is boolean;').replace('defineFeature', 'defineSheetMetalFeature')).items).toMatchObject([{ id: 'on' }]);
   });
 
+  it('reads a function that is itself annotated as a feature', () => {
+    const text = `${std}annotation { "Feature Type Name" : "Slot" }
+export function slot(context is Context, id is Id, value is map) precondition { value.on is boolean; } {}`;
+    expect(dialog(text)).toMatchObject({ feature: 'slot', title: 'Slot', items: [{ id: 'on' }] });
+  });
+
+  it('does not take an enum of the same name for one from a named import', () => {
+    const { items, notes } = dialog(feature('definition.size is S::Size;', 'S::import(path : "s", version : "1");\nexport enum Size { WRONG }'));
+    expect(items).toMatchObject([{ kind: 'other', type: 'S::Size' }]);
+    expect(notes).toEqual([expect.stringContaining('S::Size')]);
+  });
+
   it('reads the parameters that a predicate from std adds', () => {
     const items = itemsOf('booleanStepTypePredicate(definition);\nbooleanStepScopePredicate(definition);');
     expect(find(items, 'operationType')).toMatchObject({ kind: 'choice', type: 'NewBodyOperationType' });
@@ -208,6 +220,20 @@ describe('dialog', () => {
         `${constants}\nconst t60 = 1;\n${predicates}\npredicate p60(definition is map) { definition.y is boolean; }\n${texts}\nconst s60 = "ab";`,
       ),
     );
+    expect(read.notes).toContainEqual(expect.stringContaining('too much work'));
+  });
+
+  it('stops reading a chain too long for the stack', () => {
+    const chain = Array.from({ length: 3000 }, (_, i) => `predicate p${i}(d is map) { p${i + 1}(d); }`).join('\n');
+    const constants = Array.from({ length: 500 }, (_, i) => `const c${i} = ${'-('.repeat(150)}c${i + 1}${')'.repeat(150)};`).join('\n');
+    const read = dialog(feature('p0(definition);\nif (p0(definition)) { }\nisLength(definition.x, c0);', `${chain}\n${constants}`));
+    expect(read.notes).toContainEqual(expect.stringContaining('too much work'));
+  });
+
+  it('keeps a table made of one long text repeated small enough to draw', () => {
+    const table = Array.from({ length: 40 }, (_, i) => `const t${i} = { "name" : "${'x'.repeat(5000)}", "entries" : { "a" : t${i + 1}, "b" : t${i + 1} } };`);
+    const read = dialog(feature('annotation { "Lookup Table" : t0 }\ndefinition.x is LookupTablePath;', table.join('\n')));
+    expect(JSON.stringify(read).length).toBeLessThan(50_000_000);
     expect(read.notes).toContainEqual(expect.stringContaining('too much work'));
   });
 });

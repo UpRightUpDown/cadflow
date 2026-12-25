@@ -153,7 +153,7 @@ test.each([
   ],
   [body('opPoint(context, id + "a" + "1", {}); opPoint(context, id + "b", {}); opPoint(context, id + "a" + "2", {});'), 'split-id: id + "a" + "2"'],
   // Features
-  [precondition('annotation { "Name" : "Width", "Max" : 4 } definition.width is boolean;'), 'annotation-key: "Max"'],
+  [precondition('annotation { "Name" : "Width", "Filters" : 4 } definition.width is boolean;'), 'annotation-key: "Filters"'],
   [precondition('annotation { "Name" : "Angle °" } definition.angle is boolean;'), 'annotation-ascii: "Angle °"'],
   [feature({ before: 'annotation { "Feature Type Name" : "Bracket" }\nenum Side { LEFT }' }), 'feature-annotation: "Bracket"'],
   [feature().replace('export const bracket', 'const bracket'), 'feature-annotation: bracket'],
@@ -175,6 +175,7 @@ test.each([
   ],
   [body('println(definition.dept);'), 'unknown-key: dept'],
   [logic('definition.dept = 1 * inch;'), 'unknown-parameter: dept'],
+  [logic('println(mapArray([1], function(x) { return x; })); definition.dept = 1 * inch;'), 'unknown-parameter: dept'],
   [precondition('isButton(definition.press);'), 'button: isButton(definition.press)'],
   [logic('if (clickedButton == "pres") println(1);', { precondition: 'isButton(definition.press);' }), 'button: "pres"'],
 ])('%#. finds the mistake', (text, ...expected) => {
@@ -192,7 +193,6 @@ test.each([
   ['the whole id beside a part of it', body('opPoint(context, id, {}); opPoint(context, id + "a", {});')],
   ['ids that are free again', body('opPoint(context, id + "a", {}); abortFeature(context, id + "a"); opPoint(context, id + "a", {});')],
   ['a map with keys it works out', body('opFillet(context, id + "a", mergeMaps({ "entities" : qNothing() }, definition));')],
-  ['a key checked for being there', body('if (definition.old != undefined) println(1);')],
   ['a name that every JavaScript object has', body('const constructor = 1; println(constructor); println(toString(definition));')],
   ['a key read after it was checked for being there', body('if (definition.old != undefined) println(definition.old);')],
   [
@@ -218,10 +218,39 @@ export const plate = defineFeature(function(context is Context, id is Id, defini
     "what a feature's precondition takes from a predicate",
     body('extrude(context, id + "e", { "entities" : qNothing(), "symmetric" : true });').replace('common.fs', 'geometry.fs'),
   ],
+  ['an annotation that another tool reads', precondition('annotation { "Name" : "Width", "Set By" : "size" } definition.width is boolean;')],
+  [
+    'the same id in two models',
+    feature({ before: 'function make(a is Context, b is Context, id is Id) { opPoint(a, id + "p", {}); opPoint(b, id + "p", {}); }' }),
+  ],
+  ['a loop over one thing', body('for (var i in [1]) { opPoint(context, id + "a", {}); println(i); }')],
+  ['a definition set to something else', body('definition = mergeMaps(definition, { "x" ~ 1 : 1 }); println(definition.extra);')],
+  ['a variable that a loop sets', body('var x = 0; for (x in [1 * inch]) { println(x + 1 * inch); }')],
+  ['a key named like the value it is given', feature({ before: 'const width = 1;', body: 'println({ width : width });' })],
+  [
+    'a precondition that no dialog shows',
+    `${head}enum Side { LEFT }
+export const inner = defineFeature(function(context is Context, id is Id, definition is map)
+    precondition { definition.side is Side; if (definition.on) { definition.r is number; } else { definition.r is map; } } {});`,
+  ],
+  [
+    'buttons of two features with one editing logic',
+    logic('if (clickedButton == "press" || clickedButton == "pull") println(1);', { precondition: 'isButton(definition.press);' }) +
+      `\nannotation { "Feature Type Name" : "Plate", "Editing Logic Function" : "bracketLogic" }
+export const plate = defineFeature(function(context is Context, id is Id, definition is map) precondition { isButton(definition.pull); } {});`,
+  ],
   ['a description on two lines', feature({ annotation: ', "Feature Type Description" : "One\ntwo"' })],
   ['editing logic that takes the key off again', logic('definition.dept = 1; println(definition.dept); definition.dept = undefined;')],
 ])('stays silent about %s', (_, text) => {
   expect(found(text)).toEqual([]);
+});
+
+test("a constant from another studio is measured with that studio's names", () => {
+  const text = feature({
+    before: 'import(path : "sizes", version : "1");\nconst SCALE = 2;',
+    body: 'println(SCALE); opFillet(context, id + "a", { "entities" : qNothing(), "radius" : GAP });',
+  });
+  expect(found(text, new Map([['sizes', `${head}const SCALE = 1 * inch;\nexport const GAP = 2 * SCALE;`]]))).toEqual([]);
 });
 
 test('names from studios that are not at hand are not mistakes, and are checked once they are', () => {
@@ -234,6 +263,9 @@ test('names from studios that are not at hand are not mistakes, and are checked 
 test('what a newer std may have is only a warning', () => {
   const text = body('println(BoundingType.NEWEST);');
   expect(check(text)[0]!.level).toBe('error');
+  // The version of another studio is an id, which says nothing about std.
+  const wall = 'import(path : "wall", version : "62653f0a1b2c3d4e5f607182");';
+  expect(check(text.replace(head, `${head}${wall}\n`), new Map([['wall', head]]))[0]!.level).toBe('error');
   const [finding] = check(text.replaceAll('2960', '9999'));
   expect(finding).toMatchObject({ rule: 'enum-value', level: 'warning' });
   expect(finding!.message).toContain(`std ${stdVersion}`);
@@ -255,6 +287,7 @@ test.each([
     'constants made from each other',
     feature({ before: lines(20_000, (i) => `const c${i} = c${i + 1} + c${i + 1};`), precondition: 'isLength(definition.width, c0);' }),
   ],
+  ['many ids and many branches', body(lines(990, (i) => `opPoint(context, id + "p${i}", {});`) + lines(3000, () => 'if (definition.depth > 1 * inch) { }'))],
   ['misspelled names', body(lines(4000, (i) => `opExtrud${i}();`))],
   [
     'calls of a long predicate',

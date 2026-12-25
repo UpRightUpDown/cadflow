@@ -72,6 +72,7 @@ const entry = (annotation: MapLiteral | undefined, name: string) => annotation?.
 interface Given {
   callable: Callable;
   declared: Set<string>;
+  buttons: Set<string>;
   /** Editing logic, whose definition goes back to Onshape. */
   editing: boolean;
   /** False when a feature may have parameters that are not known. */
@@ -88,6 +89,9 @@ interface Shared {
   calls: Map<FunctionDeclaration, string | undefined>;
 }
 
+/** The keys that give something with a dialog its title. */
+const titles = ['Feature Type Name', 'Table Type Name', 'Property Function Name'];
+
 const isPredicate = (found: Found) => ('std' in found ? found.std.kind : found.declaration.kind) === 'predicate';
 
 export function checkFeatures(report: Report): void {
@@ -103,7 +107,7 @@ export function checkFeatures(report: Report): void {
     });
   }
   for (const declaration of studio.source.program.declarations) {
-    const feature = declaration.kind === 'constant' ? featureOf(declaration) : undefined;
+    const feature = featureOf(declaration);
     const titled = entry(declaration.annotation, 'Feature Type Name');
     if (feature === undefined) {
       if (titled !== undefined && declaration.kind !== 'import' && studio.complete && !mayDefine(declaration)) {
@@ -116,11 +120,19 @@ export function checkFeatures(report: Report): void {
       continue;
     }
     if (titled !== undefined && !declaration.exported) {
-      report.add('feature-annotation', feature.name, `Write export before const ${feature.name.text}. Without it, nobody can add this feature.`);
+      report.add(
+        'feature-annotation',
+        feature.name,
+        `Write export before ${declaration.kind === 'function' ? 'function' : 'const'} ${feature.name.text}. Without it, nobody can add this feature.`,
+      );
     }
     checkFeature(report, feature, shared);
   }
-  for (const [definition, given] of shared.given) if (given.complete) definitionKeys(report, definition, given, set);
+  for (const [definition, given] of shared.given) {
+    if (!given.complete) continue;
+    definitionKeys(report, definition, given, set);
+    if (given.editing) clickedButtons(report, given);
+  }
 }
 
 /** Whether a declaration may be a feature made some other way than by calling defineFeature, as some of std's are. */
@@ -134,9 +146,9 @@ function annotations(report: Report, declaration: Declaration): void {
   const read = (annotation: MapLiteral | undefined) => {
     for (const { key } of annotation?.entries ?? []) {
       const name = textKey(key);
-      if (name !== undefined && !annotationKeys.has(name)) {
-        report.add('annotation-key', key, `Onshape knows no annotation "${name}", so it does nothing.${report.didYouMean(name, annotationKeys)}`, 'warning');
-      }
+      // Tools outside Onshape read keys of their own, so only one that looks like a slip counts.
+      const near = name === undefined || annotationKeys.has(name) ? undefined : report.closest(name, annotationKeys);
+      if (near !== undefined) report.add('annotation-key', key, `Onshape knows no annotation "${name}", so it does nothing. Did you mean ${near}?`, 'warning');
     }
     if (annotation === undefined) return;
     walk(annotation, (node) => {
@@ -162,6 +174,8 @@ function checkFeature(report: Report, feature: Feature, shared: Shared): void {
   const reader = new Reader(studio);
   reader.read(feature);
   const { parameters } = reader;
+  // Without a title no dialog shows, and a precondition may then hold any check.
+  if (!titles.some((title) => entry(feature.annotation, title) !== undefined)) return;
 
   const first = new Map<string, DeclaredParameter>();
   for (const parameter of parameters) {
@@ -194,9 +208,8 @@ function checkFeature(report: Report, feature: Feature, shared: Shared): void {
     }
   }
 
-  // Without a title no dialog shows, and a precondition may then hold any check.
   if (entry(feature.annotation, 'Feature Type Name') === undefined) return;
-  const { precondition } = feature.lambda;
+  const { precondition } = feature.callable;
   for (const body of [precondition, ...[...reader.predicates].map((node) => node.body)]) {
     if (body === undefined || seen.has(body) || !isOwn(report, body, feature)) continue;
     seen.add(body);
@@ -206,12 +219,14 @@ function checkFeature(report: Report, feature: Feature, shared: Shared): void {
   const give = (callable: Callable, definition: Name | undefined, editing: boolean) => {
     const local = definition && report.scopes.locals.get(definition);
     if (local === undefined) return;
-    const known = given.get(local) ?? { callable, declared: new Set(), editing, complete: true };
-    for (const name of first.keys()) known.declared.add(name);
+    const known = given.get(local) ?? { callable, declared: new Set(), buttons: new Set(), editing, complete: true };
+    for (const { id, type } of parameters) {
+      if (!id.includes('.')) known.declared.add(id);
+      if (type === 'isButton') known.buttons.add(id);
+    }
     known.complete &&= reader.complete;
     given.set(local, known);
   };
-  const functions = new Map<string, Callable>();
   for (const [key, position] of Object.entries(functionKeys)) {
     const written = entry(feature.annotation, key);
     const name = written && textKey(written);
@@ -225,16 +240,15 @@ function checkFeature(report: Report, feature: Feature, shared: Shared): void {
     const [target] = found;
     const callable = target && 'studio' in target && target.studio === studio ? callableOf(target.declaration) : undefined;
     if (callable === undefined) continue;
-    functions.set(key, callable);
     give(callable, callable.parameters[position]?.name, position === 3);
   }
-  give(feature.lambda, feature.lambda.parameters.find(({ name }) => name.text === feature.definition)?.name, false);
-  if (reader.complete) buttons(report, parameters, functions.get('Editing Logic Function'), entry(feature.annotation, 'Editing Logic Function') !== undefined);
+  give(feature.callable, feature.callable.parameters.find(({ name }) => name.text === feature.definition)?.name, false);
+  if (reader.complete && entry(feature.annotation, 'Editing Logic Function') === undefined) unheardButtons(report, parameters);
 }
 
 /** A predicate's body may be another studio's, whose places are not this file's. */
-function isOwn(report: Report, body: Statement, { lambda }: Feature): boolean {
-  return body === lambda.precondition || [...report.studio.own.values()].flat().some((node) => node.kind === 'predicate' && node.body === body);
+function isOwn(report: Report, body: Statement, { callable }: Feature): boolean {
+  return body === callable.precondition || [...report.studio.own.values()].flat().some((node) => node.kind === 'predicate' && node.body === body);
 }
 
 function callableOf(node: Declaration): Callable | undefined {
@@ -327,8 +341,15 @@ const isUndefined = (node: Expression) => node.kind === 'literal' && node.value 
 
 /** Keys of the definition that no precondition declares: read by mistake, or set in editing logic, which Onshape refuses. */
 function definitionKeys(report: Report, definition: Local, { callable, declared, editing }: Given, set: Set<string>): void {
+  // Once it is set to something else, it may have any key.
+  if (definition.replaced) return;
   // Only when what it returns is the definition it was given, with nothing taken off it since.
-  let returnsIt = editing && !definition.replaced;
+  let returnsIt = editing;
+  walk(callable.body as Block, (node) => {
+    if (node.kind === 'lambda') return false;
+    if (node.kind === 'return' && !(node.value?.kind === 'reference' && report.local(node.value) === definition)) returnsIt = false;
+    return true;
+  });
   const cleared = new Set<string>();
   /** Keys the code itself knows may be missing: it compares them with undefined, or with true, which undefined is not. */
   const optional = new Set<string>();
@@ -346,7 +367,6 @@ function definitionKeys(report: Report, definition: Local, { callable, declared,
         if (side.kind === 'member' && (node.op === '??' || isUndefined(other) || (other.kind === 'literal' && other.value === true)))
           optional.add(side.name.text);
     }
-    if (node.kind === 'return' && !(node.value?.kind === 'reference' && report.local(node.value) === definition)) returnsIt = false;
   });
   walk(callable.body as Block, (node) => {
     if (node.kind !== 'member' || node.target.kind !== 'reference' || report.local(node.target) !== definition) return;
@@ -371,29 +391,27 @@ function definitionKeys(report: Report, definition: Local, { callable, declared,
   });
 }
 
-function buttons(report: Report, parameters: DeclaredParameter[], logic: Callable | undefined, hasLogic: boolean): void {
-  const names = new Map(parameters.filter(({ type }) => type === 'isButton').map((parameter) => [parameter.id, parameter]));
-  if (!hasLogic) {
-    for (const [name, { at }] of names)
-      report.add(
-        'button',
-        at,
-        `Nothing hears the button ${name}. Give the feature an "Editing Logic Function" that checks clickedButton == "${name}".`,
-        'warning',
-      );
+function unheardButtons(report: Report, parameters: DeclaredParameter[]): void {
+  for (const { id, type, at } of parameters) {
+    if (type !== 'isButton') continue;
+    report.add('button', at, `Nothing hears the button ${id}. Give the feature an "Editing Logic Function" that checks clickedButton == "${id}".`, 'warning');
   }
-  const clicked = logic?.parameters.find(({ type }) => type?.name === 'string');
+}
+
+/** Editing logic that waits for a button none of its features has. */
+function clickedButtons(report: Report, { callable, buttons }: Given): void {
+  const clicked = callable.parameters.find(({ type }) => type?.name === 'string');
   const local = clicked && report.scopes.locals.get(clicked.name);
-  if (logic === undefined || local === undefined) return;
-  walk(logic.body as Block, (node) => {
+  if (local === undefined) return;
+  walk(callable.body as Block, (node) => {
     if (node.kind !== 'binary' || (node.op !== '==' && node.op !== '!=')) return;
     for (const [side, other] of [
       [node.left, node.right],
       [node.right, node.left],
     ] as const) {
       const name = textKey(other);
-      if (side.kind !== 'reference' || report.local(side) !== local || name === undefined || name === '' || names.has(name)) continue;
-      report.add('button', other, `The precondition declares no button ${name}, so this is never true.${report.didYouMean(name, names.keys())}`);
+      if (side.kind !== 'reference' || report.local(side) !== local || name === undefined || name === '' || buttons.has(name)) continue;
+      report.add('button', other, `The precondition declares no button ${name}, so this is never true.${report.didYouMean(name, buttons)}`);
     }
   });
 }

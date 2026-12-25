@@ -29,13 +29,22 @@ export type Value = string | number | boolean | undefined | EnumValue | Definiti
 
 /**
  * How much work one reading may still do, and the constants it has worked out. Constants and predicates
- * that each use the next one twice would otherwise double the work at every step.
+ * that each use the next one twice would otherwise double the work at every step, and a long chain of them
+ * would fill the stack.
  */
 export class Work {
   left = 500_000;
-  /** How many constants, each made from the next, are being worked out. */
-  depth = 0;
   readonly constants = new Map<Expression, Value>();
+  private depth = 0;
+
+  /** Runs `read` one level down, or gives `otherwise` when there is no work or no level left. */
+  deeper<T>(read: () => T, otherwise: () => T): T {
+    if (this.left-- <= 0 || this.depth >= 500) return otherwise();
+    this.depth++;
+    const result = read();
+    this.depth--;
+    return result;
+  }
 }
 
 /** What the names in an expression mean: the values of a predicate's parameters, then the file's own names. */
@@ -50,7 +59,13 @@ const units = new Set('unitless meter centimeter millimeter inch foot yard degre
 const longestText = 10_000;
 
 export function evaluate(node: Expression, scope: Scope): Value {
-  if (scope.work.left-- <= 0) return unknown;
+  return scope.work.deeper(
+    () => evaluated(node, scope),
+    () => unknown,
+  );
+}
+
+function evaluated(node: Expression, scope: Scope): Value {
   switch (node.kind) {
     case 'literal':
       return node.value;
@@ -102,14 +117,12 @@ function named(name: string, scope: Scope): Value {
   if (constant === undefined) return unknown;
   const { constants } = scope.work;
   const { value } = constant.node;
-  if (!constants.has(value) && scope.work.depth < 500) {
+  if (!constants.has(value)) {
     // Until it is worked out it is unknown, so a constant that uses itself ends.
     constants.set(value, unknown);
-    scope.work.depth++;
     constants.set(value, evaluate(value, { ...scope, locals: new Map(), names: constant.names }));
-    scope.work.depth--;
   }
-  return constants.has(value) ? constants.get(value) : unknown;
+  return constants.get(value);
 }
 
 export function mapValue(node: MapLiteral, scope: Scope): MapValue {

@@ -9,26 +9,29 @@
 /** @typedef {Field & { kind: 'array' }} ArrayField */
 
 /**
- * What the fields of the dialog, or of one row of an array, are set to, by id.
- * @typedef {{ values: Map<string, unknown>, outer?: Place }} Place
+ * What the fields of the dialog, or of one row of an array, are set to, by id. `last` is the row before a
+ * new one, while the new one is made.
+ * @typedef {{ values: Map<string, unknown>, outer?: Place, last?: Place }} Place
  */
+
+/** What a list of fields shows, in order, and whether an arrow can go beside it. @typedef {{ row: HTMLElement, takes: boolean }[]} Rows */
 
 const units = new Map(
   Object.entries({
-    meter: { size: 1, short: 'm' },
-    centimeter: { size: 0.01, short: 'cm' },
-    millimeter: { size: 0.001, short: 'mm' },
-    inch: { size: 0.0254, short: 'in' },
-    foot: { size: 0.3048, short: 'ft' },
-    yard: { size: 0.9144, short: 'yd' },
-    degree: { size: Math.PI / 180, short: 'deg' },
-    radian: { size: 1, short: 'rad' },
-    unitless: { size: 1, short: '' },
+    meter: { size: 1, short: 'm', of: 'length' },
+    centimeter: { size: 0.01, short: 'cm', of: 'length' },
+    millimeter: { size: 0.001, short: 'mm', of: 'length' },
+    inch: { size: 0.0254, short: 'in', of: 'length' },
+    foot: { size: 0.3048, short: 'ft', of: 'length' },
+    yard: { size: 0.9144, short: 'yd', of: 'length' },
+    degree: { size: Math.PI / 180, short: 'deg', of: 'angle' },
+    radian: { size: 1, short: 'rad', of: 'angle' },
+    unitless: { size: 1, short: '', of: 'number' },
   }),
 );
 
 /** @param {string} name */
-const unit = (name) => units.get(name) ?? { size: 1, short: '' };
+const unit = (name) => units.get(name) ?? { size: 1, short: '', of: 'number' };
 
 /**
  * The value of a field, looked for in the row first and then in what the row is in.
@@ -113,8 +116,11 @@ export function problemWith(field, text, length) {
   const shown = unitOf(field, length);
   const [, number, short] = /^\s*(-?(?:\d+\.?\d*|\.\d+))\s*([a-z]*)\s*$/i.exec(text) ?? [];
   if (number === undefined) return text.trim() === '' ? 'Enter a value.' : undefined;
-  const typed = short === '' ? unit(shown) : [...units.values()].find((each) => each.short === short);
+  const typed = short === '' ? unit(shown) : [...units.values()].find((each) => each.short === short?.toLowerCase());
   if (typed === undefined) return undefined;
+  const { of } = unit(shown);
+  if (typed.of !== of)
+    return of === 'number' ? 'Enter a number without a unit.' : `Enter ${of === 'angle' ? 'an angle' : 'a length'}, such as ${written(1, shown)}.`;
   const value = (Number(number) * typed.size) / unit(shown).size;
   const { min = -Infinity, max = Infinity } = startOf(field, length);
   if (field.quantity === 'integer' && !Number.isInteger(value)) return 'Enter a whole number.';
@@ -186,6 +192,22 @@ function icon(name) {
 
 /** Hints for a checkbox that Onshape draws as an arrow beside the field before it. */
 const flips = new Set(['OPPOSITE_DIRECTION', 'OPPOSITE_DIRECTION_CIRCULAR', 'PRIMARY_AXIS', 'SECONDARY_AXIS']);
+
+/**
+ * The row an arrow goes beside: the last one that shows, if it has a control to go beside.
+ * @param {Rows} rows
+ */
+export function besideWhich(rows) {
+  const last = rows.findLast(({ row }) => !row.hidden);
+  return last?.takes ? last.row : undefined;
+}
+
+/**
+ * What a field starts at. In a new row of an array, a field may take what the row before is set to.
+ * @param {Field} field @param {Place} place @param {unknown} otherwise
+ */
+export const startIn = ({ id, hints }, { last }, otherwise) =>
+  hints.includes('MATCH_LAST_ARRAY_ITEM') && last?.values.has(id) ? last.values.get(id) : otherwise;
 
 /** @param {Item} item */
 const isHidden = (item) => item.kind !== 'group' && item.hints.includes('ALWAYS_HIDDEN');
@@ -282,24 +304,25 @@ class Page {
     for (const item of items) if (item.kind === 'group' && item.drivenBy !== undefined) driven.set(item.drivenBy, item);
     /** @type {Map<Group, Field>} */
     const drivers = new Map();
-    /** The row before, for an arrow that belongs beside its control. @type {HTMLElement | undefined} */
-    let before;
+    /** What came before since the last group, for an arrow that belongs beside a control. @type {Rows} */
+    let before = [];
     for (const item of items) {
       if (item.kind === 'group') {
         into.append(this.group(item, drivers.get(item), place));
-        before = undefined;
+        before = [];
         continue;
       }
       const group = item.kind === 'checkbox' ? driven.get(item.id) : undefined;
       if (group !== undefined && !isHidden(item)) {
         drivers.set(group, item);
-        place.values.set(item.id, item.kind === 'checkbox' && item.default);
+        place.values.set(item.id, startIn(item, place, item.kind === 'checkbox' && item.default));
         continue;
       }
-      const row = this.field(item, place, before);
-      if (isHidden(item) || row === undefined) continue;
+      // A hidden field still has a value, which conditions may read.
+      const row = this.field(item, place, isHidden(item) ? [] : [...before]);
+      if (isHidden(item)) continue;
       into.append(row);
-      before = ['quantity', 'query', 'choice', 'anything', 'text'].includes(item.kind) ? row : undefined;
+      before.push({ row, takes: ['quantity', 'query', 'choice', 'anything', 'text'].includes(item.kind) });
     }
   }
 
@@ -352,28 +375,34 @@ class Page {
   }
 
   /**
-   * One field's row. Undefined when it went into the row before.
-   * @param {Field} field @param {Place} place @param {HTMLElement | undefined} before
-   * @returns {HTMLElement | undefined}
+   * One field's row. An arrow goes beside the control before it when one shows, and its own row then hides.
+   * @param {Field} field @param {Place} place @param {Rows} before
+   * @returns {HTMLElement}
    */
   field(field, place, before) {
     if (field.kind === 'array') return this.array(field, place);
     const name = this.id();
     const isFlip = field.kind === 'checkbox' && field.hints.some((hint) => flips.has(hint));
-    const control = isFlip ? this.flip(field, place) : this.control(field, place, name);
+    const control = isFlip ? this.flip(field, place, name) : this.control(field, place, name);
     if (field.hints.includes('READ_ONLY'))
       for (const each of [control, ...control.querySelectorAll('input, select, button')]) each.setAttribute('disabled', '');
-    if (isFlip && before !== undefined) {
-      this.showWhen(control, field, place);
-      before.querySelector('.control')?.append(control);
-      return undefined;
-    }
     const isWide = field.kind === 'choice' && field.hints.includes('HORIZONTAL_ENUM');
     const row = make('div', { class: isWide || field.kind === 'button' ? 'row wide' : 'row' });
     if (field.kind !== 'button' && !isWide)
       row.append(make('div', { class: 'label' }, make('label', { for: name, id: `${name}l` }, field.label), this.about(field, row)));
-    row.append(make('div', { class: 'control' }, control));
+    const own = make('div', { class: 'control' }, control);
+    row.append(own);
     this.showWhen(row, field, place);
+    if (isFlip) {
+      this.watch(place, () => {
+        const shows = field.shownWhen === undefined || holds(field.shownWhen, place) !== false;
+        const beside = besideWhich(before)?.querySelector('.control') ?? own;
+        control.hidden = !shows;
+        row.hidden = !shows || beside !== own;
+        // Moving it takes the focus off it, so it moves only when it must.
+        if (control.parentElement !== beside) beside.append(control);
+      });
+    }
     return row;
   }
 
@@ -404,7 +433,7 @@ class Page {
   control(field, place, id) {
     switch (field.kind) {
       case 'checkbox':
-        place.values.set(field.id, field.default);
+        place.values.set(field.id, startIn(field, place, field.default));
         return this.toggle(
           field.label,
           () => place.values.get(field.id) === true,
@@ -413,21 +442,23 @@ class Page {
           id,
         );
       case 'choice': {
-        place.values.set(field.id, field.default);
+        const chosen = /** @type {string | undefined} */ (startIn(field, place, field.default));
+        place.values.set(field.id, chosen);
         /** @type {[string, string][]} */
         const options = field.options.map(({ value, label }) => [value, label]);
         const choose = (/** @type {string} */ value) => this.set(place, field.id, value);
-        if (field.hints.includes('HORIZONTAL_ENUM')) return this.segments(field.label, field.default ?? '', options, choose);
-        return this.select(options, field.default, choose, { id });
+        if (field.hints.includes('HORIZONTAL_ENUM')) return this.segments(field.label, chosen ?? '', options, choose);
+        return this.select(options, chosen, choose, { id });
       }
       case 'quantity':
         return this.quantity(field, place, id);
       case 'text':
       case 'anything': {
-        place.values.set(field.id, field.default);
+        const start = String(startIn(field, place, field.default));
+        place.values.set(field.id, start);
         const input = make('input', { id, type: 'text', autocomplete: 'off', placeholder: field.kind === 'anything' ? 'Any value' : undefined });
         if (field.kind === 'text' && field.maxLength !== undefined && field.maxLength >= 0) input.maxLength = field.maxLength;
-        input.value = field.default;
+        input.value = start;
         input.addEventListener('input', () => this.set(place, field.id, input.value));
         return input;
       }
@@ -450,7 +481,10 @@ class Page {
   quantity(field, place, id) {
     const input = make('input', { id, type: 'text', autocomplete: 'off', inputmode: 'text' });
     const error = make('div', { class: 'error', id: `${id}e`, hidden: true });
-    let touched = false;
+    const first = startOf(field, this.length).start;
+    input.value = String(startIn(field, place, first));
+    let touched = input.value !== first;
+    let checkedIn = this.length;
     const check = () => {
       const problem = problemWith(field, input.value, this.length);
       error.textContent = problem ?? '';
@@ -464,9 +498,14 @@ class Page {
       this.set(place, field.id, input.value);
     });
     input.addEventListener('change', check);
-    place.values.set(field.id, startOf(field, this.length).start);
+    place.values.set(field.id, input.value);
     this.watch(place, () => {
-      if (touched) return;
+      if (touched) {
+        // A number without a unit, and the limits in a message, follow the unit shown.
+        if (checkedIn !== this.length) check();
+        checkedIn = this.length;
+        return;
+      }
       input.value = startOf(field, this.length).start;
       place.values.set(field.id, input.value);
     });
@@ -524,10 +563,10 @@ class Page {
     return button;
   }
 
-  /** @param {Field & { kind: 'checkbox' }} field @param {Place} place */
-  flip(field, place) {
-    place.values.set(field.id, field.default);
-    const button = make('button', { type: 'button', class: 'flip' }, icon('flip'), make('span', { class: 'tip' }, field.label));
+  /** @param {Field & { kind: 'checkbox' }} field @param {Place} place @param {string} id */
+  flip(field, place, id) {
+    place.values.set(field.id, startIn(field, place, field.default));
+    const button = make('button', { type: 'button', class: 'flip', id }, icon('flip'), make('span', { class: 'tip' }, field.label));
     button.addEventListener('click', () => this.set(place, field.id, place.values.get(field.id) !== true));
     this.watch(place, () => button.setAttribute('aria-pressed', String(place.values.get(field.id) === true)));
     return button;
@@ -544,7 +583,7 @@ class Page {
     const shown = [];
     const append = () => {
       /** @type {Place} */
-      const row = { values: new Map(), outer: place };
+      const row = { values: new Map(), outer: place, last: shown.at(-1) };
       const heading = make('span', { class: 'label' });
       const remove = make('button', { type: 'button', class: 'small' }, icon('close'));
       const body = make('div', { class: 'items' });
@@ -557,6 +596,7 @@ class Page {
         this.refresh();
       });
       this.items(field.items, row, body);
+      delete row.last;
       this.watch(row, () => {
         const label = rowLabel(field, row, shown.indexOf(row) + 1);
         heading.textContent = label;

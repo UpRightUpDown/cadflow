@@ -3,6 +3,7 @@ import { type Call, type Expression, type MapLiteral, walk } from './ast.ts';
 import type { Report } from './report.ts';
 import { mapGiven } from './scopes.ts';
 import type { StdParameter } from './std.ts';
+import type { Studio } from './studio.ts';
 
 /**
  * What a call must have in its map, for the operations agents and people use most. The doc comments of
@@ -57,39 +58,43 @@ export function checkCalls(report: Report): void {
   const measured = new Map<Expression, Measure | undefined>();
   let depth = 0;
 
-  /** Whether a value is a plain number, a length or an angle, when its text alone tells. A vector is as its parts are. */
-  const measure = (node: Expression): Measure | undefined => {
+  /**
+   * Whether a value is a plain number, a length or an angle, when its text alone tells. A vector is as its
+   * parts are. `studio` is the one the value is written in, whose names it uses.
+   */
+  const measure = (node: Expression, studio = report.studio): Measure | undefined => {
     if (!measured.has(node) && depth < deepest) {
       // Until it is worked out it is unknown, so a constant that uses itself ends.
       measured.set(node, undefined);
       depth++;
-      measured.set(node, work(node));
+      measured.set(node, work(node, studio));
       depth--;
     }
     return measured.get(node);
   };
-  const work = (node: Expression): Measure | undefined => {
+  const work = (node: Expression, studio: Studio): Measure | undefined => {
     switch (node.kind) {
       case 'literal':
         return typeof node.value === 'number' ? 'number' : undefined;
       case 'unary':
-        return node.op === '-' || node.op === '+' ? measure(node.operand) : undefined;
+        return node.op === '-' || node.op === '+' ? measure(node.operand, studio) : undefined;
       case 'reference': {
         const local = report.local(node);
-        if (local !== undefined) return local.value !== undefined && !local.changed ? measure(local.value) : undefined;
-        const [found] = report.global(node);
+        if (local !== undefined) return local.value !== undefined && !local.changed ? measure(local.value, studio) : undefined;
+        const [found] = report.global(node, studio);
         if (found === undefined) return undefined;
         if ('std' in found) return found.std.kind === 'constant' && Object.hasOwn(units, node.name) ? units[node.name] : undefined;
-        return found.declaration.kind === 'constant' ? measure(found.declaration.value) : undefined;
+        return found.declaration.kind === 'constant' ? measure(found.declaration.value, found.studio) : undefined;
       }
       case 'call': {
-        if (node.callee.kind !== 'reference' || node.callee.name !== 'vector' || !report.global(node.callee).every((found) => 'std' in found)) return undefined;
-        const parts = node.args.map(measure);
+        const { callee } = node;
+        if (callee.kind !== 'reference' || callee.name !== 'vector' || !report.global(callee, studio).every((found) => 'std' in found)) return undefined;
+        const parts = node.args.map((arg) => measure(arg, studio));
         return parts.includes('number') ? 'number' : parts.every((part) => part === 'length') ? 'length' : undefined;
       }
       case 'binary': {
-        const left = measure(node.left);
-        const right = measure(node.right);
+        const left = measure(node.left, studio);
+        const right = measure(node.right, studio);
         if (left === undefined || right === undefined) return undefined;
         if (node.op === '+' || node.op === '-') return left === right ? left : undefined;
         if (node.op === '*') return left === 'number' ? right : right === 'number' ? left : undefined;

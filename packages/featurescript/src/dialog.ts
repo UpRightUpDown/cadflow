@@ -1,6 +1,6 @@
 // Reads a feature's dialog from its precondition and annotations, as Onshape does: without running
 // anything. The rules follow FRCDesignApp's dialog reader (MIT, Alex Kempen; see ../NOTICE.md).
-import type { ConstantDeclaration, Expression, FunctionDeclaration, Lambda, MapLiteral, Name, Statement } from './ast.ts';
+import type { Declaration, Expression, FunctionDeclaration, Lambda, MapLiteral, Name, Statement, TypeName } from './ast.ts';
 import type { Span } from './scanner.ts';
 import { Studio, type Studios } from './studio.ts';
 import { callScope, Definition, enumOptions, EnumValue, evaluate, type MapValue, mapValue, type Scope, type Value, Work } from './values.ts';
@@ -80,28 +80,30 @@ export interface Dialog {
   notes: string[];
 }
 
-/** A `defineFeature` call, or another that makes something with a dialog. */
+/** A `defineFeature` call or another that makes something with a dialog, or a function annotated as a feature. */
 export interface Feature {
   name: Name;
   annotation?: MapLiteral;
-  lambda: Lambda;
-  /** What the lambda calls its definition. */
+  /** The function with the precondition. */
+  callable: Lambda | FunctionDeclaration;
+  /** What it calls its definition. */
   definition: string;
 }
 
 const definers = new Set(['defineFeature', 'defineSheetMetalFeature', 'defineTable', 'defineComputedPartProperty']);
 
-/** The feature a constant holds, if it holds one. */
-export function featureOf({ name, annotation, value }: ConstantDeclaration): Feature | undefined {
-  if (value.kind !== 'call' || value.callee.kind !== 'reference' || !definers.has(value.callee.name)) return undefined;
-  const [lambda] = value.args;
-  if (lambda?.kind !== 'lambda') return undefined;
-  const definition = lambda.parameters.findLast(({ type }) => type === undefined || type.name === 'map')?.name.text ?? 'definition';
-  return { name, lambda, definition, ...(annotation && { annotation }) };
-}
-
-function featuresOf(studio: Studio): Feature[] {
-  return studio.source.program.declarations.flatMap((node) => (node.kind === 'constant' && featureOf(node)) || []);
+/** The feature a declaration makes, if it makes one. */
+export function featureOf(node: Declaration): Feature | undefined {
+  let callable: Expression | FunctionDeclaration | undefined;
+  if (node.kind === 'constant' && node.value.kind === 'call' && node.value.callee.kind === 'reference' && definers.has(node.value.callee.name)) {
+    [callable] = node.value.args;
+  } else if (node.kind === 'function' && node.precondition !== undefined) {
+    const isTitled = node.annotation?.entries.some(({ key }) => key.kind === 'literal' && key.value === 'Feature Type Name');
+    if (isTitled) callable = node;
+  }
+  if (callable === undefined || !('parameters' in callable) || !('name' in node)) return undefined;
+  const definition = callable.parameters.findLast(({ type }) => type === undefined || type.name === 'map')?.name.text ?? 'definition';
+  return { name: node.name, callable, definition, ...(node.annotation && { annotation: node.annotation }) };
 }
 
 /** A parameter a precondition declares, directly or through a predicate. */
@@ -124,6 +126,8 @@ const declarers: Record<string, 'length' | 'angle' | 'integer' | 'real' | 'anyth
 };
 
 const mostFields = 2000;
+
+const typeText = ({ namespace, name }: TypeName) => (namespace === undefined ? name : `${namespace}::${name}`);
 
 const plainText = (value: Value) => (typeof value === 'string' ? value : undefined);
 
@@ -166,6 +170,8 @@ export class Reader {
   private readonly arrays = new Map<string, { items: Item[]; conditions: Set<string> }>();
   /** Predicates being read, so one that calls itself ends. */
   private readonly inside = new Set<unknown>();
+  /** How many letters of labels and choices may still be read. Constants can repeat a long one without end. */
+  private letters = 20_000_000;
 
   constructor(studio: Studio) {
     this.studio = studio;
@@ -178,12 +184,11 @@ export class Reader {
     const annotation = feature.annotation ? mapValue(feature.annotation, constants) : new Map<string, Value>();
 
     const items: Item[] = [];
-    if (feature.lambda.precondition) this.statement(feature.lambda.precondition, { scope, conditions: [], outer: [], into: items, text });
+    if (feature.callable.precondition) this.statement(feature.callable.precondition, { scope, conditions: [], outer: [], into: items, text });
 
     const logic = plainText(annotation.get('Editing Logic Function'));
     if (logic !== undefined) this.notes.add(`${logic} runs in Onshape as the dialog changes, and can set values. It does not run here.`);
-    if (this.work.left <= 0) this.complete = false;
-    if (this.work.left <= 0) this.notes.add('This precondition takes too much work to read, so some of it is left out.');
+    if (this.work.left <= 0 || this.letters <= 0) this.leftOut();
     const description = plainText(annotation.get('Feature Type Description'));
     return {
       feature: feature.name.text,
@@ -195,8 +200,24 @@ export class Reader {
     };
   }
 
+  private leftOut(): void {
+    this.complete = false;
+    this.notes.add('This precondition takes too much work to read, so some of it is left out.');
+  }
+
+  /** The part of a list whose texts still fit. */
+  private fitting<T>(list: T[], textOf: (item: T) => string): T[] {
+    return list.filter((item) => (this.letters -= textOf(item).length + 1) > 0);
+  }
+
   private statement(node: Statement, place: Place): void {
-    if (this.work.left-- <= 0) return;
+    this.work.deeper(
+      () => this.readStatement(node, place),
+      () => this.leftOut(),
+    );
+  }
+
+  private readStatement(node: Statement, place: Place): void {
     const { scope } = place;
     switch (node.kind) {
       case 'block': {
@@ -257,7 +278,7 @@ export class Reader {
   private declaration(node: Expression, annotated: MapLiteral | undefined, statement: Span, place: Place): void {
     const at = place.at ?? { start: statement.start, end: statement.end };
     if (node.kind === 'is') {
-      this.addField(node.value, node.type.name, annotated, at, place, undefined);
+      this.addField(node.value, typeText(node.type), annotated, at, place, undefined);
       return;
     }
     if (node.kind !== 'call' || node.callee.kind !== 'reference') return;
@@ -292,6 +313,7 @@ export class Reader {
       return;
     }
     this.parameters.push({ id, type, at });
+    if (this.letters <= 0) return;
     if (this.parameters.length > mostFields) {
       this.notes.add(`Only the first ${mostFields} parameters are shown.`);
       return;
@@ -309,6 +331,7 @@ export class Reader {
       hints,
       ...shownWhen(place.conditions),
     };
+    this.letters -= base.label.length + (description?.length ?? 0);
     const bounds = boundsNode === undefined ? {} : boundsOf(evaluate(boundsNode, scope));
     if (boundsNode !== undefined && Object.keys(bounds).length === 0) {
       this.notes.add(`cadflow cannot work out the bounds of ${base.label}, so it starts empty: ${written(boundsNode, place)}`);
@@ -353,11 +376,12 @@ export class Reader {
     }
     const enumeration = scope.names.enumeration(type);
     if (enumeration === undefined) {
-      if (scope.names instanceof Studio && !scope.names.complete) this.notes.add(`${type} is not in what cadflow was given, so its choices are missing.`);
+      if ((scope.names instanceof Studio && !scope.names.complete) || type.includes('::'))
+        this.notes.add(`${type} is not in what cadflow was given, so its choices are missing.`);
       return { kind: 'other', type };
     }
-    const all = enumOptions(enumeration, scope);
-    const options = all.filter(({ hidden }) => !hidden).map(({ value, label }) => ({ value, label }));
+    const shown = enumOptions(enumeration, scope).filter(({ hidden }) => !hidden);
+    const options = this.fitting(shown, ({ label }) => label).map(({ value, label }) => ({ value, label }));
     const chosen = fallback instanceof EnumValue ? fallback.name : options[0]?.value;
     return { kind: 'choice', type, options, ...(chosen !== undefined && { default: chosen }) };
   }
@@ -367,13 +391,17 @@ export class Reader {
     const entries = value.get('entries');
     if (!(entries instanceof Map)) return undefined;
     const options: LookupLevel['options'] = [];
-    for (const [name, inner] of entries) {
-      if (this.work.left-- <= 0) break;
-      const next = this.lookupLevel(inner);
+    for (const [name, inner] of this.fitting([...entries], ([key]) => key)) {
+      const next = this.work.deeper(
+        () => this.lookupLevel(inner),
+        () => undefined,
+      );
       options.push({ value: name, ...(next && { next }) });
     }
     const chosen = plainText(value.get('default'));
-    return { label: plainText(value.get('displayName')) ?? plainText(value.get('name')) ?? '', ...(chosen !== undefined && { default: chosen }), options };
+    const label = plainText(value.get('displayName')) ?? plainText(value.get('name')) ?? '';
+    this.letters -= label.length;
+    return { label, ...(chosen !== undefined && { default: chosen }), options };
   }
 
   /** The id of the parameter an expression reads, such as `definition.depth`. */
@@ -392,8 +420,17 @@ export class Reader {
   }
 
   private condition(node: Expression, place: Place): Condition | boolean {
+    return this.work.deeper(
+      () => this.conditionOf(node, place),
+      () => {
+        this.leftOut();
+        return { is: 'unknown', text: '' };
+      },
+    );
+  }
+
+  private conditionOf(node: Expression, place: Place): Condition | boolean {
     const { scope } = place;
-    if (this.work.left-- <= 0) return this.undecided(node, place);
     const value = evaluate(node, scope);
     if (typeof value === 'boolean') return value;
     const id = this.readParameter(node, place);
@@ -479,7 +516,7 @@ function boundsOf(value: Value): Bounds {
  */
 export function dialog(text: string, feature?: string, studios?: Studios): Dialog {
   const studio = Studio.open(text, studios);
-  const features = featuresOf(studio);
+  const features = studio.source.program.declarations.flatMap((node) => featureOf(node) ?? []);
   const dialogs = features.map((each) => ({ each, read: () => new Reader(studio).read(each) }));
   if (features.length === 0)
     throw new Error('This text holds no feature. A feature is a constant set to defineFeature(function(...) precondition { ... } { ... }).');

@@ -160,7 +160,12 @@ class Walker implements Scopes {
       case 'forIn':
         this.expression(node.of);
         this.inside(new Map(), () => {
-          if (node.declared) for (const name of [node.key, node.name]) if (name) this.add({ name, kind: 'loop' });
+          for (const name of [node.key, node.name]) {
+            if (name === undefined) continue;
+            const local = node.declared ? undefined : this.find(name.text);
+            if (node.declared) this.add({ name, kind: 'loop' });
+            else if (local) local.changed = local.replaced = true;
+          }
           this.statement(node.body);
         });
         return;

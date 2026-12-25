@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Dialog, Field } from './dialog.ts';
-import { holds, problemWith, rowLabel, startOf } from './mockup-page.js';
+import { besideWhich, holds, problemWith, rowLabel, startIn, startOf } from './mockup-page.js';
 import { mockup } from './mockup.ts';
 
 const dialogWith = (text: string): Dialog => ({
@@ -64,7 +64,31 @@ test('a value outside the limits says what fits, and an expression is let throug
   expect(problemWith(length, '11', 'inch')).toBe('Enter 10 in or less.');
   expect(problemWith(length, '-1 mm', 'inch')).toBe('Enter 0 in or more.');
   expect(problemWith(length, '#width / 2', 'inch')).toBeUndefined();
-  expect(problemWith({ ...length, quantity: 'integer', bounds: { unitless: { default: 2, min: 1 } } }, '1.5', 'inch')).toBe('Enter a whole number.');
+  expect(problemWith(length, '100 IN', 'inch')).toBe('Enter 10 in or less.');
+  expect(problemWith(length, '1 rad', 'inch')).toBe('Enter a length, such as 1 in.');
+  const count = { ...length, quantity: 'integer', bounds: { unitless: { default: 2, min: 1 } } } as const;
+  expect(problemWith(count, '1.5', 'inch')).toBe('Enter a whole number.');
+  expect(problemWith(count, '5000 mm', 'inch')).toBe('Enter a number without a unit.');
+});
+
+const rowThat = (hidden: boolean) => ({ hidden }) as HTMLElement;
+
+// std's Plane has an offset or an angle, then the arrow for whichever shows.
+test('an arrow goes beside the last row that shows, or in a row of its own', () => {
+  const [offset, angle, box] = [rowThat(false), rowThat(true), rowThat(false)];
+  const rows = [
+    { row: offset, takes: true },
+    { row: angle, takes: true },
+  ];
+  expect(besideWhich(rows)).toBe(offset);
+  expect(besideWhich([{ row: angle, takes: true }])).toBeUndefined();
+  expect(besideWhich([...rows, { row: box, takes: false }])).toBeUndefined();
+});
+
+test('a field of a new row starts as the row before is set, when its hint says so', () => {
+  const place = { values: new Map(), last: { values: new Map([['depth', '3 in']]) } };
+  expect(startIn(length, place, '1 in')).toBe('1 in');
+  expect(startIn({ ...length, hints: ['MATCH_LAST_ARRAY_ITEM'] }, place, '1 in')).toBe('3 in');
 });
 
 test("a row is named by the feature's own template, without what is empty", () => {

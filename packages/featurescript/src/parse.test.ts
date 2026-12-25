@@ -94,6 +94,12 @@ export enum Side { annotation { "Name" : "Left side" } LEFT, RIGHT }`);
     expect(parse(text).program.declarations.at(-1)).toMatchObject({ kind: 'constant', name: { text: 'y' } });
   });
 
+  it('reads what follows a version line that does not end', () => {
+    const text = 'FeatureScript 2960 export const x = 1;';
+    expect(problems(text)).toEqual(['1:19 Add ; after the version line.']);
+    expect(parse(text).program.declarations).toMatchObject([{ name: { text: 'x' } }]);
+  });
+
   it('says which { never closes, and still reads what follows', () => {
     const text = 'function f()\n{\n    if (true) {\n        g();\n}\n\nannotation { "Feature Type Name" : "A" }\nexport const a = 1;';
     expect(problems(text)).toEqual(['2:1 This { never closes. Add the } that ends it.']);
@@ -112,6 +118,8 @@ export enum Side { annotation { "Name" : "Left side" } LEFT, RIGHT }`);
     ['var a = 5mm;', '5 * mm'],
     ['var a = `x`;', 'Join text with ~'],
     ['if (a = b) {}', 'Compare with =='],
+    ['for (let i = 0; i < 3; i += 1) {}', 'no let'],
+    ['for (let a in b) {}', 'no let'],
     ['switch (a) { case 1: break; }', 'no case'],
     ['if (a) {} elif (b) {}', 'Write else if'],
     ['var map = {};', 'built-in type'],

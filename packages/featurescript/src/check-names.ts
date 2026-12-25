@@ -96,9 +96,11 @@ export function checkNames(report: Report): void {
           );
         }
       } else if (node.kind === 'map') {
-        for (const { key, bare } of node.entries) {
+        for (const { key, value, bare } of node.entries) {
           if (!bare || key.kind !== 'literal' || typeof key.value !== 'string') continue;
           const { value: name } = key;
+          // As in { size : size }, where the key is the text on purpose.
+          if (value.kind === 'reference' && value.name === name) continue;
           if (studio.find(name).some((found) => kindOf(found) === 'constant')) {
             report.add('bare-key', key, `This key is the text "${name}", not the value of ${name}. Write (${name}) for the value.`, 'warning');
           }
@@ -172,7 +174,7 @@ function duplicates(report: Report): void {
 }
 
 const parameterTypes = (node: NamedDeclaration): string | undefined =>
-  'parameters' in node ? node.parameters.map(({ type }) => `${type?.name ?? ''},`).join('') : undefined;
+  'parameters' in node ? node.parameters.map(({ type }) => `${type?.namespace ?? ''}::${type?.name ?? ''},`).join('') : undefined;
 
 function enumValue(report: Report, target: Expression, name: { text: string; start: number; end: number }, seen: Set<Expression>): void {
   if (seen.has(target)) return;

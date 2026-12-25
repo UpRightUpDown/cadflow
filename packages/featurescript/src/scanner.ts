@@ -72,6 +72,8 @@ export function scan(text: string): Scan {
   const unclosed: Scan['unclosed'] = [];
   let at = 0;
   let stringUnclosed = false;
+  /** Where the line ends, kept as long as it is ahead, so one long line is searched only once. */
+  let lineEnd = -1;
   const push = (kind: TokenKind, end: number) => {
     tokens.push({ kind, text: text.slice(at, end), start: at, end });
     at = end;
@@ -91,8 +93,8 @@ export function scan(text: string): Scan {
     } else if (char === '"' || char === "'") {
       // A string may hold line breaks. Once one never closes, each ends with its line, so the rest
       // of the file is still checked and the end of the file is looked for only once.
-      const line = text.indexOf('\n', at);
-      const lineEnd = line === -1 ? text.length : line;
+      if (lineEnd < at) lineEnd = text.indexOf('\n', at);
+      if (lineEnd === -1) lineEnd = text.length;
       let end = stringEnd(text, at, stringUnclosed ? lineEnd : text.length);
       if (end === null) {
         stringUnclosed = true;

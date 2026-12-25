@@ -8,6 +8,8 @@ import type { Local } from './scopes.ts';
 /** An id: the parameter it starts from, the texts added to it, and whether something unknown follows. */
 interface Id {
   root: Local;
+  /** The model the operation is made in. Ids in one have nothing to do with those in another. */
+  context?: Local;
   parts: string[];
   dynamic: boolean;
 }
@@ -30,12 +32,6 @@ interface Callable {
 }
 
 const start = (): State => ({ used: new Map(), parents: new Set(), interrupted: new Map(), ended: false });
-const copy = (state: State): State => ({
-  used: new Map(state.used),
-  parents: new Set(state.parents),
-  interrupted: new Map(state.interrupted),
-  ended: state.ended,
-});
 
 /** What holds whichever way the code went. */
 function either(a: State, b: State): State {
@@ -50,9 +46,11 @@ function either(a: State, b: State): State {
 }
 
 const text = ({ parts }: Id) => (parts.length === 0 ? 'id' : `id + ${parts.map((part) => JSON.stringify(part)).join(' + ')}`);
-const keyOf = (id: Id, length = id.parts.length) => JSON.stringify([id.root.name.start, ...id.parts.slice(0, length)]);
+const modelOf = (id: Id) => `[${id.context?.name.start},`;
+const keyOf = (id: Id, length = id.parts.length) => modelOf(id) + JSON.stringify([id.root.name.start, ...id.parts.slice(0, length)]);
 
-const mostIds = 1000;
+/** How many ids one function's branches may copy before the reading of it stops. */
+const mostCopied = 1_000_000;
 
 /** A std function that adds an operation to the model under its id. */
 const isOperation = (name: string) => /^op[A-Z]/.test(name) || name === 'newSketch' || name === 'newSketchOnPlane';
@@ -76,11 +74,12 @@ class Path {
   private readonly tell: boolean;
   private state = start();
   private ids = new Map<Local, Id>();
-  /** The model this function was given. Ids in another, which code may make, have nothing to do with these. */
+  /** The models this function was given. Those that code makes itself are not followed. */
   private contexts = new Set<Local>();
   /** What holds at every return so far. */
   private returned: State | undefined;
   private secondRound = false;
+  private copied = 0;
 
   constructor(report: Report, certain: Map<Callable, boolean>, tell: boolean) {
     this.report = report;
@@ -96,19 +95,29 @@ class Path {
       if (type?.name === 'Context') this.contexts.add(local);
     }
     if (this.ids.size === 0) return;
-    const one = this.ids.size === 1;
+    const one = this.ids.size === 1 && this.contexts.size === 1;
     if (callable.body.kind === 'block') this.statement(callable.body as Block);
     else this.expression(callable.body as Expression);
     this.leave();
-    this.certain.set(callable, one && this.returned !== undefined && this.returned.used.size > 0);
+    this.certain.set(callable, one && !this.gaveUp && this.returned !== undefined && this.returned.used.size > 0);
+  }
+
+  private get gaveUp(): boolean {
+    return this.copied > mostCopied;
+  }
+
+  /** Every branch copies what came before it, so many ids and many branches together would take forever. */
+  private copy({ used, parents, interrupted, ended }: State): State {
+    this.copied += used.size + parents.size + 1;
+    return { used: new Map(used), parents: new Set(parents), interrupted: new Map(interrupted), ended };
   }
 
   private leave(): void {
-    if (!this.state.ended) this.returned = this.returned === undefined ? copy(this.state) : either(this.returned, this.state);
+    if (!this.state.ended) this.returned = this.returned === undefined ? this.copy(this.state) : either(this.returned, this.copy(this.state));
   }
 
   private statement(node: Statement): void {
-    if (this.state.ended) return;
+    if (this.state.ended || this.gaveUp) return;
     switch (node.kind) {
       case 'block':
         for (const each of node.statements) this.statement(each);
@@ -123,7 +132,7 @@ class Path {
       }
       case 'if': {
         this.expression(node.condition);
-        const before = copy(this.state);
+        const before = this.copy(this.state);
         this.statement(node.whenTrue);
         const after = this.state;
         this.state = before;
@@ -137,11 +146,12 @@ class Path {
         if (node.kind === 'for' && node.init) this.statement(node.init);
         if (node.kind === 'forIn') this.expression(node.of);
         else if (node.condition) this.expression(node.condition);
-        const before = copy(this.state);
+        const before = this.copy(this.state);
         // Twice, as the second time round meets the ids of the first. Loops inside then go round once: twice
         // at every level would double the work at every level.
         this.statement(node.body);
-        if (!this.secondRound && !leaves(node.body)) {
+        const once = leaves(node.body) || (node.kind === 'forIn' && node.of.kind === 'array' && node.of.items.length < 2);
+        if (!this.secondRound && !once) {
           this.secondRound = true;
           this.statement(node.body);
           this.secondRound = false;
@@ -150,10 +160,10 @@ class Path {
         return;
       }
       case 'try': {
-        const before = copy(this.state);
+        const before = this.copy(this.state);
         this.statement(node.body);
         const after = this.state;
-        this.state = copy(before);
+        this.state = this.copy(before);
         if (node.handler) this.statement(node.handler);
         this.state = either(either(after, this.state), before);
         return;
@@ -181,7 +191,7 @@ class Path {
       case 'attempt':
       case 'ternary':
       case 'switch': {
-        const before = copy(this.state);
+        const before = this.copy(this.state);
         for (const child of node.kind === 'ternary' ? [node.condition] : node.kind === 'switch' ? [node.subject] : [node.value]) this.expression(child);
         if (node.kind === 'attempt') this.state = before;
         return;
@@ -216,7 +226,7 @@ class Path {
     for (const arg of node.args) {
       const id = this.id(arg);
       if (id !== undefined) {
-        this.operation(node, arg, id, helper);
+        this.operation(node, arg, { ...id, context: local }, helper);
         return;
       }
     }
@@ -249,14 +259,15 @@ class Path {
       }
     }
     const mine = new Set(lengths.map((length) => keyOf(id, length)));
-    for (const parent of state.parents) if (!mine.has(parent) && !state.interrupted.has(parent)) state.interrupted.set(parent, node);
+    for (const parent of state.parents)
+      if (parent.startsWith(modelOf(id)) && !mine.has(parent) && !state.interrupted.has(parent)) state.interrupted.set(parent, node);
     for (const parent of mine) {
       state.parents.add(parent);
       state.interrupted.delete(parent);
     }
+    // Each operation also goes through every id so far.
+    this.copied += state.parents.size;
     if (!id.dynamic) state.used.set(own, node);
-    // Every branch copies what came before it, so a function with this many ids is read no further.
-    if (state.parents.size > mostIds) state.ended = true;
   }
 
   private say(rule: string, at: Expression, message: string): void {

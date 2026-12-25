@@ -5,6 +5,7 @@ import type { Dialog } from './dialog.ts';
 import pageStyle from './mockup-page.css?raw';
 import pageScript from './mockup-page.js?raw';
 
+// Run from source, Node loads `?raw` imports only after packages/control's build.ts has taught it to.
 // A browser reads every line end in a page as \n, so a hash must be of that text.
 const lines = (text: string) => text.replaceAll('\r\n', '\n');
 const script = lines(pageScript);

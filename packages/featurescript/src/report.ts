@@ -3,7 +3,7 @@ import type { Expression, Reference } from './ast.ts';
 import type { Position, Span } from './scanner.ts';
 import { type Local, resolve, type Scopes } from './scopes.ts';
 import { stdVersion } from './std.ts';
-import type { Found, Studio } from './studio.ts';
+import { type Found, stdModule, type Studio } from './studio.ts';
 
 export interface Finding extends Position {
   rule: string;
@@ -31,7 +31,9 @@ export class Report {
     this.studio = studio;
     const { program } = studio.source;
     this.scopes = resolve(program.declarations);
-    const versions = [program.version?.number, ...studio.imports.map(({ version }) => version)].map((version) => Number.parseFloat(version ?? ''));
+    // Another studio's version is an id, not a number.
+    const std = studio.imports.filter((node) => stdModule(node) !== undefined);
+    const versions = [program.version?.number, ...std.map(({ version }) => version)].map((version) => Number.parseFloat(version ?? ''));
     this.newer = versions.some((version) => version > stdVersion);
     this.older = versions.some((version) => version < stdVersion);
   }
@@ -65,10 +67,10 @@ export class Report {
     return this.scopes.meaning.get(node);
   }
 
-  /** What a reference to a top-level name means, or nothing for a local or a name from a namespace. */
-  global(node: Expression): Found[] {
+  /** What a reference to a top-level name means in the studio it is written in, or nothing for a local or a name from a namespace. */
+  global(node: Expression, studio = this.studio): Found[] {
     if (node.kind !== 'reference' || node.namespace !== undefined || this.scopes.meaning.has(node)) return [];
-    return this.studio.find(node.name);
+    return studio.find(node.name);
   }
 
   /** The name closest to a misspelled one, if one is close. */

@@ -187,7 +187,7 @@ class Parser {
       }
     };
     for (const part of Object.values(node)) measure(part);
-    if (height >= deepest) this.fail('This is nested too deeply to read. Split it up.', { start, end: this.previous.end });
+    if (height >= deepest) this.fail('This is too long, or nested too deeply, to read. Split it up.', { start, end: this.previous.end });
     this.heights.set(built, height + 1);
     return built;
   }
@@ -285,7 +285,8 @@ class Parser {
       const number = this.next();
       if (number.kind === 'number') version = { number: number.text, start, end: number.end };
       else this.problem(number, 'Write the version of FeatureScript as a number, such as FeatureScript 1234;');
-      this.semicolon('the version line');
+      // Whatever follows, the declarations after it are still read.
+      if (!this.accept(';')) this.problem({ start: this.previous.end, end: this.previous.end }, 'Add ; after the version line.');
     }
     const declarations: Declaration[] = [];
     while (this.token.kind !== 'end') {
@@ -558,7 +559,7 @@ class Parser {
       }
     }
     if (this.is('let') && this.peek().kind === 'name') {
-      this.problem(this.token, 'Declare a variable with var, or const when it never changes. FeatureScript has no let.');
+      this.noLet();
       const variable = this.variableStatement();
       this.semicolon(`var ${variable.name.text}`);
       return variable;
@@ -566,6 +567,10 @@ class Parser {
     const statement = this.simpleStatement();
     this.semicolon('this statement');
     return statement;
+  }
+
+  private noLet(): void {
+    this.problem(this.token, 'Declare a variable with var, or const when it never changes. FeatureScript has no let.');
   }
 
   /** What follows an `elif`, read as the `if` of an `else if`. */
@@ -609,6 +614,7 @@ class Parser {
     const { start } = this.next();
     this.expect('(', 'after for');
     const from = this.index;
+    if (this.is('let')) this.noLet();
     const declared = this.accept('var') || this.accept('const') || this.accept('let');
     if (this.token.kind === 'name' || this.token.kind === 'keyword') {
       const first = this.newName('a name');
@@ -713,7 +719,8 @@ class Parser {
 
   private unary(): Expression {
     const { start, kind, text } = this.token;
-    const not = this.is('not') && this.peek().kind !== 'symbol';
+    const following = this.peek();
+    const not = this.is('not') && following.kind !== 'symbol' && !['is', 'as', 'in'].includes(following.text);
     if (not) this.problem(this.token, 'Write !. FeatureScript has no not.');
     // Onshape reads a minus before a number as part of the number.
     const sign = kind === 'symbol' && (text === '!' || text === '+' || (text === '-' && this.peek().kind !== 'number'));
