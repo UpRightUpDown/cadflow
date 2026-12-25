@@ -46,11 +46,32 @@ A program can ask to pair for one connection only, as the [inspection station](/
 
 Only one program can wait to pair at a time, and another that asks meanwhile is refused. After you turn a program away, cadflow refuses every program that asks for a few seconds, so a program cannot keep its request on your screen.
 
-## Give an agent a paired token
+## Let an AI agent do CAD work
 
-To run the `cadflow` command line as a paired program, set `CADFLOW_TOKEN` to its token. Each command then runs as that program, at its access. This is how you give an AI agent less than full access: pair it, then start the agent with `CADFLOW_TOKEN` set.
+An AI agent that uses MCP, such as Claude Code or Codex, can work in the Onshape document on your screen. It reads the features, finds and measures faces, looks at pictures of the model, writes FeatureScript and changes the model. To set it up, do the following:
 
-An agent that uses MCP connects to `http://127.0.0.1:<port>/mcp`, with the header `Authorization: Bearer <token>`. The token stays the same, but the port changes each time cadflow starts, so give the agent the new port after each start. `control.json` holds it. [Drive cadflow from outside](/packages/guides/outside-control/) covers MCP and JSON-RPC for developers.
+{% steps %}
+1. Add an MCP server to the agent that runs the command `cadflow mcp`. In Claude Code, run `claude mcp add cadflow -- cadflow mcp`. For an agent with a settings file, add this:
+
+   ```json
+   { "mcpServers": { "cadflow": { "command": "cadflow", "args": ["mcp"] } } }
+   ```
+
+2. Open an Onshape document in cadflow, and ask the agent for something in it.
+3. The first time, the agent asks to pair under its own name. On the **Programs** screen, click **Pair**.
+{% /steps %}
+
+You set this up once. The agent finds cadflow again after either of them starts again, and stays paired until you unpair it.
+
+The agent pairs at **Act**, so each change it makes waits for you until you choose otherwise, as [Answer a change](#answer-a-change) says. A change is one step, and one undo takes it back. The agent works in the tab on your screen, and shows another tab of the document when it needs one. If you open another tab yourself while it works, its next call is refused until it says which tab it means.
+
+To pair an agent under another name, such as when you run two, add `--name`: `cadflow mcp --name "Bracket agent"`.
+
+## Give a program a paired token
+
+To run the `cadflow` command line as a paired program, set `CADFLOW_TOKEN` to its token. Each command then runs as that program, at its access. This is how you give a script less than full access: pair it, then start it with `CADFLOW_TOKEN` set. `cadflow mcp` uses the token too, and then never asks to pair.
+
+[Drive cadflow from outside](/packages/guides/outside-control/) covers MCP and JSON-RPC for developers.
 
 {% aside type="caution" %}
 A paired token limits only a program that cannot read your user folder. Whoever reads `control.json` gets your own access, whatever token it was given.

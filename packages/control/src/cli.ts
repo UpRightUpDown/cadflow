@@ -83,6 +83,10 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   merge <copy> --apply <review>           Take the changes that review showed, keeping yours. A file you
         [--resolved <file>]...           both changed in the same lines stays yours until named resolved
   call <operation> [<json arguments>]     Run any operation by name
+  mcp [--name <name>]                     Give an AI agent tools for CAD over MCP, on its standard
+                                          input and output. The agent's own settings run this. It
+                                          asks to pair the first time, under its own name or the
+                                          one given, and finds cadflow again after a restart
   pair <name> [--access read|act|full]    Ask cadflow to pair a program, and print its own token
                                           once you approve it on the Programs screen. Read
                                           access is the default
@@ -516,6 +520,17 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const answer = await askToPair(file.port, { name: sub, access });
       if (!answer.approved) throw new ControlError('declined', 0, answer.reason);
       print(answer, `${answer.token}\n`);
+    } else if (command === 'mcp') {
+      // Loaded only here: no other command needs the MCP code, which is slow to load.
+      const [{ StdioServerTransport }, { serveAgent }] = await Promise.all([
+        import('@modelcontextprotocol/sdk/server/stdio.js'),
+        import('@cadflow/agent/server'),
+      ]);
+      const transport = new StdioServerTransport();
+      // An agent that ends closes this program's input, which the transport does not take as its end.
+      process.stdin.once('end', () => void transport.close());
+      const token = process.env.CADFLOW_TOKEN;
+      await serveAgent(transport, { userFolder: folder, ...(values.name ? { name: values.name } : {}), ...(token ? { token } : {}) });
     } else if (command === 'copy' && sub && arg) {
       if (!values.id) throw new UsageError('Give the copy an id of its own with --id, such as --id mine.edges.');
       const answer = copySource({ from: sub, to: arg, id: values.id, ...(values.name ? { name: values.name } : {}), userFolder: folder });

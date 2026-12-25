@@ -37,6 +37,8 @@ describe('importProblem', () => {
     expect(importProblem(file('apps/station'), '@cadflow/desktop/src/main/tabs')).toMatch(/station may not/);
     expect(importProblem(file('packages/client'), '@cadflow/runtime/operations')).toMatch(/client may not/);
     expect(importProblem(file('packages/client'), '@cadflow/control/control-file')).toMatch(/client may not/);
+    expect(importProblem(file('packages/agent'), '@cadflow/client/client')).toBeNull();
+    expect(importProblem(file('packages/agent'), '@cadflow/control/control-file')).toMatch(/agent may not/);
   });
 
   it('stops a layer reaching past its neighbor', () => {
