@@ -1,0 +1,30 @@
+---
+title: "FeatureScript"
+description: "How the toolkit shows tabs, reads and writes Feature Studios, and reads a Part Studio's code, notices and custom tables."
+sidebar:
+  order: 6
+---
+
+`onshape-featurescript.ts` is the kit for FeatureScript: Feature Studios, what Onshape's compiler says of them, a Part Studio's own code, and custom tables. Custom features in a step are `onshape-changes.ts`'s, as every feature is.
+
+## Tabs
+
+- **Showing a tab** is the AngularJS `StateService.goToElement(elementId)`, as Onshape's tab bar calls it. The page drops the element's connection and makes the next tab's, so for a moment there is none.
+- **A tab shown too early stays empty.** Onshape sends no text for a Feature Studio opened before it has answered the calls of the tab before it, and never sends it later. So `showTab` waits until no call waits for its answer in `elementConnection.connection.waitingPromises` before it moves, and again until every call made for the new tab has its answer.
+- **A new Feature Studio** is the document controller's `insertNewBuiltinTab(3, undefined, undefined, true)`, whose last argument keeps the tab on screen, and its name is the tab manager's `renameElement`.
+
+## Feature Studios
+
+- **The text** is the edit session's `aceDocument`, and `changeCache.lastMicroversionId` names the version the server holds. While `areAllEditsSyncronized()` is false, the person's own typing is still on its way.
+- **Writing** is `ui.featurescript.GBTUiFeatureScriptEdit` with the spans that change, counted in UTF-16 units from the start of the text, on `baseMicroversion`. Onshape answers an edit it drops as it answers one it makes. The edit has landed only once `ui.featurescript.GBTUiFeatureScriptData` comes back with its `messageId`, and that message's `incrementInterval.to` is the new version.
+- **Committing** is `ui.GBTUiCommitFeatureStudios`, as the toolbar's Commit button sends it. The element's own `isUncommited` attribute does not say whether a studio is committed: the page keeps that in a service of its own, found by `confirmedUncommittedFeatureStudioIds={}`.
+- **The compiler's notices** are in the service behind the FeatureScript notices panel, found by `noticeSetsForUnloadedFeatureStudios={}`. `getFeatureStudioNoticeSet(id)` answers a studio's, and its `getMicroversion()` says which version they are of. A clean studio has a set too, with no notices.
+- **These services are made anew with each workspace.** Onshape drops the notices service and makes another when a workspace closes, and the old one hears nothing more. The toolkit keeps the module's way to the service, never the service.
+
+## A Part Studio's code, notices and tables
+
+- **The code** is pushed while Onshape believes the Show code pane is open. The pane says so with `ui.GBTUiBelScriptConsoleOpened`, and the code comes as the document controller's `updatePartStudioFeatureScriptSourceTree` event, a tree whose pieces of text go around its branches. The toolkit says the pane is open, takes the first tree and says it is closed, unless something else listens for that event, which means the pane is open.
+- **Running a changed copy of that code** is `bsmessages.GBTNewBelScriptCall`, which Onshape has switched off for accounts (`CapabilitiesService.checkFeatureScriptRunCurrentlyEnabled()`). cadflow never sends it. Custom tables are how it runs FeatureScript that reads a model.
+- **The notices of the last build** are in the same service, under `partStudioNoticeSetsByElementId`, with the console's text in `consoleOutput`. They are current when their version is the element's `microversionId`. `latestElementMicroversion` is set only while the person profiles the Part Studio. A stack trace's line 0 is code Onshape made for the model.
+- **A custom table** is asked for with `ui.computedtable.GBTUiFSTableSubscriptionCall`, whose `tableId` names the table, its Feature Studio's namespace and its parameters, and comes as `ui.computedtable.GBTUiFSTableData` with the call's `messageId`. Onshape keeps one subscription per tab, and `tableId: null` ends it, so a read takes the place of the table the Custom tables pane shows. The page keeps the pane's call to send again after a lost connection, in the service found by `createSubscriptionToFeatureScriptTables(`, and the toolkit sends it again after each read.
+- **A custom feature's namespace** is `e<studio id>::m<its version>`, with the document and version in front for a studio of another document. When the studio is committed again, Onshape moves the namespace of the features placed from it, and of their choices, to the new version by itself.

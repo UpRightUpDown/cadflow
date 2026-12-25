@@ -1,0 +1,78 @@
+---
+title: "Work with FeatureScript"
+description: "Read a Part Studio as FeatureScript, write Feature Studios with Onshape's compiler, use custom features and ask the model questions with custom tables."
+sidebar:
+  order: 10
+---
+
+Every Part Studio is a FeatureScript program that Onshape runs to build the model. Your package can read that program, write Feature Studios of its own, use the custom features they define, and run FeatureScript that reads the model.
+
+## Read a Part Studio as code
+
+`cadflow.partStudio.source()` answers the program of the Part Studio on screen, as Onshape's **Show code** pane does. Onshape shows it only to a person who may copy and export the document, so in another it throws `not-allowed`.
+
+## Write a Feature Studio
+
+`cadflow.featureStudio` reads and writes the Feature Studio on screen. `cadflow.document.addFeatureStudio` makes one, and `cadflow.document.showTab` brings a tab on screen and answers once Onshape has loaded it.
+
+`write` takes the whole text, waits for Onshape's compiler, and commits the text when it has no error. Part Studios use the text committed last, so a mistake never reaches a model: the text stays in the studio, `committed` is `false` and `problems` say what is wrong and where. Give `write` the `version` that `read` answered, and it writes nothing over an edit made since.
+
+This command writes a custom feature, places it in a Part Studio as one step, and goes back to the tab it ran in:
+
+```ts
+const post = `FeatureScript 3132;
+import(path : "onshape/std/geometry.fs", version : "3132.0");
+
+annotation { "Feature Type Name" : "Post" }
+export const post = defineFeature(function(context is Context, id is Id, definition is map)
+    precondition
+    {
+        annotation { "Name" : "Height" }
+        isLength(definition.height, LENGTH_BOUNDS);
+    }
+    {
+        fCylinder(context, id + "post", {
+                    "topCenter" : vector(0 * inch, 0 * inch, definition.height),
+                    "bottomCenter" : vector(0, 0, 0) * inch,
+                    "radius" : 5 * millimeter
+                });
+    });
+
+annotation { "Table Type Name" : "Part volumes" }
+export const partVolumes = defineTable(function(context is Context, definition is map) returns Table
+    precondition {}
+    {
+        var rows = [];
+        for (var part in evaluateQuery(context, qAllModifiableSolidBodies()))
+            rows = append(rows, tableRow({ "volume" : evVolume(context, { "entities" : part }) }));
+        return table("Part volumes", [tableColumnDefinition("volume", "Volume")], rows);
+    });
+`;
+
+cadflow.commands.handle('acme.post', async () => {
+  const { elementId } = await cadflow.document.info();
+  const studio = await cadflow.document.addFeatureStudio();
+  await cadflow.document.showTab(studio.elementId);
+  const { committed, problems } = await cadflow.featureStudio.write(post);
+  await cadflow.document.showTab(elementId);
+  if (!committed) return cadflow.notify(`Line ${problems[0]?.at[0]?.line}: ${problems[0]?.message}`);
+
+  await cadflow.partStudio.change([{ add: { type: 'post', from: studio.elementId, parameters: { height: '30 mm' } } }]);
+  const { tables } = await cadflow.partStudio.table('partVolumes', { from: studio.elementId });
+  return tables[0]?.rows.map((row) => row.volume);
+});
+```
+
+Writing a studio is not a step: `model.changing` does not hear it, and undoing it in the Feature Studio takes back the text but not the commit. To take a commit back, write the old text again.
+
+## Use a custom feature
+
+A custom feature goes in a change as Onshape's own do, with `from`, its Feature Studio's tab by name or id. `cadflow.partStudio.featureTypes()` lists the custom features the Part Studio offers beside Onshape's own, each with its `from`: those of this document's Feature Studios, and those the person added to their toolbar from other documents. When a studio is committed again, the features placed from it are built again with the new code.
+
+A custom feature that throws fails the step, as any feature that cannot be built does, and the error carries its own message. `cadflow.partStudio.problems()` answers more: every notice of the last build with the lines it came from, and what the scripts printed with `println`.
+
+## Ask the model a question
+
+A custom table is FeatureScript that reads the model and answers rows. It changes nothing, so it is the way to work out what no other function answers, such as a distance between two queries or the thinnest wall. Write one with `defineTable` in a Feature Studio, then read it with `cadflow.partStudio.table`, as `acme.post` above does. `cadflow.partStudio.tableTypes()` lists the tables there are and the parameters each takes.
+
+A cell is the text Onshape shows, in the document's units. A table that throws answers no tables, and `problems` says why.
