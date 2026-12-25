@@ -1,0 +1,484 @@
+// Reads a feature's dialog from its precondition and annotations, as Onshape does: without running
+// anything. The rules follow FRCDesignApp's dialog reader (MIT, Alex Kempen; see ../NOTICE.md).
+import type { ConstantDeclaration, Expression, FunctionDeclaration, Lambda, MapLiteral, Name, Statement } from './ast.ts';
+import type { Span } from './scanner.ts';
+import { Studio, type Studios } from './studio.ts';
+import { callScope, Definition, enumOptions, EnumValue, evaluate, type MapValue, mapValue, type Scope, type Value, Work } from './values.ts';
+
+/** When an item shows. Ids are of parameters; one inside an array item is `array.name`, and means the item it is in. */
+export type Condition =
+  | { is: 'equal'; id: string; value: string | number | boolean }
+  | { is: 'not'; of: Condition }
+  | { is: 'all' | 'any'; of: Condition[] }
+  /** What reading alone cannot decide. The mockup shows such an item. */
+  | { is: 'unknown'; text: string };
+
+interface ItemBase {
+  /** Without it, the item shows whenever what it is in does. */
+  shownWhen?: Condition;
+}
+
+interface Group extends ItemBase {
+  kind: 'group';
+  label: string;
+  collapsed: boolean;
+  /** The id of the checkbox in the group's header that turns it on. */
+  drivenBy?: string;
+  items: Item[];
+}
+
+interface FieldBase extends ItemBase {
+  id: string;
+  label: string;
+  description?: string;
+  /** The names of its UI hints, such as SHOW_LABEL. */
+  hints: string[];
+}
+
+interface Choice {
+  value: string;
+  label: string;
+}
+
+/** One dropdown of a lookup table, and the one that follows each of its choices. */
+export interface LookupLevel {
+  label: string;
+  default?: string;
+  options: { value: string; next?: LookupLevel }[];
+}
+
+type Field = FieldBase &
+  (
+    | { kind: 'checkbox'; default: boolean }
+    | { kind: 'choice'; type: string; options: Choice[]; default?: string }
+    /** `bounds` gives each unit's default, with the limits where the FeatureScript sets them. */
+    | { kind: 'quantity'; quantity: 'length' | 'angle' | 'integer' | 'real'; bounds: Record<string, { default: number; min?: number; max?: number }> }
+    | { kind: 'text'; default: string; maxLength?: number }
+    /** `anything` takes any expression. */
+    | { kind: 'anything'; default: string }
+    /** `filter` is the FeatureScript of what it accepts. */
+    | { kind: 'query'; filter?: string; most?: number }
+    | { kind: 'lookup'; table?: LookupLevel }
+    /** `items` is what each row holds. */
+    | { kind: 'array'; itemName: string; itemLabel?: string; items: Item[] }
+    | { kind: 'button' }
+    /** A type cadflow has no control for, such as a picked Part Studio. */
+    | { kind: 'other'; type: string }
+  );
+
+export type Item = Group | Field;
+
+export interface Dialog {
+  /** The name of the constant that holds the feature. */
+  feature: string;
+  title: string;
+  description?: string;
+  items: Item[];
+  /** What reading the text could not tell, in sentences. */
+  notes: string[];
+}
+
+/** A `defineFeature` call, or another that makes something with a dialog. */
+export interface Feature {
+  name: Name;
+  annotation?: MapLiteral;
+  lambda: Lambda;
+  /** What the lambda calls its definition. */
+  definition: string;
+  /** The map of defaults given after the lambda. */
+  defaults?: Expression;
+}
+
+const definers = new Set(['defineFeature', 'defineTable', 'defineComputedPartProperty']);
+
+/** The feature a constant holds, if it holds one. */
+export function featureOf({ name, annotation, value }: ConstantDeclaration): Feature | undefined {
+  if (value.kind !== 'call' || value.callee.kind !== 'reference' || !definers.has(value.callee.name)) return undefined;
+  const [lambda, defaults] = value.args;
+  if (lambda?.kind !== 'lambda') return undefined;
+  const definition = lambda.parameters.findLast(({ type }) => type === undefined || type.name === 'map')?.name.text ?? 'definition';
+  return { name, lambda, definition, ...(annotation && { annotation }), ...(defaults && { defaults }) };
+}
+
+function featuresOf(studio: Studio): Feature[] {
+  return studio.source.program.declarations.flatMap((node) => (node.kind === 'constant' && featureOf(node)) || []);
+}
+
+/** A parameter a precondition declares, directly or through a predicate. */
+export interface DeclaredParameter {
+  id: string;
+  /** The type after `is`, or the predicate that declares it, such as isLength. */
+  type: string;
+  /** Where the feature's own file declares it, or calls the predicate that does. */
+  at: Span;
+}
+
+/** Predicates that declare a parameter, and what each declares. */
+const declarers: Record<string, 'length' | 'angle' | 'integer' | 'real' | 'anything' | 'button'> = {
+  isLength: 'length',
+  isAngle: 'angle',
+  isInteger: 'integer',
+  isReal: 'real',
+  isAnything: 'anything',
+  isButton: 'button',
+};
+
+const mostFields = 2000;
+
+const plainText = (value: Value) => (typeof value === 'string' ? value : undefined);
+
+/** A description may hold simple HTML, such as <b>. Only its words are kept. */
+const withoutMarkup = (html: string) =>
+  html
+    .replaceAll(/<br\s*\/?>/gi, '\n')
+    .replaceAll(/<\/?[a-z][^<>]*>/gi, '')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&amp;', '&')
+    .trim();
+
+/** Where the reading stands. */
+interface Place {
+  scope: Scope;
+  /** What must hold for this to show, inside the group or row it is in. */
+  conditions: Condition[];
+  into: Item[];
+  /** The call in the feature's own file, once the reading has gone into a predicate. */
+  at?: Span;
+  /** The text the nodes being read count their places in. */
+  text: string;
+}
+
+export class Reader {
+  readonly parameters: DeclaredParameter[] = [];
+  readonly notes = new Set<string>();
+  /** Parameters that conditions read, with how many were declared by then. */
+  readonly reads: { id: string; at: Span; declared: number }[] = [];
+  /** The predicates it went through. */
+  readonly predicates = new Set<FunctionDeclaration>();
+  /** False when a predicate is not at hand, so there may be more parameters. */
+  complete = true;
+  private readonly work = new Work();
+  private readonly studio: Studio;
+  private defaults: MapValue = new Map();
+  /** Predicates being read, so one that calls itself ends. */
+  private readonly inside = new Set<unknown>();
+
+  constructor(studio: Studio) {
+    this.studio = studio;
+  }
+
+  read(feature: Feature): Dialog {
+    const { text } = this.studio.source;
+    const scope: Scope = { locals: new Map([[feature.definition, new Definition('')]]), names: this.studio, work: this.work };
+    const constants: Scope = { ...scope, locals: new Map() };
+    const annotation = feature.annotation ? mapValue(feature.annotation, constants) : new Map<string, Value>();
+    const defaults = feature.defaults && evaluate(feature.defaults, constants);
+    if (defaults instanceof Map) this.defaults = defaults;
+
+    const items: Item[] = [];
+    if (feature.lambda.precondition) this.statement(feature.lambda.precondition, { scope, conditions: [], into: items, text });
+
+    const logic = plainText(annotation.get('Editing Logic Function'));
+    if (logic !== undefined) this.notes.add(`${logic} runs in Onshape as the dialog changes, and can set values. It does not run here.`);
+    if (this.work.left <= 0) this.complete = false;
+    if (this.work.left <= 0) this.notes.add('This precondition takes too much work to read, so some of it is left out.');
+    const description = plainText(annotation.get('Feature Type Description'));
+    return {
+      feature: feature.name.text,
+      title:
+        plainText(annotation.get('Feature Type Name') ?? annotation.get('Table Type Name') ?? annotation.get('Property Function Name')) ?? feature.name.text,
+      ...(description && { description: withoutMarkup(description) }),
+      items,
+      notes: [...this.notes],
+    };
+  }
+
+  private statement(node: Statement, place: Place): void {
+    if (this.work.left-- <= 0) return;
+    const { scope } = place;
+    switch (node.kind) {
+      case 'block': {
+        const annotation = node.annotation && mapValue(node.annotation, scope);
+        const label = annotation?.get('Group Name');
+        let inner = place;
+        if (annotation !== undefined && label !== undefined) {
+          const driver = plainText(annotation.get('Driving Parameter'));
+          const group: Group = {
+            kind: 'group',
+            label: typeof label === 'string' ? label : 'Group',
+            collapsed: annotation.get('Collapsed By Default') !== false,
+            ...(driver !== undefined && { drivenBy: driver }),
+            ...shownWhen(place.conditions),
+            items: [],
+          };
+          place.into.push(group);
+          inner = { ...place, conditions: [], into: group.items };
+        }
+        for (const statement of node.statements) this.statement(statement, inner);
+        return;
+      }
+      case 'if': {
+        const condition = this.condition(node.condition, place);
+        if (condition !== false)
+          this.statement(node.whenTrue, { ...place, conditions: condition === true ? place.conditions : [...place.conditions, condition] });
+        if (node.whenFalse !== undefined && condition !== true) {
+          this.statement(node.whenFalse, { ...place, conditions: condition === false ? place.conditions : [...place.conditions, not(condition)] });
+        }
+        return;
+      }
+      case 'forIn': {
+        const id = this.parameterId(node.of, scope);
+        const array = id === undefined ? undefined : findArray(place.into, id);
+        if (array === undefined) return;
+        const locals = new Map(scope.locals).set(node.name.text, new Definition(`${id}.`));
+        this.statement(node.body, { ...place, scope: { ...scope, locals }, conditions: [], into: array.items });
+        return;
+      }
+      case 'expression':
+        this.declaration(node.value, node.annotation, node, place);
+    }
+  }
+
+  private enter(node: FunctionDeclaration): void {
+    this.inside.add(node);
+    this.predicates.add(node);
+  }
+
+  /** A line of a precondition that declares a parameter, or calls a predicate that does. */
+  private declaration(node: Expression, annotated: MapLiteral | undefined, statement: Span, place: Place): void {
+    const at = place.at ?? { start: statement.start, end: statement.end };
+    if (node.kind === 'is') {
+      const id = this.parameterId(node.value, place.scope);
+      if (id !== undefined) this.addField(id, node.type.name, annotated, at, place, undefined);
+      return;
+    }
+    if (node.kind !== 'call' || node.callee.kind !== 'reference') return;
+    const { name, namespace } = node.callee;
+    const [first] = node.args;
+    if (namespace === undefined && Object.hasOwn(declarers, name) && first !== undefined) {
+      const id = this.parameterId(first, place.scope);
+      if (id !== undefined) this.addField(id, name, annotated, at, place, node.args[1]);
+      return;
+    }
+    const passesDefinition = node.args.some((arg) => evaluate(arg, place.scope) instanceof Definition);
+    if (!passesDefinition) return;
+    const predicate = namespace === undefined ? place.scope.names.predicate(name, node.args.length) : undefined;
+    if (predicate === undefined) {
+      this.complete = false;
+      this.notes.add(`${name} is not in this file or in what cadflow was given, so what it adds to the dialog is missing.`);
+      return;
+    }
+    if (this.inside.has(predicate.node)) return;
+    this.enter(predicate.node);
+    const scope = callScope(predicate, node.args, place.scope);
+    this.statement(predicate.node.body, { ...place, scope, at, text: predicate.text });
+    this.inside.delete(predicate.node);
+  }
+
+  private addField(id: string, type: string, annotated: MapLiteral | undefined, at: Span, place: Place, boundsNode: Expression | undefined): void {
+    this.parameters.push({ id, type, at });
+    if (this.parameters.length > mostFields) {
+      this.notes.add(`Only the first ${mostFields} parameters are shown.`);
+      return;
+    }
+    const { scope } = place;
+    const annotation: MapValue = annotated ? mapValue(annotated, scope) : new Map<string, Value>();
+    const named = annotation.get('UIHint');
+    const listed: Value[] = Array.isArray(named) ? named : [named];
+    const hints = listed.flatMap((hint) => (hint instanceof EnumValue ? hint.name : (plainText(hint) ?? [])));
+    const description = plainText(annotation.get('Description'));
+    const base = {
+      id,
+      label: plainText(annotation.get('Name')) ?? id.slice(id.lastIndexOf('.') + 1),
+      ...(description && { description: withoutMarkup(description) }),
+      hints,
+      ...shownWhen(place.conditions),
+    };
+    const fallback: Value = annotation.get('Default') ?? this.defaults.get(id);
+    const bounds: Value = boundsNode === undefined ? undefined : evaluate(boundsNode, scope);
+    place.into.push({ ...base, ...this.control(type, annotated, annotation, fallback, bounds, place) } as Field);
+  }
+
+  /** What a parameter of one type takes. */
+  private control(
+    type: string,
+    annotated: MapLiteral | undefined,
+    annotation: MapValue,
+    fallback: Value,
+    bounds: Value,
+    { scope, text }: Place,
+  ): Record<string, unknown> {
+    const declared = Object.hasOwn(declarers, type) ? declarers[type] : undefined;
+    if (declared === 'button') return { kind: 'button' };
+    if (declared === 'anything') return { kind: 'anything', default: plainText(fallback) ?? '' };
+    if (declared !== undefined) return { kind: 'quantity', quantity: declared, bounds: boundsOf(bounds) };
+    switch (type) {
+      case 'boolean':
+        return { kind: 'checkbox', default: fallback === true };
+      case 'string': {
+        const maxLength = annotation.get('MaxLength');
+        return { kind: 'text', default: plainText(fallback) ?? '', ...(typeof maxLength === 'number' && { maxLength }) };
+      }
+      case 'Query': {
+        const most = annotation.get('MaxNumberOfPicks');
+        const filter = annotated?.entries.find(({ key }) => key.kind === 'literal' && key.value === 'Filter')?.value;
+        const written = filter && text.slice(filter.start, filter.end).replaceAll(/\s+/g, ' ');
+        return { kind: 'query', ...(written && { filter: written }), ...(typeof most === 'number' && { most }) };
+      }
+      case 'LookupTablePath': {
+        const table = this.lookupLevel(annotation.get('Lookup Table'));
+        if (table === undefined) this.notes.add('A lookup table is not in what cadflow was given, so its choices are missing.');
+        return { kind: 'lookup', ...(table && { table }) };
+      }
+      case 'array': {
+        const itemLabel = plainText(annotation.get('Item label template'));
+        return { kind: 'array', itemName: plainText(annotation.get('Item name')) ?? 'item', ...(itemLabel && { itemLabel }), items: [] };
+      }
+    }
+    const enumeration = scope.names.enumeration(type);
+    if (enumeration === undefined) {
+      if (scope.names instanceof Studio && !scope.names.complete) this.notes.add(`${type} is not in what cadflow was given, so its choices are missing.`);
+      return { kind: 'other', type };
+    }
+    const all = enumOptions(enumeration, scope);
+    const options = all.filter(({ hidden }) => !hidden).map(({ value, label }) => ({ value, label }));
+    const chosen = fallback instanceof EnumValue ? fallback.name : options[0]?.value;
+    return { kind: 'choice', type, options, ...(chosen !== undefined && { default: chosen }) };
+  }
+
+  private lookupLevel(value: Value): LookupLevel | undefined {
+    if (!(value instanceof Map)) return undefined;
+    const entries = value.get('entries');
+    if (!(entries instanceof Map)) return undefined;
+    const options: LookupLevel['options'] = [];
+    for (const [name, inner] of entries) {
+      if (this.work.left-- <= 0) break;
+      const next = this.lookupLevel(inner);
+      options.push({ value: name, ...(next && { next }) });
+    }
+    const chosen = plainText(value.get('default'));
+    return { label: plainText(value.get('displayName')) ?? plainText(value.get('name')) ?? '', ...(chosen !== undefined && { default: chosen }), options };
+  }
+
+  /** The id of the parameter an expression reads, such as `definition.depth`. */
+  private parameterId(node: Expression, scope: Scope): string | undefined {
+    if (node.kind !== 'member' && node.kind !== 'index') return undefined;
+    const target = evaluate(node.target, scope);
+    if (!(target instanceof Definition)) return undefined;
+    const name = node.kind === 'member' ? node.name.text : evaluate(node.index, scope);
+    return typeof name === 'string' ? target.path + name : undefined;
+  }
+
+  private readParameter(node: Expression, place: Place): string | undefined {
+    const id = this.parameterId(node, place.scope);
+    if (id !== undefined) this.reads.push({ id, at: place.scope.names === this.studio ? node : place.at!, declared: this.parameters.length });
+    return id;
+  }
+
+  private condition(node: Expression, place: Place): Condition | boolean {
+    const { scope } = place;
+    if (this.work.left-- <= 0) return this.undecided(node, place);
+    const value = evaluate(node, scope);
+    if (typeof value === 'boolean') return value;
+    const id = this.readParameter(node, place);
+    if (id !== undefined) return { is: 'equal', id, value: true };
+    if (node.kind === 'unary' && node.op === '!') {
+      const inner = this.condition(node.operand, place);
+      return typeof inner === 'boolean' ? !inner : not(inner);
+    }
+    if (node.kind === 'binary' && (node.op === '&&' || node.op === '||')) {
+      return join(node.op === '&&' ? 'all' : 'any', [this.condition(node.left, place), this.condition(node.right, place)]);
+    }
+    if (node.kind === 'binary' && (node.op === '==' || node.op === '!=')) {
+      const left = this.parameterId(node.left, scope);
+      const compared = left ?? this.parameterId(node.right, scope);
+      const other = evaluate(left === undefined ? node.left : node.right, scope);
+      // In a dialog every parameter has a value.
+      if (compared !== undefined && other === undefined) return node.op === '!=';
+      this.readParameter(left === undefined ? node.right : node.left, place);
+      const plain = other instanceof EnumValue ? other.name : other;
+      if (compared !== undefined && (typeof plain === 'string' || typeof plain === 'number' || typeof plain === 'boolean')) {
+        const equal: Condition = { is: 'equal', id: compared, value: plain };
+        return node.op === '==' ? equal : not(equal);
+      }
+    }
+    if (node.kind === 'call' && node.callee.kind === 'reference' && node.callee.namespace === undefined) {
+      const predicate = scope.names.predicate(node.callee.name, node.args.length);
+      const body = predicate?.node.body.statements;
+      if (predicate !== undefined && body !== undefined && !this.inside.has(predicate.node) && body.every(({ kind }) => kind === 'expression')) {
+        this.enter(predicate.node);
+        const at = place.at ?? { start: node.start, end: node.end };
+        const inner = { ...place, scope: callScope(predicate, node.args, scope), at, text: predicate.text };
+        const all = join(
+          'all',
+          body.map((statement) => (statement.kind === 'expression' ? this.condition(statement.value, inner) : true)),
+        );
+        this.inside.delete(predicate.node);
+        return all;
+      }
+    }
+    return this.undecided(node, place);
+  }
+
+  private undecided(node: Expression, { text }: Place): Condition {
+    const written = text.slice(node.start, node.end).replaceAll(/\s+/g, ' ');
+    this.notes.add(`cadflow cannot tell when this holds, so what depends on it always shows: ${written}`);
+    return { is: 'unknown', text: written };
+  }
+}
+
+const not = (of: Condition): Condition => (of.is === 'not' ? of.of : { is: 'not', of });
+
+function join(is: 'all' | 'any', parts: (Condition | boolean)[]): Condition | boolean {
+  const ends = is === 'any';
+  if (parts.includes(ends)) return ends;
+  const of = parts.filter((part) => typeof part !== 'boolean').flatMap((part) => (part.is === is ? part.of : part));
+  return of.length === 0 ? !ends : of.length === 1 ? of[0]! : { is, of };
+}
+
+function shownWhen(conditions: Condition[]): { shownWhen?: Condition } {
+  const all = join('all', conditions);
+  return typeof all === 'boolean' ? {} : { shownWhen: all };
+}
+
+const limit = (name: 'min' | 'max', bound: Value) => (typeof bound === 'number' && Number.isFinite(bound) ? { [name]: bound } : {});
+
+function boundsOf(value: Value): Record<string, { default: number; min?: number; max?: number }> {
+  if (!(value instanceof Map)) return {};
+  return Object.fromEntries(
+    [...value].flatMap(([unit, bound]) => {
+      if (typeof bound === 'number') return [[unit, { default: bound }]];
+      if (!Array.isArray(bound) || typeof bound[1] !== 'number') return [];
+      return [[unit, { default: bound[1], ...limit('min', bound[0]), ...limit('max', bound[2]) }]];
+    }),
+  );
+}
+
+function findArray(items: Item[], id: string): (Field & { kind: 'array' }) | undefined {
+  for (const item of items) {
+    if (item.kind === 'array' && item.id === id) return item;
+    const inner = item.kind === 'group' ? findArray(item.items, id) : undefined;
+    if (inner !== undefined) return inner;
+  }
+  return undefined;
+}
+
+/**
+ * The dialog of one feature in a Feature Studio's text. `feature` is the name of its constant or its
+ * "Feature Type Name", and may be left out when the file holds one feature.
+ */
+export function dialog(text: string, feature?: string, studios?: Studios): Dialog {
+  const studio = Studio.open(text, studios);
+  const features = featuresOf(studio);
+  const dialogs = features.map((each) => ({ each, read: () => new Reader(studio).read(each) }));
+  if (features.length === 0)
+    throw new Error('This text holds no feature. A feature is a constant set to defineFeature(function(...) precondition { ... } { ... }).');
+  if (feature === undefined && features.length === 1) return dialogs[0]!.read();
+  const found = dialogs.find(({ each }) => each.name.text === feature)?.read() ?? dialogs.map(({ read }) => read()).find(({ title }) => title === feature);
+  if (found !== undefined) return found;
+  const names = features.map(({ name }) => name.text).join(', ');
+  throw new Error(
+    feature === undefined ? `This text holds several features. Name one: ${names}.` : `This text holds no feature called ${feature}. It has ${names}.`,
+  );
+}

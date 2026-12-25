@@ -1,0 +1,202 @@
+// A Feature Studio and what it can see: its own names, those of the studios it imports, and std's.
+import type { ConstantDeclaration, Declaration, EnumDeclaration, FunctionDeclaration, ImportDeclaration } from './ast.ts';
+import { parse, type Source } from './parse.ts';
+import { isStdModule, lookup, namesFrom, type StdSymbol, visibleFrom } from './std.ts';
+
+/**
+ * The text of the other Feature Studios a file imports, by the path its import gives. Without them,
+ * cadflow cannot know what those imports bring, so it stays silent about names it does not find.
+ */
+export type Studios = ReadonlyMap<string, string>;
+
+export type NamedDeclaration = Exclude<Declaration, ImportDeclaration>;
+
+/** What a name stands for: a declaration in a studio, or an entry of std. */
+export type Found = { studio: Studio; declaration: NamedDeclaration } | { std: StdSymbol };
+
+const stdPrefix = 'onshape/std/';
+
+/** The std file an import names, or undefined when it names something else. */
+export function stdModule({ path }: ImportDeclaration): string | undefined {
+  return path.startsWith(stdPrefix) ? path.slice(stdPrefix.length) : undefined;
+}
+
+/** What importing a studio brings. */
+interface Offer {
+  names: Map<string, Found[]>;
+  std: Set<string>;
+  /** What imports are called, as in `name::import(...)`. */
+  namespaces: Set<string>;
+  /** False when a studio it passes on is not at hand. */
+  complete: boolean;
+}
+
+export class Studio {
+  readonly source: Source;
+  /** The declarations here that have a name of their own, by it. Operators have none. */
+  readonly own = new Map<string, NamedDeclaration[]>();
+  readonly imports: ImportDeclaration[] = [];
+  private readonly others: (path: string) => Studio | undefined;
+  private visible: Offer | undefined;
+
+  private constructor(text: string, others: (path: string) => Studio | undefined) {
+    this.source = parse(text);
+    this.others = others;
+    for (const node of this.source.program.declarations) {
+      if (node.kind === 'import') this.imports.push(node);
+      else if (node.kind !== 'operator') this.own.set(node.name.text, [...(this.own.get(node.name.text) ?? []), node]);
+    }
+  }
+
+  static open(text: string, studios: Studios = new Map()): Studio {
+    const opened = new Map<string, Studio>();
+    const open = (path: string): Studio | undefined => {
+      const known = opened.get(path);
+      const other = studios.get(path);
+      if (known !== undefined || other === undefined) return known;
+      const studio = new Studio(other, open);
+      opened.set(path, studio);
+      return studio;
+    };
+    return new Studio(text, open);
+  }
+
+  /** Everything its imports bring, before its own names. */
+  private get imported(): Offer {
+    if (this.visible === undefined) {
+      this.visible = { names: new Map(), std: new Set(), namespaces: new Set(), complete: true };
+      for (const node of this.imports) this.take(node, this.visible, new Set([this]));
+    }
+    return this.visible;
+  }
+
+  private take(node: ImportDeclaration, into: Offer, seen: Set<Studio>): void {
+    if (node.namespace !== undefined) {
+      into.namespaces.add(node.namespace.text);
+      return;
+    }
+    const module = stdModule(node);
+    if (module !== undefined) {
+      // A std file newer than the index may hold anything.
+      if (!isStdModule(module)) into.complete = false;
+      for (const name of visibleFrom(module)) into.std.add(name);
+      return;
+    }
+    const other = this.others(node.path);
+    if (other === undefined) {
+      into.complete = false;
+      return;
+    }
+    if (seen.has(other)) return;
+    seen.add(other);
+    for (const [name, declarations] of other.own) {
+      const offered = declarations.filter(({ exported }) => exported).map((declaration) => ({ studio: other, declaration }));
+      if (offered.length > 0) into.names.set(name, [...(into.names.get(name) ?? []), ...offered]);
+    }
+    for (const passed of other.imports) if (passed.exported) other.take(passed, into, seen);
+  }
+
+  /** Whether every name this file can see is known. */
+  get complete(): boolean {
+    return this.imported.complete;
+  }
+
+  /** What a name written at the top level of this file stands for. */
+  find(name: string): Found[] {
+    return [...(this.own.get(name) ?? []).map((declaration) => ({ studio: this, declaration })), ...this.findImported(name)];
+  }
+
+  findImported(name: string): Found[] {
+    return [
+      ...(this.imported.names.get(name) ?? []),
+      ...lookup(name)
+        .filter(({ module }) => this.imported.std.has(module))
+        .map((std) => ({ std })),
+    ];
+  }
+
+  /** The names this file itself passes on to a file that imports it. */
+  passesOn(name: string): boolean {
+    if ((this.own.get(name) ?? []).some(({ exported }) => exported)) return true;
+    const offer: Offer = { names: new Map(), std: new Set(), namespaces: new Set(), complete: true };
+    for (const node of this.imports) if (node.exported) this.take(node, offer, new Set([this]));
+    return !offer.complete || offer.names.has(name) || lookup(name).some(({ module }) => offer.std.has(module));
+  }
+
+  hasNamespace(name: string): boolean {
+    return this.imported.namespaces.has(name);
+  }
+
+  /** Every name this file can see. */
+  names(): string[] {
+    const std = [...this.imported.std];
+    return [...this.own.keys(), ...this.imported.names.keys(), ...std.flatMap(namesFrom)];
+  }
+
+  // What reading a precondition needs. `Names` below says why these are apart from `find`.
+
+  predicate(name: string, args: number): Predicate | undefined {
+    for (const found of this.find(name)) {
+      if ('std' in found) return stdNames.predicate(name, args);
+      const { declaration: node, studio: names } = found;
+      if (node.kind === 'predicate' && node.parameters.length === args) return { node, names, text: names.source.text };
+    }
+    return undefined;
+  }
+
+  constant(name: string): { node: ConstantDeclaration; names: Names } | undefined {
+    for (const found of this.find(name)) {
+      if ('std' in found) return stdNames.constant(name);
+      if (found.declaration.kind === 'constant') return { node: found.declaration, names: found.studio };
+    }
+    return undefined;
+  }
+
+  enumeration(name: string): Enumeration | undefined {
+    for (const found of this.find(name)) {
+      if ('std' in found) return stdNames.enumeration(name);
+      if (found.declaration.kind === 'enum') return { name, node: found.declaration };
+    }
+    return undefined;
+  }
+}
+
+/** An enum, from a studio or from std, which lists its values with their labels. */
+export type Enumeration = { name: string } & ({ node: EnumDeclaration } | { members: NonNullable<StdSymbol['members']> });
+
+export interface Predicate {
+  node: FunctionDeclaration;
+  /** What the names inside it mean. */
+  names: Names;
+  /** The text its places count in. */
+  text: string;
+}
+
+/** Looks up what a precondition uses. A predicate from std is read with std's names, not with the file's that calls it. */
+export type Names = Pick<Studio, 'predicate' | 'constant' | 'enumeration'>;
+
+const parsed = new Map<StdSymbol, Declaration | undefined>();
+function stdDeclaration(symbol: StdSymbol | undefined): Declaration | undefined {
+  if (symbol?.source === undefined) return undefined;
+  if (!parsed.has(symbol)) {
+    const text = symbol.kind === 'constant' ? `const ${symbol.name} = ${symbol.source};` : symbol.source;
+    parsed.set(symbol, parse(text).program.declarations[0]);
+  }
+  return parsed.get(symbol);
+}
+
+const stdNames: Names = {
+  predicate(name, args) {
+    const symbol = lookup(name).find(({ kind, parameters }) => kind === 'predicate' && parameters?.length === args);
+    const node = stdDeclaration(symbol);
+    return node?.kind === 'predicate' ? { node, names: stdNames, text: symbol!.source! } : undefined;
+  },
+  constant(name) {
+    const node = stdDeclaration(lookup(name).find(({ kind }) => kind === 'constant'));
+    return node?.kind === 'constant' ? { node, names: stdNames } : undefined;
+  },
+  enumeration(name) {
+    const symbol = lookup(name).find(({ kind }) => kind === 'enum');
+    return symbol && { name, members: symbol.members! };
+  },
+};
