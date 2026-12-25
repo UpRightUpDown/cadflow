@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { commandsList, keysAdd, keysList, keysRemove, settingsSet, shellShow } from '@cadflow/contracts/shell';
+import { commandsList, commandsRun, keysAdd, keysList, keysRemove, settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { findPage, isOverlayPage, isShellPage } from '../src/devtools.ts';
 import { saw } from '../src/evidence.ts';
 import { button, key, press, typeText } from '../src/input.ts';
@@ -63,14 +63,16 @@ for (const theme of ['light', 'dark'] as const) {
     await app.windowShot('settings-updates');
     await app.client.call(shellShow, { screen: 'settings', search: 'tour' });
     await app.windowShot('settings-tour');
+    // With the toolbar and sidebar hidden, the tour shows them again, since it points at them.
+    await app.client.call(commandsRun, { id: 'bars.hide' });
     await press(overlay, button('Take the tour'));
     await poll('the tour over the pages', async () => {
       const { commands } = await app.client.call(commandsList, {});
       const can = (id: string) => commands.find((command) => command.id === id)?.available;
-      return can('tour.end') === true && can('screen.close') === false;
+      return can('tour.end') === true && can('screen.close') === false && can('bars.hide') === true;
     });
     await app.windowShot('settings-tour-started');
-    saw(`${theme}: Settings has Check for updates, and Take the tour, which closes the screen and starts it`);
+    saw(`${theme}: Settings has Check for updates, and Take the tour, which closes the screen, shows the hidden toolbar and sidebar, and starts it`);
   } finally {
     await app.quit();
   }

@@ -126,7 +126,7 @@ describe('Updates', () => {
     updater.checkForUpdates = async () => null as never;
     const { updates } = setUp({ updater });
     expect(await updates.check({ asked: true })).toBe('unavailable');
-    expect(updates.state).toEqual({ state: 'idle' });
+    expect(updates.state).toEqual({ state: 'idle', checked: 'unavailable' });
   });
 
   it('says on the next start that an update did not install, and downloads it again only when asked', async () => {
@@ -184,10 +184,22 @@ describe('Updates', () => {
     expect(updates.state).toEqual({ state: 'failed', failed: 'check' });
   });
 
+  it('stops calling this version the newest once a later check of its own fails', async () => {
+    const updater = fakeUpdater({ version: null });
+    const { updates } = setUp({ updater });
+    await updates.check();
+    expect(updates.state).toEqual({ state: 'idle', checked: 'current' });
+    updater.checkForUpdates = async () => {
+      throw new Error('offline');
+    };
+    await updates.check();
+    expect(updates.state).toEqual({ state: 'idle' });
+  });
+
   it('answers current when there is no update', async () => {
     const { updates } = setUp({ updater: fakeUpdater({ version: null }) });
     expect(await updates.check({ asked: true })).toBe('current');
-    expect(updates.state).toEqual({ state: 'idle', current: true });
+    expect(updates.state).toEqual({ state: 'idle', checked: 'current' });
   });
 
   it('downloads at its own next check an update that a check someone asked for offered', async () => {

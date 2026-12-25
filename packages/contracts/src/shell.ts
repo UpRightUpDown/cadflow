@@ -168,7 +168,10 @@ const updateState = z.object({
   version: z.string().optional(),
   percent: z.number().int().min(0).max(100).optional().describe('How much of the update has downloaded'),
   install: z.enum(['restart', 'download']).optional().describe('How the update is put in: by restarting cadflow, or from its release page'),
-  current: z.boolean().optional().describe('Whether the last check found that the running version is the newest'),
+  checked: z
+    .enum(['current', 'unavailable'])
+    .optional()
+    .describe('What the last check found with no update to offer: this version is the newest, or this copy cannot update itself'),
   failed: z.enum(['check', 'download', 'install']).optional().describe('What failed: a check someone asked for, the download, or the install'),
 });
 export type UpdateState = z.infer<typeof updateState>;

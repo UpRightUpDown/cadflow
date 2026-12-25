@@ -32,6 +32,7 @@ export function updateText(update: UpdateState): UpdateText | null {
     case 'checking':
       return { says: 'Looking for a new version.' };
     case 'idle':
-      return update.current ? { says: 'cadflow is up to date.' } : null;
+      if (update.checked === 'unavailable') return { says: 'This copy of cadflow does not update itself.' };
+      return update.checked === 'current' ? { says: 'cadflow is up to date.' } : null;
   }
 }

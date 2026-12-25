@@ -347,13 +347,13 @@ function SettingRow({ setting, platform, layout }: { setting: SettingInfo; platf
   );
 }
 
-// A row whose control does something once rather than keeping a value.
-function ActionRow({ title, line, children }: { title: string; line: string; children: ReactNode }) {
+// A row whose control does something once rather than keeping a value. `told` has a screen reader say its line as it changes.
+function ActionRow({ title, line, told = false, children }: { title: string; line: string; told?: boolean; children: ReactNode }) {
   return (
     <div className="flex items-start gap-6 py-3">
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-foreground">{title}</p>
-        <p role="status" className="mt-0.5 max-w-[60ch] text-xs text-muted-foreground">
+        <p aria-live={told ? 'polite' : 'off'} className="mt-0.5 max-w-[60ch] text-xs text-muted-foreground">
           {line}
         </p>
       </div>
@@ -368,7 +368,7 @@ function UpdateRow({ state }: { state: ShellState }) {
   const busy = state.update.state === 'checking' || state.update.state === 'downloading';
   const { label, command } = text?.action ?? { label: 'Check for updates', command: 'updates.check' };
   return (
-    <ActionRow title={`cadflow ${state.version}`} line={text?.says ?? 'The version you are running.'}>
+    <ActionRow title={`cadflow ${state.version}`} line={text?.says ?? 'The version you are running.'} told={state.update.state !== 'downloading'}>
       {/* Never disabled while it is busy, so it keeps the focus. */}
       <Button variant="outline" size="sm" aria-disabled={busy} className="aria-disabled:opacity-40" onClick={() => !busy && run(command)}>
         {label}
