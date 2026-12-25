@@ -1,7 +1,7 @@
 /* oxlint-disable cadflow/no-wait-in-tests -- the fake Onshape page answers and fills its lists after
    lags each test sets, and these waits sit those lags out, on the fake clock set below. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pageWorld } from './onshape-base.ts';
+import { pageWorld, piecesIn } from './onshape-base.ts';
 import { changesKit } from './onshape-changes.ts';
 import { planChanges, type PlannedChange } from './part-studio-changes.ts';
 
@@ -1578,6 +1578,19 @@ describe('onshapeChanges', () => {
     });
   });
 
+  it('undoes only in the tab it is given', async () => {
+    const page = twoTabs();
+    const changes = onshapeChanges(page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    const undo = (tab: unknown) => changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1', tab });
+    for (const tab of ['e2', 'Part Studio 2'])
+      expect(await undo(tab)).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('nothing was undone') } });
+    expect(await undo('nope')).toMatchObject({ error: { code: 'not-found' } });
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    expect(await undo('e1')).toHaveProperty('value');
+    expect(page.features()).toEqual([]);
+  });
+
   it('says where a step may go before it is sent, for the runtime to refuse it before anyone hears of it', () => {
     const page = twoTabs();
     const changes = onshapeChanges(page.root);
@@ -2903,6 +2916,50 @@ describe('onshapeChanges', () => {
       progress: (done: number) => done === 1 && changes.call('step.stop', {}),
     });
     expect(stopped).toEqual({ error: { code: 'canceled', message: 'Stopped after 1 of 2 changes. Nothing was changed.' } });
+  });
+
+  it('says what a custom feature reported as it failed, and nothing it said before the step', async () => {
+    const page = studio({ featureStudios: true });
+    const changes = onshapeChanges(page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    const extrude = page.now()[1]!;
+    const said = (message: string, line: number) => ({
+      notice: {
+        level: 2,
+        message,
+        stackTrace: [
+          { document: 'onshape/std/feature.fs', line: 61 },
+          { document: gears, topLevel: 'boss', line },
+        ],
+      },
+    });
+    let known = true;
+    const notices = () => ({
+      // Onshape still builds before the step, when `known` is off.
+      getMicroversion: () =>
+        !known && page.now()[0]!.featureId !== extrude.featureId
+          ? 'older'
+          : ((changes.use('activeElement') as { get(key: string): unknown }).get('microversionId') as { theId: string }).theId,
+      getNotices: () => [said('Old news', 3), ...(page.now()[0]!.featureId === extrude.featureId ? [said('Cannot find function evPlan.', 22)] : [])],
+    });
+    changes.add({
+      pieces: piecesIn(['partStudio'], { notices: () => ({ partStudioNoticeSetsByElementId: { e1: { partStudioNoticeSet: notices() } } }) }),
+      functions: {},
+    });
+    const fail = () =>
+      changes.call('partStudio.change', {
+        elementId: 'e1',
+        workspaceId: 'w1',
+        by: 'Acme',
+        plan: plan([
+          { rename: extrude.featureId, name: 'Block' },
+          { move: extrude.featureId, after: null },
+        ]),
+      });
+    const refused = 'Onshape could not build the result. Block: Select face or sketch region to extrude.';
+    expect(await fail()).toEqual({ error: { code: 'rejected', message: `${refused} Cannot find function evPlan, at line 22 of Gears.` } });
+    known = false;
+    expect(await fail()).toEqual({ error: { code: 'rejected', message: refused } });
   });
 
   it("takes a whole step back when it leaves a feature failing, with Onshape's message", async () => {

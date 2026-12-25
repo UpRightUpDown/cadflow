@@ -30,7 +30,10 @@ export async function fakeCadflow(options: { answer?: Answer; pairs?: (ask: unkn
     socket.once('message', (data) => {
       const ask = JSON.parse(String(data)) as unknown;
       asked.push(ask);
-      socket.send(JSON.stringify(options.pairs?.(ask) ?? { approved: true, token, access: 'act' }));
+      const answer = options.pairs?.(ask) ?? { approved: true, token, access: 'act' };
+      // The person has not answered yet.
+      if (answer === 'never') return;
+      socket.send(JSON.stringify(answer));
       socket.close();
     }),
   );
@@ -66,6 +69,8 @@ export async function fakeCadflow(options: { answer?: Answer; pairs?: (ask: unkn
   return {
     port: (http.address() as AddressInfo).port,
     asked,
+    /** How many programs wait to be paired now. */
+    waiting: () => pairing.clients.size,
     headers,
     rpc,
     /** Closes every connection the way cadflow does when it quits. */

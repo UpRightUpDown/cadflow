@@ -30,7 +30,11 @@ export type PairAsk = z.infer<typeof pairAsk>;
 /** cadflow's one answer on `/pair`, after which it closes the connection. */
 export const pairAnswer = z.union([
   z.object({ approved: z.literal(true), token: z.string(), access }),
-  z.object({ approved: z.literal(false), reason: z.string() }),
+  z.object({
+    approved: z.literal(false),
+    reason: z.string(),
+    again: z.literal(true).optional().describe('cadflow could not ask the person yet, so asking again soon is right. Left out, the person said no'),
+  }),
 ]);
 export type PairAnswer = z.infer<typeof pairAnswer>;
 

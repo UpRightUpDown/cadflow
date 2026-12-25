@@ -24,6 +24,7 @@ type Item = {
   part?: string;
   feature?: string;
   surface?: string;
+  box?: number[][];
   curve?: string;
   hole?: boolean;
   radius?: number;
@@ -110,6 +111,10 @@ try {
   const { faces } = (await call('cadflow.partStudio.partGeometry', { part: block.name })) as { faces: (Item & { loops: unknown[] })[] };
   const { loops, ...top } = faces.find((face) => face.surface === 'plane' && face.normal?.[2] === 1 && face.origin?.[2] === 25)!;
   assert.equal(loops.length, 2, 'The top has its outline and the hole.');
+  assert.deepEqual(top.box, [
+    [0, 0, 25],
+    [40, 20, 25],
+  ]);
   saw(`${block.name}'s top, by its name: ${JSON.stringify(top)}`);
   // Selected by its id, it reads the same.
   await call('cadflow.selection.set', { ids: [top.id] });

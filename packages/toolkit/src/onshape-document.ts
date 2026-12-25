@@ -738,13 +738,14 @@ export function documentKit(world: PageWorld) {
       ids.join(', '),
     );
   }
-  // The instances at the top of the Assembly, as the 3D view draws them: each one's path starts with
-  // it. An Assembly that just opened is drawn a while after its tab shows.
-  async function topInstances(elementId: string): Promise<string[]> {
+  // The path of every instance of the Assembly, down through its sub-assemblies, as the 3D view draws
+  // them. An Assembly that just opened is drawn a while after its tab shows.
+  async function drawnPaths(elementId: string): Promise<string[]> {
     const drawn = () => (modelView().assemblies as Record<string, { occurrences?: Record<string, unknown> }>)[elementId]?.occurrences;
     if (!(await until(() => drawn() != null, showsWithin))) throw fail('failed', 'Onshape did not show the Assembly in time.');
-    return [...new Set(Object.keys(drawn()!).map((path) => path.split('.')[0]!))].filter(Boolean);
+    return Object.keys(drawn()!);
   }
+  const topInstances = async (elementId: string) => [...new Set((await drawnPaths(elementId)).map((path) => path.split('.')[0]!))].filter(Boolean);
   // Instances at the top by their ids or the names the Assembly's tree shows, answered by id.
   const knownInstances = async (elementId: string, asked: string[]) => {
     // The instances at the top and in its folders, by the names the tree shows; without the tree, ids alone.
@@ -1059,23 +1060,39 @@ export function documentKit(world: PageWorld) {
     const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
     // Taken before the wait, so the message goes to this tab even if another shows by then.
     const connection = use('massProperties');
-    const asked = await knownInstances(
+    const given = args.instances === undefined ? await topInstances(elementId) : args.instances;
+    const named = (text: unknown) => typeof text === 'string' && text !== '';
+    const pathOf = (each: unknown): string[] | null => {
+      const path = named(each) ? [each] : (each as { path?: unknown } | null)?.path;
+      return Array.isArray(path) && path.length > 0 && path.every(named) ? (path as string[]) : null;
+    };
+    const paths = Array.isArray(given) ? given.map(pathOf) : [null];
+    if (!paths.every((path) => path !== null))
+      throw new RangeError(
+        'Give assembly.massProperties the instances as a list, each by its name or id, or as { path } with the ids from the top down to it.',
+      );
+    const tops = await knownInstances(
       elementId,
-      args.instances === undefined ? await topInstances(elementId) : idsOf(args.instances, 'assembly.massProperties the instances'),
+      paths.map((path) => path[0]!),
     );
+    const asked = paths.map((path, i) => [tops[i]!, ...path.slice(1)]);
+    const drawn = await drawnPaths(elementId);
+    const missing = asked.map((path) => path.join('.')).find((path) => !drawn.some((each) => each === path || each.startsWith(`${path}.`)));
+    if (missing !== undefined)
+      throw fail('not-found', `The Assembly shows no instance at the path ${missing.replaceAll('.', ' > ')}. Read the instances with assembly.tree().`);
     if (asked.length === 0) return nothing;
     // Onshape leaves suppressed instances out by itself.
-    const occurrences = () => asked.map((id) => Object.assign(new (messageClass('assembly.GBTOccurrence'))(), { path: [id] }));
+    const occurrences = () => asked.map((path) => Object.assign(new (messageClass('assembly.GBTOccurrence'))(), { path }));
     return massProperties(connection, (useDensities) =>
       Object.assign(new (messageClass('ui.assembly.GBTUiAssemblyMassPropCall'))(), { elementId, occurrences: occurrences(), useDensities }),
     );
   }
 
   const functions: Record<string, ToolkitFunction> = {
-    'documents.find': { needs: ['documentServices'], run: findDocuments },
-    'documents.versions': { needs: ['documentServices'], run: versionsOf },
-    'documents.contents': { needs: ['insertables'], run: contentsOf },
-    'document.name': { needs: ['documentModel', 'documentProperties'], run: documentName },
+    'documents.find': { anyTab: true, needs: ['documentServices'], run: findDocuments },
+    'documents.versions': { anyTab: true, needs: ['documentServices'], run: versionsOf },
+    'documents.contents': { anyTab: true, needs: ['insertables'], run: contentsOf },
+    'document.name': { anyTab: true, needs: ['documentModel', 'documentProperties'], run: documentName },
     'partStudio.measure': { needs: ['documentModel', 'measure'], run: measurePartStudio },
     'assembly.measure': { needs: ['documentModel', 'measure'], run: measureAssembly },
     'model.observation': { places: ['partStudio', 'assembly'], needs: ['documentModel', 'activeElement', 'configurations'], run: observe },
@@ -1094,8 +1111,9 @@ export function documentKit(world: PageWorld) {
     },
     'partStudio.massProperties': { needs: ['documentModel', 'massProperties'], run: partStudioMass },
     'assembly.massProperties': { needs: ['documentModel', 'massProperties'], run: assemblyMass },
-    'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
+    'document.units': { anyTab: true, needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.workspaces': {
+      anyTab: true,
       needs: ['documentModel', 'workspaceList'],
       run: async () => (await workspacesOf((use('documentModel') as Model).get('documentId'), 'document.workspaces')).map(({ id, name }) => ({ id, name })),
     },

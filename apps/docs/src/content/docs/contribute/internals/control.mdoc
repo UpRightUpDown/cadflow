@@ -62,6 +62,17 @@ A paired program has its own token, its own level and a way for the person to ta
 
 Reaching cadflow from another computer is not built. The server listens on 127.0.0.1 only.
 
+## Tools for CAD agents
+
+The operations are what a developer needs, one tool each, and an agent that only wants to model would have to learn the package API through them. `cadflow mcp` (`packages/agent`) serves it a small set of tools instead, over standard input and output, which every agent can start with a command.
+
+- **It is a paired program like any other.** It reaches cadflow through `packages/client`, at act access, so the gate on changes holds for it and it has nothing the person cannot take back. It never reads `control.json`.
+- **Its settings never change.** The port changes with each start and the token comes from pairing, so the command finds the one in `port.json` and keeps the other in the user folder. An agent's settings hold the command alone, and no secret.
+- **A call never outlives the agent's patience.** Agents give up on a call after about a minute, and ask again, which would make a change twice. The person may take longer than that to answer, so a call answers before then that it is still going, and only `wait` works until it ends.
+- **Faces and edges have short names, checked before use.** Onshape's ids are long and can come to mean another face after a change. An agent gets names such as F3 with what each face is, and a name is refused once the face under it is no longer that.
+- **An agent never follows the person by accident.** It holds the tab it worked in last, and is refused, with both names, when the person has opened another.
+- **What it answers is short.** Everything an agent reads costs it attention, and some agents cut a tool's description and the server's instructions at about 2,000 characters.
+
 ## Changes the person allows
 
 A program at act access changes models as the person chose for it, for every document or for one: read only, ask first, or allow. A program at read access only reads. One at full access, or holding the file's token, changes freely, because it could install or run code that does, so a gate on it would only look like one.

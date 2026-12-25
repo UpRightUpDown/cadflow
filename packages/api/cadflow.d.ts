@@ -55,8 +55,9 @@ export interface PictureOptions {
   camera?: { eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number };
   /**
    * The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as
-   * `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out,
-   * everything the view shows.
+   * `view.highlight` takes items. A face or edge of an instance shows the whole instance. A
+   * Part Studio's sketches and planes, the origin, and mates and mate connectors stay out
+   * too. Left out, everything the view shows.
    */
   items?: ViewItem[];
   /** Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. */
@@ -75,11 +76,11 @@ export interface Picture {
   height: number;
 }
 
-/** A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from. */
+/** A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points to. */
 export interface SectionPlane {
   /** A point on the plane, in millimeters. */
   point: Point;
-  /** The direction square to the plane. */
+  /** The direction square to the plane, toward the side that stays. */
   normal: [number, number, number];
 }
 
@@ -565,6 +566,9 @@ export type SketchEntity =
  * A constraint or dimension in a sketch, naming the entities or points it holds. A dimension's
  * `value` is an expression with its unit, such as `'40 mm'`. `distance` measures between two points
  * or entities, at the shortest, or only across (`horizontal`) or up (`vertical`).
+ *
+ * To hold a sketch to its origin, give it a point at `[0, 0]`, `fix` that point, and constrain the
+ * rest to it.
  */
 export type SketchConstraint = { coincident: [string, string] } | { parallel: [string, string] } | { perpendicular: [string, string] } | { equal: [string, string] } | { concentric: [string, string] } | { tangent: [string, string] } | { horizontal: string } | { vertical: string } | { fix: string } | { length: string; value: string } | { radius: string; value: string } | { diameter: string; value: string } | { distance: [string, string]; value: string; direction?: 'minimum' | 'horizontal' | 'vertical' };
 
@@ -999,6 +1003,12 @@ export interface TangentSettings {
 export type InstanceEntity = { instance: string; id: string } | { path: string[]; id: string } | Item;
 
 /**
+ * An instance in an Assembly: by its name or id at the top, as `tree` gives them, or as
+ * `{ path }`, the ids of the instances from the top down to it, which reaches inside sub-assemblies.
+ */
+export type InstanceRef = string | { path: string[] };
+
+/**
  * One of Onshape's measurements of what `measure` was given, as its Measure tool lists them. A
  * distance's `value` is in millimeters, with `from` and `to` the two points it runs between; a
  * length, diameter or radius is in millimeters, an angle in degrees and an area in square
@@ -1024,7 +1034,7 @@ export interface MassProperties {
   centroid: Point;
   /** The inertia tensor about the centroid, in kg·mm², as three rows, or null when `mass` is null. */
   inertia: [Point, Point, Point] | null;
-  /** The parts, or in an Assembly the instances, that have no material. */
+  /** The parts, or in an Assembly the instances, that have no material. One inside a sub-assembly is its path, joined with dots. */
   withoutMaterial: string[];
 }
 
@@ -1932,7 +1942,7 @@ export interface FunctionMap extends PackageFunctions {
   /** The same as `cadflow.assembly.partGeometry(instance)`. */
   'cadflow.assembly.partGeometry': { args: { instance: string } | { path: string[] }; result: PartGeometry };
   /** The same as `cadflow.assembly.massProperties(instances)`. */
-  'cadflow.assembly.massProperties': { args: { instances?: string[] }; result: MassProperties };
+  'cadflow.assembly.massProperties': { args: { instances?: InstanceRef[] }; result: MassProperties };
   /** The same as `cadflow.assembly.change(changes, { tab })`. */
   'cadflow.assembly.change': { args: { changes: AssemblyChange[]; tab?: string }; result: ChangeResult };
   /** The same as `cadflow.assembly.export(options)`. */
@@ -1989,10 +1999,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.onshape.run': { args: { id: string }; result: { dialog: boolean } };
   /** The same as `cadflow.onshape.closeDialog()`. */
   'cadflow.onshape.closeDialog': { args: Record<string, never>; result: { closed: boolean } };
-  /** The same as `cadflow.onshape.undo()`. */
-  'cadflow.onshape.undo': { args: Record<string, never>; result: { entries: string[] } };
-  /** The same as `cadflow.onshape.redo()`. */
-  'cadflow.onshape.redo': { args: Record<string, never>; result: { entries: string[] } };
+  /** The same as `cadflow.onshape.undo({ tab })`. */
+  'cadflow.onshape.undo': { args: { tab?: string }; result: { entries: string[] } };
+  /** The same as `cadflow.onshape.redo({ tab })`. */
+  'cadflow.onshape.redo': { args: { tab?: string }; result: { entries: string[] } };
 }
 
 /**
@@ -2667,7 +2677,7 @@ export interface FeatureStudioTools {
    * @throws not-found No Feature Studio of the document has the name or id `tab` gives, or several have the name.
    * @throws stale The text is not the one `version` names, and nothing was written, or someone edited the text right after it was written, and it was not committed. The message says which. Read it again.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place The tab on screen is not a Feature Studio, is not the one `tab` names, or was left for another tab or workspace before the text was written.
+   * @throws wrong-place The tab on screen is not a Feature Studio, is not the one `tab` names, or was left for another tab or workspace before Onshape had written and committed the text. The message says how far it got.
    * @throws rejected Onshape refused the text or the commit. The message says why, and whether the text was written.
    * @throws busy Onshape is still opening the tab. Try again in a moment.
    * @throws failed Onshape did not show, check or commit the text in time. The message says what is known.
@@ -3200,12 +3210,13 @@ export interface AssemblyTools {
    */
   partGeometry(instance: { instance: string } | { path: string[] }): Promise<PartGeometry>;
   /**
-   * Answers the mass properties of instances at the top of the Assembly on screen together, by
-   * their names or ids as `tree` gives them, or of the whole Assembly when you give none, as Onshape's Mass
-   * properties tool works them out. Suppressed instances count for nothing.
+   * Answers the mass properties of instances of the Assembly on screen together, those at its top
+   * by their names or ids and those inside a sub-assembly by their paths, or of the whole Assembly
+   * when you give none, as Onshape's Mass properties tool works them out. Suppressed instances count
+   * for nothing.
    * @places assembly
    * @throws wrong-place The tab on screen is not an Assembly.
-   * @throws not-found An instance is not at its top by that name or id, or several have that name.
+   * @throws not-found The Assembly does not show an instance by that name, id or path, or several have that name.
    * @throws rejected Onshape could not work them out.
    * @throws not-available Onshape's page has changed and cadflow cannot read mass properties.
    * @throws failed Onshape did not answer in time, or refused the call. The message says why.
@@ -3214,7 +3225,7 @@ export interface AssemblyTools {
    * const { mass, centroid } = await cadflow.assembly.massProperties();
    * if (mass !== null) cadflow.log(`The Assembly weighs ${mass} kg, centered at ${centroid.join(', ')} mm.`);
    */
-  massProperties(instances?: string[]): Promise<MassProperties>;
+  massProperties(instances?: InstanceRef[]): Promise<MassProperties>;
   /**
    * Changes the Assembly on screen with one step: the changes, in order. It works as
    * `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back,
@@ -3265,12 +3276,12 @@ export interface AssemblyTools {
 
 /**
  * Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its
- * id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its
- * name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included. A
+ * id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance as an
+ * `InstanceRef`, or a face or edge of one as an `InstanceEntity`, a picked `Item` included. A
  * text that is no part's or instance's name is read as an id, such as a face's, and one that
  * several have throws `not-found`. The answer gives ids.
  */
-export type ViewItem = string | InstanceEntity;
+export type ViewItem = InstanceRef | InstanceEntity;
 
 /** How `view.highlight` draws its items. */
 export interface HighlightOptions {
@@ -3472,7 +3483,8 @@ export interface ViewTools {
    */
   setRenderMode(mode: RenderMode): Promise<RenderMode>;
   /**
-   * Answers the planes that cut the view, none when it is not cut.
+   * Answers the planes that cut the view, none when it is not cut. All the tabs of a document share
+   * them, so a cut made in one shows in the next.
    * @places partStudio, assembly
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find its section view.
@@ -3485,7 +3497,7 @@ export interface ViewTools {
   /**
    * Cuts the view with planes, as Onshape's section view does, in place of any before, and answers
    * the planes that cut it then, as `section` does. With none, the view is whole again. Onshape cuts
-   * with at most three.
+   * with at most three. The cut stays when the person goes to another of the document's tabs.
    * @places partStudio, assembly
    * @throws invalid-args There are more planes than Onshape takes, or a normal is `[0, 0, 0]`.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
@@ -3927,12 +3939,15 @@ export interface OnshapeTools {
    * Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry
    * in Onshape's undo list, or the whole step a package's `change` made when that step is on top,
    * whoever made it. Answers once the model shows the undo, so a read right after sees it, with the
-   * entries it took back, newest first, as the undo list shows them.
+   * entries it took back, newest first, as the undo list shows them. With `tab`, the name or id of
+   * the tab you mean, it undoes nothing when another tab is on screen.
    * @places partStudio, assembly, variableStudio
    * @throws rejected There is nothing to undo.
    * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was undone.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Variable Studio, or it changed before the undo was sent. Nothing was undone.
+   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Variable Studio, or not the `tab` you gave, or it changed before the undo was sent. Nothing was undone.
+   * @throws not-found The document has no Part Studio, Assembly or Variable Studio by the `tab` you gave, or several by its name.
+   * @throws invalid-args `tab` is not a text.
    * @throws not-available Onshape's page has changed and cadflow cannot find what undoing needs.
    * @throws failed Onshape did not show the undo in time. The message says what to check.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -3940,16 +3955,19 @@ export interface OnshapeTools {
    * const { entries } = await cadflow.onshape.undo();
    * cadflow.notify(`Undid ${entries.join(', ')}.`);
    */
-  undo(): Promise<{ entries: string[] }>;
+  undo(options?: { tab?: string }): Promise<{ entries: string[] }>;
   /**
    * Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that
    * one undo took back. Answers once the model shows the redo, so a read right after sees it, with
-   * the entries it put back, newest first, as the undo list shows them.
+   * the entries it put back, newest first, as the undo list shows them. With `tab`, the name or id
+   * of the tab you mean, it redoes nothing when another tab is on screen.
    * @places partStudio, assembly, variableStudio
    * @throws rejected There is nothing to redo.
    * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was redone.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Variable Studio, or it changed before the redo was sent. Nothing was redone.
+   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Variable Studio, or not the `tab` you gave, or it changed before the redo was sent. Nothing was redone.
+   * @throws not-found The document has no Part Studio, Assembly or Variable Studio by the `tab` you gave, or several by its name.
+   * @throws invalid-args `tab` is not a text.
    * @throws not-available Onshape's page has changed and cadflow cannot find what redoing needs.
    * @throws failed Onshape did not show the redo in time. The message says what to check.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -3957,7 +3975,7 @@ export interface OnshapeTools {
    * await cadflow.onshape.undo();
    * await cadflow.onshape.redo();
    */
-  redo(): Promise<{ entries: string[] }>;
+  redo(options?: { tab?: string }): Promise<{ entries: string[] }>;
 }
 
 /** What React made with `createElement`. */
@@ -4245,7 +4263,8 @@ export type PickKind = 'face' | 'edge' | 'vertex';
  * adds a face's `loops` and an edge's `faces` and `vertices`. Positions are points in the model,
  * directions are unit vectors, and a radius or length is in millimeters. A field cadflow does not
  * know for the item is left out. `part` is the part it is on, by the id `partStudio.parts` gives; a
- * plane or a sketch is on no part. `feature` is the feature that made it.
+ * plane or a sketch is on no part. `feature` is the feature that made it. A face's or an edge's `box` is
+ * the smallest and the largest x, y and z of it, worked out from the points Onshape draws it with.
  *
  * In an Assembly, every instance of a part has the same ids, so `path` says which instance the item
  * is on: the ids of the instances from the top of the Assembly down to the part's. Positions and
@@ -4255,18 +4274,23 @@ export type PickKind = 'face' | 'edge' | 'vertex';
  * A round face's `axis` runs through `origin`. A cylinder's `hole` is true when the part is outside
  * it, as in a hole, and false when the part is inside it, as in a boss or a shaft; its `ends` are the
  * two points on its axis where the face starts and stops, so a hole's depth is the distance between
- * them. A circle's `axis` points along its plane's normal, one way or the other: Onshape keeps no
+ * them. A torus, such as the face a fillet leaves round a boss, has the radius of its ring as `radius`
+ * and of its tube as `minorRadius`: that is the fillet's. A circle's `axis` points along its plane's normal, one way or the other: Onshape keeps no
  * direction for it.
  */
 export type Item = (
-  | { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number; hole?: boolean; ends?: [Point, Point] }
-  | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; from?: Point; to?: Point; length?: number; center?: Point; axis?: Point; radius?: number }
+  | { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number; minorRadius?: number; hole?: boolean; ends?: [Point, Point]; box?: [Point, Point] }
+  | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; from?: Point; to?: Point; length?: number; center?: Point; axis?: Point; radius?: number; box?: [Point, Point] }
   | { kind: 'vertex'; id: string; point?: Point }
 ) & { part?: string; feature?: string; path?: string[] };
 
 /**
  * Every face, edge and vertex of one part, each an `Item`, with how they meet. An edge has the
  * `faces` it bounds and its `vertices`, a line's from its start to its end. A face has its `loops`.
+ *
+ * A `box` is the smallest and the largest x, y and z of what it is on, in millimeters, so a part's
+ * size is one minus the other. It is worked out from the points Onshape draws with, so on a curve
+ * it can fall short by as much as the 3D view does.
  */
 export interface PartGeometry {
   /** The part's faces, each with its loops. */
@@ -4275,6 +4299,8 @@ export interface PartGeometry {
   edges: (ItemOf<'edge'> & { faces: string[]; vertices: string[] })[];
   /** The part's vertices. */
   vertices: ItemOf<'vertex'>[];
+  /** The box round the whole part. */
+  box?: [Point, Point];
 }
 
 /**

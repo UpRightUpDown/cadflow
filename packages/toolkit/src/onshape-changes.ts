@@ -25,6 +25,7 @@ import {
   type Place,
   type ToolkitFunction,
 } from './onshape-base.ts';
+import { noticesIn } from './onshape-featurescript.ts';
 import type { OtherDocumentTab, PlannedChange, PlannedValue } from './part-studio-changes.ts';
 import type { PlannedStudioChange } from './variable-studio-changes.ts';
 
@@ -761,6 +762,33 @@ export function changesKit(world: PageWorld): void {
         .filter((n) => n.get('hasRegenError') === 3 && n.get('suppressed') !== true)
         .map((n) => n.get('featureId') as string),
     );
+  // What custom features said went wrong as the Part Studio was last built, each with the line it
+  // happened on, or null while Onshape still builds: the list's own message is often only "Error regenerating."
+  const { problemsOf, builtNotices } = noticesIn(world);
+  function errorsSaid(elementId: string): string[] | null {
+    try {
+      const notices = builtNotices(elementId);
+      if (!notices) return null;
+      return (
+        problemsOf(notices)
+          // Onshape gives what stopped a feature as a warning, from its own code that ran the feature: the
+          // line to mend is the innermost one in the document.
+          .flatMap(({ level, message, at }) => {
+            const place = at.find(({ elementId: own }) => own !== null);
+            return level !== 'info' && place ? [`${message.replace(/\.$/, '')}, at line ${place.line} of ${place.file}.`] : [];
+          })
+      );
+    } catch {
+      // Notices only explain a refusal, which stands without them.
+      return [];
+    }
+  }
+  // Without what was said before the step, nothing says which of these are the step's own.
+  async function scriptErrors(elementId: string, before: string[] | null): Promise<string[]> {
+    if (!before) return [];
+    await until(() => !onTab(elementId) || errorsSaid(elementId) !== null);
+    return onTab(elementId) ? [...new Set(errorsSaid(elementId))].filter((each) => !before.includes(each)) : [];
+  }
   const sameList = (list: unknown[], start: unknown[]) => start.length <= list.length && start.every((item, i) => list[i] === item);
   // Whether the undo list is `made`'s entries, newest first, on top of the whole list as it was
   // before. Were Onshape to keep only so many entries, this would not hold, and a step would leave
@@ -4994,6 +5022,7 @@ export function changesKit(world: PageWorld): void {
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();
+    const saidBefore = kind === 'partStudio' ? errorsSaid(elementId) : null;
     const sure = !unsure.has(elementId);
     const foreign = () => others !== othersAtStart;
     // Reading what a change needs can take a while: another edit sent meanwhile stops the step
@@ -5268,8 +5297,9 @@ export function changesKit(world: PageWorld): void {
       }
       const failingAfter = [...failingNow()].filter((id) => !failingBefore.has(id)).map(nameOf);
       if (failingAfter.length > 0) {
-        const why = failingAfter.map(([name, message]) => `${name}: ${message || 'it fails to build.'}`).join(' ');
-        throw fail('rejected', `Onshape could not build the result. ${why}`);
+        const why = failingAfter.map(([name, message]) => `${name}: ${message || 'it fails to build.'}`);
+        const said = kind === 'partStudio' ? await scriptErrors(elementId, saidBefore) : [];
+        throw fail('rejected', `Onshape could not build the result. ${[...why, ...said].join(' ')}`);
       }
     } catch (error) {
       // A strict change taken back must be seen in the part list before its undo is: the list can show
@@ -5622,10 +5652,27 @@ export function changesKit(world: PageWorld): void {
       ...(draws('spline') ? ['splineFit'] : []),
     ];
   };
+  // The id of the tab of one of these kinds that a caller names by its name or id.
+  const tabIdOf = (tab: string, of: Kind[], nouns: [string, string]) =>
+    oneNamed(
+      tab,
+      (call(documentModel(), 'getElements') as Node[])
+        .filter((t) => of.some((kind) => t.get('elementType') === tabType[kind]))
+        .map((t) => ({ id: String(t.get('elementId')), name: String(t.get('name')) })),
+      nouns,
+      'This document',
+    );
+
   // An undo or redo waits its turn after any step, and is not one: a step on top is widened as Ctrl+Z's is.
   function undoCall(name: 'onshape.undo' | 'onshape.redo', args: Record<string, unknown>): Promise<unknown> {
     const kind = placeNow()!;
-    const { elementId, workspaceId } = args;
+    const { tab, elementId, workspaceId } = args;
+    if (tab !== undefined && typeof tab !== 'string') throw fail('invalid-args', `Give ${name} the name or id of a tab, or no tab for the one on screen.`);
+    if (tab !== undefined && tabIdOf(tab, kinds, ['tab', 'tabs']) !== elementId)
+      throw fail(
+        'wrong-place',
+        `${name} works only in the tab on screen, and ${tab} is not on screen, so nothing was ${name === 'onshape.undo' ? 'undone' : 'redone'}. Open it, then call it again.`,
+      );
     if (typeof elementId !== 'string')
       throw fail('wrong-place', `${name} works only in a Part Studio, an Assembly or a Variable Studio, and none was on screen when it was asked for.`);
     // As a step: another workspace has its tabs by the same ids.
@@ -5654,14 +5701,7 @@ export function changesKit(world: PageWorld): void {
     if (tab !== undefined && typeof tab !== 'string')
       throw fail('invalid-args', `Give ${name} the name or id of ${where} as its tab, or no tab for the one on screen.`);
     if (typeof tab === 'string') {
-      const tabs = (call(documentModel(), 'getElements') as Node[]).filter((t) => t.get('elementType') === tabType[kind]);
-      const tabId = oneNamed(
-        tab,
-        tabs.map((t) => ({ id: String(t.get('elementId')), name: String(t.get('name')) })),
-        [tabName[kind], `${tabName[kind]}s`],
-        'This document',
-      );
-      if (tabId !== elementId)
+      if (tabIdOf(tab, [kind], [tabName[kind], `${tabName[kind]}s`]) !== elementId)
         throw fail('wrong-place', `${name} changes only the tab on screen, and ${tab} is not on screen, so nothing was changed. Open it, then send the step.`);
     }
     if (placeNow() !== kind) {

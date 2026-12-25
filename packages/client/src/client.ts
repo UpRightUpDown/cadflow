@@ -12,7 +12,7 @@ import type { FieldProblem } from '@cadflow/contracts/value-type';
 
 /**
  * A call or connection that failed. `code` is cadflow's own error, such as `tab-not-found`, or one
- * of the client's: `not-running`, `refused`, `turned-away`, `invalid-answer`, `lost` (contact ended
+ * of the client's: `not-running`, `refused`, `turned-away`, `busy`, `invalid-answer`, `lost` (contact ended
  * before the answer, so what the call did is not known) and `closed` (called after the connection closed).
  */
 export class CadflowError extends Error {
@@ -45,13 +45,16 @@ export function readPort(userFolder: string): number | null {
 
 /**
  * Asks the cadflow on this port to pair, and answers the program's own token once the person pairs
- * it. Fails with `turned-away` and cadflow's reason when the person, or cadflow, turns it away.
+ * it. Fails with cadflow's reason: `turned-away` when the person says no, and `busy` when cadflow
+ * cannot ask them yet, as while another program waits. Once `givenUp` aborts, cadflow takes the question away.
  */
-export function pair(port: number, ask: PairAsk): Promise<{ token: string; access: Access }> {
+export function pair(port: number, ask: PairAsk, givenUp?: AbortSignal): Promise<{ token: string; access: Access }> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(`ws://127.0.0.1:${port}/pair`, { handshakeTimeout });
     let answered = false;
     const fail = (error: CadflowError) => answered || ((answered = true), reject(error));
+    if (givenUp?.aborted) socket.terminate();
+    else givenUp?.addEventListener('abort', () => socket.terminate(), { once: true });
     socket.once('open', () => socket.send(JSON.stringify(ask)));
     socket.once('message', (data) => {
       let answer;
@@ -60,7 +63,7 @@ export function pair(port: number, ask: PairAsk): Promise<{ token: string; acces
       } catch {
         return fail(new CadflowError('invalid-answer', 'cadflow answered the request to pair with something the client could not read.'));
       }
-      if (!answer.approved) return fail(new CadflowError('turned-away', answer.reason));
+      if (!answer.approved) return fail(new CadflowError(answer.again ? 'busy' : 'turned-away', answer.reason));
       answered = true;
       resolve({ token: answer.token, access: answer.access });
     });

@@ -9,6 +9,7 @@ import {
   has,
   inDocument,
   Missing,
+  constituentsOf,
   oneNamed,
   shapeless,
   studioOf,
@@ -413,7 +414,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
   type Vec = number[];
   type Mesh = { points?: ArrayLike<number>; indices?: ArrayLike<number>; primitiveType?: number };
   type Meta = { bodyId?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: Mesh };
-  type Body = { isTessellationLoaded?: unknown; constituentBodyIds_?: unknown };
+  type Body = { isTessellationLoaded?: unknown };
   type Studio = {
     id?: unknown;
     microversionIdAndConfiguration?: { microversion?: { theId?: unknown } };
@@ -445,12 +446,20 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
     return Array.from({ length: Math.floor(flat.length / 3) }, (_, i) => flat.slice(i * 3, i * 3 + 3));
   };
   const furthest = (points: Vec[], from: (p: Vec) => number) => points.reduce((best, p) => (from(p) > from(best) ? p : best), points[0]!);
+  // The box round what is drawn: a curve's own reach, which its ends do not give.
+  const around = (points: Vec[]) => {
+    if (points.length === 0) return {};
+    const reach = (pick: (a: number, b: number) => number) => inMm([0, 1, 2].map((i) => points.reduce((far, p) => pick(far, p[i]!), points[0]![i]!)));
+    return { box: [reach(Math.min), reach(Math.max)] };
+  };
   // What a face, edge or vertex of a part is, where `frame` puts it, with the part it is on and the
   // feature that made it. Selection and pick answer their items from this too, so they read the same.
   const itemOf = (id: string, meta: Meta | undefined, frame: Frame): Record<string, unknown> | null => {
     const shape = shapeOf(id, meta, frame);
     const feature = meta?.featureIds?.[0];
-    return shape && { ...shape, part: String(meta!.bodyId), ...(typeof feature === 'string' ? { feature } : {}) };
+    if (!shape) return null;
+    const reach = shape.kind === 'vertex' ? {} : around(pointsOf(meta!).map(frame.at));
+    return { ...shape, ...reach, part: String(meta!.bodyId), ...(typeof feature === 'string' ? { feature } : {}) };
   };
   const shapeOf = (id: string, meta: Meta | undefined, frame: Frame): Record<string, unknown> | null => {
     const geometry = meta?.geometries?.[0];
@@ -465,7 +474,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
           : [];
       const origin = frame.at(values.slice(0, 3));
       const direction = frame.turn(values.slice(3, 6));
-      const radius = values[9]!;
+      const [radius, minorRadius] = values.slice(9) as [number, number];
       // A part Onshape does not give is left out.
       const at = finite(origin) ? { origin: inMm(origin) } : {};
       const facing = finite(direction) && Math.hypot(...direction) > 0;
@@ -480,6 +489,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         ...at,
         ...(facing ? { axis: unitOf(direction) } : {}),
         ...(Number.isFinite(radius) && radius > 0 ? { radius: roundTo(radius * 1000, 1e4) } : {}),
+        ...(surface === 'torus' && Number.isFinite(minorRadius) && minorRadius > 0 ? { minorRadius: roundTo(minorRadius * 1000, 1e4) } : {}),
       };
       if (surface !== 'cylinder') return shape;
       if (!finite(origin) || !facing) return { ...shape, hole: flipped };
@@ -699,8 +709,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
     );
   };
   // The bodies that make parts: each part's own, and a composite part's with it.
-  const madeOf = (parts: string[], bodies: Body[]) =>
-    new Set([...parts, ...bodies.flatMap((body) => (Array.isArray(body.constituentBodyIds_) ? (body.constituentBodyIds_ as unknown[]).map(String) : []))]);
+  const madeOf = (parts: string[], bodies: Body[]) => new Set([...parts, ...bodies.flatMap(constituentsOf)]);
   // The part an instance holds as the 3D view drew it: its Part Studio's entities and the bodies
   // that make the part, a composite part's with it. Null when Onshape has not drawn it.
   const drawnPart = (drawn: Drawn, path: string[]) => {
@@ -809,6 +818,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       faces: ids.face.map((face) => ({ ...item(face), loops: loopsOf(face, normalOf(face)) })),
       edges: ids.edge.map((edge) => ({ ...item(edge), ...meets.get(edge)! })),
       vertices: ids.vertex.map(item).filter(Boolean),
+      ...around([...ids.face, ...ids.edge].flatMap(drawn).map(frame.at)),
     };
   };
   const notDrawn = (where: string[]) =>
@@ -857,6 +867,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
 
   const functions: Record<string, ToolkitFunction> = {
     'document.info': {
+      anyTab: true,
       places: inDocument,
       needs: ['documentModel', 'activeElement'],
       run: () => {
@@ -875,6 +886,7 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
       },
     },
     'document.tabs': {
+      anyTab: true,
       places: inDocument,
       needs: ['documentModel'],
       run: () => tabsOf(use('documentModel')),
@@ -1228,9 +1240,9 @@ export function pageKit(world: PageWorld, dialogs: Dialogs): { watch: WatchPage;
         return drawnAssembly().then((drawn) => {
           const { where, part } = drawnPart(drawn, path);
           if (!part) throw notDrawn([where]);
-          const { faces, edges, vertices } = partOf(part.meta, part.bodies, part.frame);
+          const { faces, edges, vertices, ...box } = partOf(part.meta, part.bodies, part.frame);
           const placed = (item: Record<string, unknown>) => ({ ...item, path });
-          return { faces: faces.map(placed), edges: edges.map(placed), vertices: vertices.map(placed) };
+          return { faces: faces.map(placed), edges: edges.map(placed), vertices: vertices.map(placed), ...box };
         });
       },
     },

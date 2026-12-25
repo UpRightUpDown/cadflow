@@ -2226,6 +2226,9 @@ describe('startPage', () => {
     it('undoes and redoes in the tab on screen when asked, from cadflow.onshape and cadflow.functions.call alike, outside the model.changing chain', async () => {
       const stop = "cadflow.events.on('model.changing', () => {});";
       expect((await running('cadflow.onshape.undo()', stop)).calls).toEqual([{ name: 'onshape.undo', args: { elementId: 'e1', workspaceId: 'w1' } }]);
+      expect((await running("cadflow.onshape.undo({ tab: 'Plate' })", stop)).calls).toEqual([
+        { name: 'onshape.undo', args: { tab: 'Plate', elementId: 'e1', workspaceId: 'w1' } },
+      ]);
       expect((await running('cadflow.onshape.redo()', stop)).calls).toEqual([{ name: 'onshape.redo', args: { elementId: 'e1', workspaceId: 'w1' } }]);
       expect((await running("cadflow.functions.call('cadflow.onshape.undo')")).calls).toEqual([
         { name: 'onshape.undo', args: { elementId: 'e1', workspaceId: 'w1' } },

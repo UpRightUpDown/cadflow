@@ -352,6 +352,16 @@ describe('assembly.massProperties', () => {
     ]);
   });
 
+  it('takes an instance inside a sub-assembly by its path, and refuses a path the Assembly does not show', async () => {
+    const { kit, sent } = measurePage({ elementType: 1 });
+    expect(await kit.call('assembly.massProperties', { instances: [{ path: ['Bolt <1>', 'sub'] }, 'I2'] })).toHaveProperty('value');
+    expect(await kit.call('assembly.massProperties', { instances: [{ path: ['I2', 'sub'] }] })).toMatchObject({
+      error: { code: 'not-found', message: expect.stringContaining('I2 > sub') },
+    });
+    expect(await kit.call('assembly.massProperties', { instances: [{ path: [] }] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(sent.map((s) => (s.fields.occurrences as { path: string[] }[]).map((o) => o.path))).toEqual([[['I1', 'sub'], ['I2']]]);
+  });
+
   it('works only in an Assembly', async () => {
     expect(await measurePage().kit.call('assembly.massProperties', {})).toMatchObject({
       error: { code: 'wrong-place', message: expect.stringContaining('Assembly') },

@@ -548,6 +548,8 @@ describe('onshapePage', () => {
           ]),
         },
       },
+      // The round a fillet leaves at the foot of a boss.
+      round: face(4, [0.1, 0, 0.01, 0, 0, 1, 1, 0, 0, 0.009, 0.001], true, []),
       // A face Onshape gives no surface for.
       bare: { bodyId: 'JID', geometries: [{ surfaceType: 3 }] },
       // A face of a plane, which belongs to no part.
@@ -578,13 +580,17 @@ describe('onshapePage', () => {
     const { root, element } = page();
     geometry(element, root);
     const answer = await onshapePage(root).call('partStudio.geometry', {
-      ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'bare', 'planeFace', 'JZZ'],
+      ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'round', 'bare', 'planeFace', 'JZZ'],
     });
     expect(answer).toEqual({
       value: [
         {
           kind: 'face',
           id: 'hole',
+          box: [
+            [6.35, -0.05, 0],
+            [19.05, 12.65, 25],
+          ],
           surface: 'cylinder',
           origin: [12.7, 6.3, 25],
           axis: [0, 0, -1],
@@ -600,6 +606,10 @@ describe('onshapePage', () => {
         {
           kind: 'face',
           id: 'boss',
+          box: [
+            [92, -8, 0],
+            [108, 8, 30],
+          ],
           surface: 'cylinder',
           origin: [100, 0, 30],
           axis: [0, 0, -1],
@@ -611,10 +621,46 @@ describe('onshapePage', () => {
           ],
           part: 'JID',
         },
-        { kind: 'face', id: 'bottom', surface: 'plane', origin: [100, 0, 0], normal: [0, 0, -1], part: 'JID' },
-        { kind: 'edge', id: 'rim', curve: 'circle', center: [12.7, 6.3, 25], axis: [0, 0, 1], radius: 6.35, part: 'JID' },
-        { kind: 'edge', id: 'side', curve: 'line', from: [0, 0, 0], to: [40, 0, 0], length: 40, part: 'JID' },
+        {
+          kind: 'face',
+          id: 'bottom',
+          box: [
+            [92, -8, 0],
+            [108, 8, 0],
+          ],
+          surface: 'plane',
+          origin: [100, 0, 0],
+          normal: [0, 0, -1],
+          part: 'JID',
+        },
+        {
+          kind: 'edge',
+          id: 'rim',
+          box: [
+            [6.35, -0.05, 25],
+            [19.05, 12.65, 25],
+          ],
+          curve: 'circle',
+          center: [12.7, 6.3, 25],
+          axis: [0, 0, 1],
+          radius: 6.35,
+          part: 'JID',
+        },
+        {
+          kind: 'edge',
+          id: 'side',
+          box: [
+            [0, 0, 0],
+            [40, 0, 0],
+          ],
+          curve: 'line',
+          from: [0, 0, 0],
+          to: [40, 0, 0],
+          length: 40,
+          part: 'JID',
+        },
         { kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' },
+        { kind: 'face', id: 'round', surface: 'torus', origin: [100, 0, 10], axis: [0, 0, 1], radius: 9, minorRadius: 1, part: 'JID' },
         { kind: 'face', id: 'bare', surface: 'sphere', part: 'JID' },
         null,
         null,
@@ -739,6 +785,10 @@ describe('onshapePage', () => {
         {
           kind: 'face',
           id: 'hole',
+          box: [
+            [6.35, -0.05, 0],
+            [19.05, 12.65, 25],
+          ],
           surface: 'cylinder',
           origin: [12.7, 6.3, 25],
           axis: [0, 0, -1],
@@ -755,6 +805,10 @@ describe('onshapePage', () => {
         {
           kind: 'face',
           id: 'hole',
+          box: [
+            [87.35, 6.35, 0],
+            [100.05, 19.05, 25],
+          ],
           surface: 'cylinder',
           origin: [93.7, 12.7, 25],
           axis: [0, 0, -1],
@@ -768,8 +822,34 @@ describe('onshapePage', () => {
           feature: 'F2',
           path: ['S', 'B'],
         },
-        { kind: 'edge', id: 'rim', curve: 'circle', center: [93.7, 12.7, 25], axis: [0, 0, 1], radius: 6.35, part: 'JID', path: ['S', 'B'] },
-        { kind: 'edge', id: 'side', curve: 'line', from: [100, 0, 0], to: [100, 40, 0], length: 40, part: 'JID', path: ['S', 'B'] },
+        {
+          kind: 'edge',
+          id: 'rim',
+          box: [
+            [87.35, 6.35, 25],
+            [100.05, 19.05, 25],
+          ],
+          curve: 'circle',
+          center: [93.7, 12.7, 25],
+          axis: [0, 0, 1],
+          radius: 6.35,
+          part: 'JID',
+          path: ['S', 'B'],
+        },
+        {
+          kind: 'edge',
+          id: 'side',
+          box: [
+            [100, 0, 0],
+            [100, 40, 0],
+          ],
+          curve: 'line',
+          from: [100, 0, 0],
+          to: [100, 40, 0],
+          length: 40,
+          part: 'JID',
+          path: ['S', 'B'],
+        },
         { kind: 'vertex', id: 'corner', point: [80, 40, 25], part: 'JID', path: ['S', 'B'] },
         null,
         null,
@@ -869,9 +949,13 @@ describe('onshapePage', () => {
     const { studio } = geometry(element, root);
     Object.assign(studio, { bodyComponent: block() });
     const answer = (await onshapePage(root).call('partStudio.partGeometry', { part: 'JID' })) as {
-      value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[]; vertices: unknown[] };
+      value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[]; vertices: unknown[]; box: unknown };
     };
-    const { faces, edges, vertices } = answer.value;
+    const { faces, edges, vertices, box } = answer.value;
+    expect(box).toEqual([
+      [0, 0, 0],
+      [40, 20, 25],
+    ]);
     expect(faces.map((face) => face.id)).toEqual(['top', 'bottom', 'front', 'right', 'back', 'left', 'hole']);
     // The outer loop first, counter-clockwise seen from the side the face faces, then the hole.
     expect(faces[0]).toEqual({
@@ -881,6 +965,10 @@ describe('onshapePage', () => {
       origin: [0, 0, 25],
       normal: [0, 0, 1],
       part: 'JID',
+      box: [
+        [0, 0, 25],
+        [40, 20, 25],
+      ],
       loops: [
         { edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] },
         { edges: ['rimTop'], vertices: [] },
@@ -899,6 +987,10 @@ describe('onshapePage', () => {
       axis: [0, 0, 1],
       radius: 5,
       part: 'JID',
+      box: [
+        [15, 5, 25],
+        [25, 15, 25],
+      ],
       faces: ['top', 'hole'],
       vertices: [],
     });
@@ -961,8 +1053,12 @@ describe('onshapePage', () => {
       .getManager()
       .getPartStudioDataFromOccurrence({ path: ['A'] });
     drawn.bodyComponent = block();
-    const answer = (await onshapePage(root).call('assembly.partGeometry', { path: ['S', 'B'] })) as { value: { faces: { id: string }[] } };
-    expect(answer.value.faces[0]).toEqual({
+    const answer = (await onshapePage(root).call('assembly.partGeometry', { path: ['S', 'B'] })) as { value: { faces: { id: string }[]; box: unknown } };
+    expect(answer.value.box).toEqual([
+      [80, 0, 0],
+      [100, 40, 25],
+    ]);
+    expect(answer.value.faces[0]).toMatchObject({
       kind: 'face',
       id: 'top',
       surface: 'plane',

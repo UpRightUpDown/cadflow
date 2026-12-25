@@ -110,6 +110,11 @@ export const tabKind = (tab: unknown): 'partStudio' | 'assembly' | 'featureStudi
   if (get(tab, 'dataType') === 'onshape-app/drawing') return 'drawing';
   return ({ 0: 'partStudio', 1: 'assembly', 3: 'featureStudio', 8: 'variableStudio' } as const)[get(tab, 'elementType') as 0] ?? 'other';
 };
+/** The bodies a composite part is made of, from what the view keeps of the part: none for any other part. */
+export const constituentsOf = (body: unknown): string[] => {
+  const ids = (body as { constituentBodyIds_?: unknown } | null | undefined)?.constituentBodyIds_;
+  return Array.isArray(ids) ? ids.map(String) : [];
+};
 /** The names of the open document's tabs, by their ids. */
 export const tabNamesOf = (model: unknown): Map<string, string> =>
   new Map((call(model, 'getElements') as unknown[]).map((tab) => [String(get(tab, 'elementId')), String(get(tab, 'name'))]));
@@ -148,8 +153,8 @@ export type CallFlags =
    * `inTurn`: it waits for the changes before it in the tab, and the next one waits for it.
    */
   | (Omit<NoFlags, 'bound' | 'inTurn'> & { bound: 'workspace' | 'tab' | 'from' | 'pin'; inTurn?: true });
-/** How the page runtime sends a call: its flags, and `document` for one it holds until Onshape opens the document. */
-export type SentFlags = CallFlags & { document?: true };
+/** How the page runtime sends a call: its flags, `document` for one it holds until Onshape opens the document, and `anyTab`. */
+export type SentFlags = CallFlags & { document?: true; anyTab?: true };
 /**
  * A function a package calls by name. `needs` are the pieces it cannot work without, worked out
  * from its arguments when they decide it. Without `places` it works anywhere, or says itself where not.
@@ -158,6 +163,8 @@ export type ToolkitFunction = CallFlags & {
   places?: Place[];
   /** It needs the document open with its tab on screen, though its `places` and `needs` do not say so. */
   document?: true;
+  /** It reads the document itself, so it answers whichever tab is open by then. Any other call that waits is for the tab, or the workspace it is `bound` to, shown when it was asked. */
+  anyTab?: true;
   needs: string[] | ((args: Any) => string[]);
   run: (args: Any) => unknown;
 };
@@ -422,7 +429,7 @@ export function pageWorld(root: unknown = globalThis) {
       // Only an entry's own flags count, whatever the page has added to every object.
       for (const [name, fn] of Object.entries(functions)) {
         const flags: Record<string, unknown> = Object.fromEntries(
-          (['own', 'owner', 'bound', 'inTurn'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]),
+          (['own', 'owner', 'bound', 'inTurn', 'anyTab'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]),
         );
         if (held(fn)) flags.document = true;
         if (Object.keys(flags).length > 0) flagged[name] = flags as SentFlags;
