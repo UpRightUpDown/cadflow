@@ -67,7 +67,10 @@ export function checkNames(report: Report): void {
   };
 
   for (const { namespace, name, start, end } of scopes.types) {
-    if (namespace === undefined && !builtInTypes.has(name) && studio.find(name).length === 0) missing(name, { start, end });
+    if (namespace !== undefined || builtInTypes.has(name) || studio.find(name).length > 0) continue;
+    const meant = name.toLowerCase();
+    if (studio.complete && builtInTypes.has(meant)) report.add('undefined', { start, end }, `There is no type ${name}. The type is ${meant}.`);
+    else missing(name, { start, end });
   }
   for (const { name, first } of scopes.redeclared) {
     report.add('redeclared', name, `${name.text} already exists here, from line ${report.line(first)}. Pick another name, or drop the var to set it again.`);
@@ -214,7 +217,7 @@ function enumValue(report: Report, target: Expression, name: { text: string; sta
 }
 
 /** How many arguments each thing a name stands for takes, or undefined when one of them does not say. */
-function counts(found: Found[]): Set<number> | undefined {
+function countsOf(found: Found[]): Set<number> | undefined {
   const result = new Set<number>();
   for (const each of found) {
     let taken: number | undefined;
@@ -225,6 +228,13 @@ function counts(found: Found[]): Set<number> | undefined {
     result.add(taken);
   }
   return result;
+}
+
+const counted = new WeakMap<Found[], Set<number> | undefined>();
+/** The same, worked out once for a name, as a studio finds the same list for it each time. */
+function counts(found: Found[]): Set<number> | undefined {
+  if (!counted.has(found)) counted.set(found, countsOf(found));
+  return counted.get(found);
 }
 
 function argumentCount(report: Report, callee: Expression, given: number): void {

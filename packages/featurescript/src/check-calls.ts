@@ -136,12 +136,11 @@ export function checkCalls(report: Report): void {
     const found = report.global(node.callee);
     if (node.callee.kind !== 'reference' || found.length === 0) return;
     const { name } = node.callee;
-    const forms = found
-      .map((each) => ('std' in each ? each.std.parameters : undefined))
-      .filter((each) => each === undefined || each.length === node.args.length);
-    if (forms.length === 0 || forms.includes(undefined)) return;
+    if (found.some((each) => !('std' in each) || each.std.parameters === undefined)) return;
+    const forms = found.flatMap((each) => ('std' in each && each.std.parameters?.length === node.args.length ? [each.std.parameters] : []));
+    if (forms.length === 0) return;
     node.args.forEach((arg, index) => {
-      const parameters = (forms as StdParameter[][]).map((form) => form[index]!);
+      const parameters = forms.map((form) => form[index]!);
       if (parameters.every(({ type }) => type === 'ValueWithUnits')) bare(arg, `${name}'s ${parameters[0]!.name}`);
       const map = parameters.every(({ fields }) => fields !== undefined) ? mapGiven(arg, report.scopes) : undefined;
       if (map !== undefined) keys(node, name, map, parameters);

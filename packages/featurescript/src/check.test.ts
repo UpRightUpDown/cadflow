@@ -27,6 +27,7 @@ export const bracket = defineFeature(function(context is Context, id is Id, defi
     });
 ${after}`;
 
+const lines = (count: number, line: (index: number) => string) => Array.from({ length: count }, (_, i) => line(i)).join('\n');
 const body = (text: string) => feature({ body: text });
 const precondition = (text: string, more = {}) => feature({ precondition: text, ...more });
 /** Editing logic named in the feature's annotation. */
@@ -262,6 +263,7 @@ test.each([
   ['an import', feature().replace('path :', 'path ='), 'Expected : after path'],
   ['the parameters of a function', feature({ before: 'function make(Context context, id) {}', body: 'make(context, id);' }), 'context is Context'],
   ['a list of arguments', body('println(1 2);'), 'Add ,'],
+  ['a unit', body('opFillet(context, id + "a", { "entities" : qNothing(), "radius" : 5mm });'), '5 * millimeter'],
   ['what a stray } cuts off', body('const width = 1; } println(width);'), 'closes nothing'],
   ['what follows a comment that never closes', `${body('println(late);')} /* const late = 1;`, 'Add */'],
 ])('a mistake in %s brings no false ones after it', (_, text, message) => {
@@ -269,6 +271,18 @@ test.each([
   expect(findings.map(({ rule }) => rule)).toEqual(findings.map(() => 'syntax'));
   expect(findings.map((each) => each.message)).toContainEqual(expect.stringContaining(message));
 });
+
+test('a constant from another studio is followed there', () => {
+  const text = body('for (var i in ALL) { opPoint(context, id + "a", {}); println(i); }').replace(head, `${head}import(path : "one", version : "1");\n`);
+  expect(found(text, new Map([['one', `${head}const FIRST = [1];\nexport const ALL = FIRST;`]]))).toEqual([]);
+});
+
+test('a studio imported many times is read once', () => {
+  const text = body('println(wall0);').replace(head, `${head}${lines(1500, () => 'import(path : "wall", version : "1");')}\n`);
+  const start = performance.now();
+  expect(found(text, new Map([['wall', `${head}${lines(1500, (i) => `export const wall${i} = 1;`)}`]]))).toEqual([]);
+  expect(performance.now() - start).toBeLessThan(10_000);
+}, 20_000);
 
 test('a studio with a mistake may bring any name', () => {
   const text = body('println(wall);').replace(head, `${head}import(path : "wall", version : "1");\n`);
@@ -306,8 +320,6 @@ test('a name that an older std may not have had is only a warning', () => {
   expect(check(text)[0]).toMatchObject({ rule: 'duplicate-symbol', level: 'error' });
   expect(check(text.replaceAll('2960', '1200'))[0]).toMatchObject({ rule: 'duplicate-symbol', level: 'warning' });
 });
-
-const lines = (count: number, line: (index: number) => string) => Array.from({ length: count }, (_, i) => line(i)).join('\n');
 
 // Read plainly, each of these takes from half a minute to longer than anyone would wait.
 test.each([

@@ -125,7 +125,7 @@ export enum Side { annotation { "Name" : "Left side" } LEFT, RIGHT }`);
     ['var a : number = 1;', 'a is number'],
     ['i++;', 'Write += 1'],
     ['var a = 0xFF;', 'decimal'],
-    ['var a = 5mm;', '5 * mm'],
+    ['var a = 5mm;', '5 * millimeter'],
     ['var a = `x`;', 'Join text with ~'],
     ['if (a = b) {}', 'Compare with =='],
     ['for (let i = 0; i < 3; i += 1) {}', 'no let'],

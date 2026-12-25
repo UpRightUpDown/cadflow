@@ -70,7 +70,9 @@ export class Studio {
   private get imported(): Offer {
     if (this.visible === undefined) {
       this.visible = { names: new Map(), std: new Set(), namespaces: new Set(), complete: true };
-      for (const node of this.imports) this.take(node, this.visible, new Set([this]));
+      // One set for all, so a studio imported many times is read once.
+      const seen = new Set<Studio>([this]);
+      for (const node of this.imports) this.take(node, this.visible, seen);
     }
     return this.visible;
   }
@@ -97,7 +99,9 @@ export class Studio {
     if (other.source.lost !== undefined) into.complete = false;
     for (const [name, declarations] of other.own) {
       const offered = declarations.filter(({ exported }) => exported).map((declaration) => ({ studio: other, declaration }));
-      if (offered.length > 0) into.names.set(name, [...(into.names.get(name) ?? []), ...offered]);
+      const known = into.names.get(name);
+      if (known !== undefined) for (const each of offered) known.push(each);
+      else if (offered.length > 0) into.names.set(name, offered);
     }
     for (const passed of other.imports) if (passed.exported) other.take(passed, into, seen);
   }
@@ -130,7 +134,8 @@ export class Studio {
   passesOn(name: string): boolean {
     if ((this.own.get(name) ?? []).some(({ exported }) => exported)) return true;
     const offer: Offer = { names: new Map(), std: new Set(), namespaces: new Set(), complete: true };
-    for (const node of this.imports) if (node.exported) this.take(node, offer, new Set([this]));
+    const seen = new Set<Studio>([this]);
+    for (const node of this.imports) if (node.exported) this.take(node, offer, seen);
     return !offer.complete || offer.names.has(name) || lookup(name).some(({ module }) => offer.std.has(module));
   }
 

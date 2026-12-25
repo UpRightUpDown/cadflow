@@ -188,11 +188,13 @@ class Path {
   /** Whether a loop over this goes round once at most. */
   private holdsOne(node: Expression): boolean {
     let value = settled(node, this.report.scopes);
+    let { studio } = this.report;
     // A constant may be set to another, and only text made to be slow does so many times.
     for (let step = 0; step < 50; step++) {
-      const [found] = this.report.global(value);
-      if (found === undefined || 'std' in found || found.studio !== this.report.studio || found.declaration.kind !== 'constant') break;
+      const [found] = this.report.global(value, studio);
+      if (found === undefined || 'std' in found || found.declaration.kind !== 'constant') break;
       ({ value } = found.declaration);
+      ({ studio } = found);
     }
     return value.kind === 'array' && value.items.length < 2;
   }
@@ -223,16 +225,16 @@ class Path {
     const direct = found.some((each) => 'std' in each && (each.std.kind === 'feature' || isOperation(each.std.name)));
     // A function of this file puts its operations somewhere below the id it is given.
     let helper: string | undefined;
-    for (const each of found) {
-      if ('std' in each || each.studio !== this.report.studio) continue;
-      const { declaration } = each;
+    const [only] = found;
+    if (found.length === 1 && only !== undefined && 'studio' in only && only.studio === this.report.studio) {
+      const { declaration } = only;
       const callable =
         declaration.kind === 'function'
           ? declaration
           : declaration.kind === 'constant' && declaration.value.kind === 'lambda'
             ? (declaration.value as Lambda)
             : undefined;
-      if (found.length === 1 && callable !== undefined && this.certain.get(callable) === true) helper = node.callee.name;
+      if (callable !== undefined && this.certain.get(callable) === true) helper = node.callee.name;
     }
     if (!direct && helper === undefined) return;
     const [context] = node.args;

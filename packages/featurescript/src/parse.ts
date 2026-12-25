@@ -54,6 +54,22 @@ const reserved = new Set(['boolean', 'number', 'string', 'array', 'map', 'box', 
 /** Operators other languages have, each with FeatureScript's own. */
 const foreign = new Map(Object.entries({ '===': '==', '!==': '!=', and: '&&', or: '||' }));
 
+/** Units as people write them, each with its name in std. */
+const shortUnits = new Map(
+  Object.entries({
+    mm: 'millimeter',
+    cm: 'centimeter',
+    m: 'meter',
+    in: 'inch',
+    ft: 'foot',
+    yd: 'yard',
+    deg: 'degree',
+    rad: 'radian',
+    kg: 'kilogram',
+    s: 'second',
+  }),
+);
+
 /** A node before its place in the text is known. */
 type Unplaced<T> = T extends unknown ? Omit<T, keyof Span> : never;
 
@@ -442,9 +458,12 @@ class Parser {
       const { start } = this.token;
       const following = this.peek();
       const looksLikeType = ({ text }: Token) => reserved.has(text) || /^[A-Z]/.test(text);
-      if (this.token.kind === 'name' && following.kind === 'name' && looksLikeType(this.token) !== looksLikeType(following)) {
+      const ends = this.is(',', this.peek(2)) || this.is(')', this.peek(2));
+      if (ends && this.token.kind === 'name' && following.kind === 'name' && looksLikeType(this.token) !== looksLikeType(following)) {
         const [name, type] = looksLikeType(following) ? [this.token, following] : [following, this.token];
         this.index += 2;
+        // It may also be two parameters with no comma between.
+        this.lose({ start, end: following.end });
         this.problem({ start, end: following.end }, `Write the type of a parameter after its name, with is between them: ${name.text} is ${type.text}.`);
         const place = ({ start: from, end }: Token) => ({ start: from, end });
         return { name: { text: name.text, ...place(name) }, type: { name: type.text, ...place(type) }, start, end: following.end };
@@ -828,7 +847,11 @@ class Parser {
     if (following.start === token.end && (following.kind === 'name' || following.kind === 'keyword' || following.kind === 'number')) {
       this.index++;
       const hex = token.text === '0' && /^x/i.test(following.text);
-      const message = hex ? 'Write numbers in decimal. FeatureScript has no hexadecimal.' : `Write a unit as a product: ${token.text} * ${following.text}.`;
+      const message = hex
+        ? 'Write numbers in decimal. FeatureScript has no hexadecimal.'
+        : `Write a unit as a product: ${token.text} * ${shortUnits.get(following.text) ?? following.text}.`;
+      // The number alone is not the value that was meant.
+      this.lose({ start: token.start, end: following.end });
       this.problem({ start: token.start, end: following.end }, message);
     }
     return this.node(start, { kind: 'literal', value: sign * Number(token.text) });
